@@ -69,19 +69,13 @@ export class Bot {
     if (m.rule === 'sack' && me.carrying === -1 && foeSack.state !== 'carried' && Math.hypot(me.x - foeSack.x, me.z - foeSack.z) < 9) goal = [foeSack.x, foeSack.z];
 
     // ---- path ----
-    if (!this.goal || Math.hypot(goal[0] - this.goal[0], goal[1] - this.goal[1]) > 1.5 || m.t > this.repathAt || !this.path.length) {
+    // (not in the air: half way up a jump the body is level with a ledge it is not on)
+    if (!this.path.length || (me.ground && (!this.goal || Math.hypot(goal[0] - this.goal[0], goal[1] - this.goal[1]) > 1.5 || m.t > this.repathAt))) {
       this.goal = goal; this.path = this.nav.path(me.x, me.z, goal[0], goal[1], me.y, goal[2] ?? -1); this.repathAt = m.t + 0.7 + this.rand() * 0.3;
     }
-    while (this.path.length > 1 && reached(m.map, me, this.path[0])) this.path.shift();
-    let mx = 0, mz = 0;
-    const wp = this.path[0];
-    if (wp) {
-      const dx = wp[0] - me.x, dz = wp[1] - me.z, d = Math.hypot(dx, dz);
-      if (d > 0.4) { mx = dx / d; mz = dz / d; }
-      // right at a waypoint that is on another level (below the edge of a crate or a roof): keep going, off the edge
-      else if (this.path.length > 1) [mx, mz] = d > 0.08 ? [dx / d, dz / d] : unit(this.path[1][0] - me.x, this.path[1][1] - me.z);
-      if (d > 0.01 && wantJump(m.map.obstacles, me, dx / d, dz / d, wp[2])) inp.jump = true;
-    }
+    const go = steer(m.map, me, this.path), wp = this.path[0];
+    let mx = go.mx, mz = go.mz;
+    inp.jump = go.jump;
     const atGoal = Math.hypot(goal[0] - me.x, goal[1] - me.z) < 1.0;
 
     // ---- combat ----
@@ -285,17 +279,33 @@ export function makeBots(m: Match, nav: Nav, skill: Skill, seed = 7): Bot[] {
   return m.players.filter((p) => p.bot).map((p, i) => { const b = new Bot(p.id, roles[count[p.team]++ % 3], skill, nav, seed + i * 101); b.intel = intel[p.team]; return b; });
 }
 
-/** a waypoint is done with: close by and on the same surface (same floor, or both on the ground, which may slope) */
-export function reached(map: MapDef, me: { x: number; y: number; z: number }, wp: WP): boolean {
-  if (Math.hypot(wp[0] - me.x, wp[1] - me.z) >= 0.8) return false;
+type Body = { x: number; y: number; z: number; ground: boolean };
+/**
+ * a waypoint is done with: close by and standing on the same surface (the same floor, or both on the ground, which
+ * may slope). In the air nothing counts: half way up a jump the body is level with ledges it is not on
+ */
+export function reached(map: MapDef, me: Body, wp: WP): boolean {
+  if (!me.ground || Math.hypot(wp[0] - me.x, wp[1] - me.z) >= 0.8) return false;
   return Math.abs(wp[2] - me.y) < STEP || (Math.abs(me.y - groundAt(map, me.x, me.z)) < 0.05 && Math.abs(wp[2] - groundAt(map, wp[0], wp[1])) < 0.05);
+}
+/** follow a path: the waypoints already reached are dropped; returns the direction to walk in and whether to jump */
+export function steer(map: MapDef, me: Body, path: WP[]): { mx: number; mz: number; jump: boolean } {
+  while (path.length > 1 && reached(map, me, path[0])) path.shift();
+  const wp = path[0];
+  if (!wp) return { mx: 0, mz: 0, jump: false };
+  const dx = wp[0] - me.x, dz = wp[1] - me.z, d = Math.hypot(dx, dz);
+  let mx = 0, mz = 0;
+  if (d > 0.4) { mx = dx / d; mz = dz / d; }
+  // right at a waypoint that is on another level (below the edge of a crate or a roof): keep going, off the edge
+  else if (path.length > 1) [mx, mz] = d > 0.08 ? [dx / d, dz / d] : unit(path[1][0] - me.x, path[1][1] - me.z);
+  return { mx, mz, jump: d > 0.01 && wantJump(map.obstacles, me, dx / d, dz / d, wp[2]) };
 }
 
 /**
  * a ledge or crate right ahead that the path climbs onto (higher than a stair step, low enough to jump):
  * stairs are walked, only a real ledge is jumped
  */
-export function wantJump(obs: Obstacle[], me: { x: number; y: number; z: number; ground: boolean }, ux: number, uz: number, wpY: number): boolean {
+export function wantJump(obs: Obstacle[], me: Body, ux: number, uz: number, wpY: number): boolean {
   if (!me.ground || wpY <= me.y + STEP) return false;
   const ahead = floorAt(obs, me.x + ux * 0.55, me.z + uz * 0.55, me.y + 1.0 - STEP, 0.1);
   return ahead > me.y + STEP;

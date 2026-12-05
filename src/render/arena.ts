@@ -231,7 +231,7 @@ function house(ctx: Ctx, K: Kit, w: number, d: number, H: number, o: HouseOpts) 
   if (o.detail >= 1) for (const sz of [-1, 1]) K.rbox('snow', 0, 0.06, sz * (d / 2 + 0.04), w + 0.1, 0.2, 0.16, 0.07, P.snowBlue);
 }
 
-function crate(ctx: Ctx, K: Kit, hw: number, hd: number, h: number, gift: boolean) {
+function crate(ctx: Ctx, K: Kit, hw: number, hd: number, h: number, gift: boolean, cap = true) {
   const R = ctx.R, w = hw * 2, d = hd * 2;
   if (gift) {
     const c = R.pick([0xc4161c, 0x1f7a45, 0x2a5aa8, 0xd9a42a, 0x7a3a8a]);
@@ -256,7 +256,7 @@ function crate(ctx: Ctx, K: Kit, hw: number, hd: number, h: number, gift: boolea
   // diagonal braces on the two long faces
   const diagX = Math.atan2(h - t * 2, w - t * 2);
   for (const s of [-1, 1]) K.box('std', 0, h / 2, s * (hd - 0.01), Math.hypot(w - t * 2, h - t * 2), 0.09, 0.04, lerpC(P.woodDark, P.plank, 0.4), 0, 0, s * diagX);
-  K.rbox('snow', 0, h + 0.03, 0, w - 0.02, 0.1, d - 0.02, 0.045, P.snow);
+  if (cap) K.rbox('snow', 0, h + 0.03, 0, w - 0.02, 0.1, d - 0.02, 0.045, P.snow);
 }
 
 /** snow bricks laid along local x (length len, thickness th, height H); returns brick boxes in the local frame */
@@ -1343,27 +1343,38 @@ function mountains(ctx: Ctx) {
 
 export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: boolean }): Arena {
   const mobile = !!opts.mobile;
-  const plaza = map.obstacles.some((o) => o.tag === 'tree' || o.tag === 'house' || o.tag === 'stall') || map.id === 'plaza';
+  const plaza = map.id !== 'lake' && (map.id === 'plaza' || map.id === 'square' || map.obstacles.some((o) => o.tag === 'tree' || o.tag === 'stall'));
   const group = new THREE.Group(); group.name = 'arena'; scene.add(group);
+  const terrain = makeTerrain(map, { mobile, rolling: plaza ? 0 : 1 });
+  const gy = terrain.heightAt;
   const B = new Batch(map.hx, map.hz);
-  const ctx: Ctx = { B, R: rng(map.id === 'lake' ? 2024 : 1225), map, mobile, plaza, wires: [], halos: [], pools: [], lampLights: [], flags: [], fires: [] };
+  const ctx: Ctx = { B, R: rng(map.id === 'lake' ? 2024 : 1225), map, mobile, plaza, ground: gy, wires: [], halos: [], pools: [], lampLights: [], flags: [], fires: [] };
   const uTime = { value: 0 };
   const env = makeEnvTexture();
-  const disposables: { dispose(): void }[] = [env];
+  const disposables: { dispose(): void }[] = [env, terrain.ground];
   const own = <T extends { dispose(): void }>(x: T) => { disposables.push(x); return x; };
+  const fxU: FxUniforms = { uCut: { value: new Float32Array(CUT_SLOTS) }, uCutP: { value: new THREE.Vector4(0, 0, 0, 0) } };
 
-  // ---------------- obstacles ----------------
+  // ---------------- buildings, stairs, bridges, fences ----------------
+  const structures = buildStructures(ctx);
+
+  // ---------------- loose obstacles ----------------
   let stallN = 0, crateN = 0;
+  const CUT: { cone: number } = { cone: 1 };
   for (const o of map.obstacles) {
+    if (structures.handled.has(o)) continue;
+    const base = (o as { base?: number }).base ?? 0, h = o.h - base;
     if (o.kind === 'box') {
       const b = o as Box;
-      const M = T(b.x, 0, b.z, b.yaw);
+      const M = T(b.x, base, b.z, b.yaw);
+      const K = new Kit(B, M, CUT);
       switch (b.tag) {
-        case 'stall': stall(ctx, new Kit(B, mul(M, T(0, 0, 0, faceToCentre(b, b.yaw, false)))), b.hw, b.hd, b.h, stallN++); break;
+        case 'stall': stall(ctx, new Kit(B, mul(M, T(0, 0, 0, faceToCentre(b, b.yaw, false))), CUT), b.hw, b.hd, h, stallN++); break;
         case 'house': {
+          // the old solid house of the small square
           const turn = faceToCentre(b, b.yaw, true), side = Math.abs(Math.sin(turn)) > 0.5;
           const w = side ? b.hd * 2 : b.hw * 2, d = side ? b.hw * 2 : b.hd * 2;
-          house(ctx, new Kit(B, mul(M, T(0, 0, 0, turn))), w, d, b.h, {
+          house(ctx, new Kit(B, mul(M, T(0, 0, 0, turn)), CUT), w, d, h, {
             storeys: 2, facade: [0xa1452f, 0x3f6a6a, 0xc98e4c, 0x6c4a6e][Math.abs(Math.round(b.x * 3 + b.z)) % 4], trim: 0xf3ead8, roof: 0x5a2a22, door: 0x2a4a2e, shutter: 0x2a5a3a,
             lit: 0.85, detail: 2, lights: true, style: b.x > 0 ? 'timber' : 'plain', roofH: 1.35, ov: 0.22,
           });
@@ -1371,69 +1382,71 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
         }
         case 'fort': {
           const along = b.hd > b.hw;
-          const K = new Kit(B, mul(M, T(0, 0, 0, along ? Math.PI / 2 : 0)));
+          const KF = new Kit(B, mul(M, T(0, 0, 0, along ? Math.PI / 2 : 0)), CUT);
           const len = (along ? b.hd : b.hw) * 2, th = (along ? b.hw : b.hd) * 2;
-          snowWallInto(K, len, th, b.h, ctx.R);
-          // a pennant in the team colour at the outer end
-          const team = b.x > 0 ? 1 : 0;
-          const endSign = (along ? -Math.sign(b.z) : 1) || 1;
+          snowWallInto(KF, len, th, h, ctx.R);
+          // a pennant in the colour of the nearer base at the outer end
+          const team = Math.hypot(b.x - map.home[0].x, b.z - map.home[0].z) < Math.hypot(b.x - map.home[1].x, b.z - map.home[1].z) ? 0 : 1;
+          const endSign = (along ? -Math.sign(b.z - map.home[team].z) : 1) || 1;
           const sx = endSign * (len / 2 - 0.18);
-          K.cyl('std', G.cyl6, sx, b.h - 0.1, 0, b.h + 0.95, 0.025, P.woodDark);
-          addCloth(ctx, mul(K.M, T(sx, b.h + 0.92, 0, b.x > 0 ? 0 : Math.PI)), 0.6, 0.36, team, 'pennant', 0.06);
-          for (let i = 0; i < 3; i++) K.ball('snow', G.ico1, -sx + (i - 1) * 0.2, b.h + 0.1, 0, 0.11, P.snow);
-          K.ball('snow', G.ico1, -sx, b.h + 0.27, 0, 0.11, P.snow);
+          KF.cyl('std', G.cyl6, sx, h - 0.1, 0, h + 0.95, 0.025, P.woodDark);
+          addCloth(ctx, mul(KF.M, T(sx, h + 0.92, 0, team ? 0 : Math.PI)), 0.6, 0.36, team, 'pennant', 0.06);
+          for (let i = 0; i < 3; i++) KF.ball('snow', G.ico1, -sx + (i - 1) * 0.2, h + 0.1, 0, 0.11, P.snow);
+          KF.ball('snow', G.ico1, -sx, h + 0.27, 0, 0.11, P.snow);
           break;
         }
-        case 'rock': boulder(new Kit(B, M), b.hw, b.hd, b.h, b.x * 1.7 + b.z); break;
-        case 'ice': iceBlock(new Kit(B, M), b.hw, b.hd, b.h); break;
-        case 'crate': default: {
-          const K = new Kit(B, M), gift = plaza && b.tag === 'crate' && crateN++ % 3 !== 1;
-          if (b.hd > b.hw * 1.6 || b.hw > b.hd * 1.6) {
-            // a long box: two crates side by side (one slightly turned for a casual look)
-            const along = b.hd > b.hw, L = (along ? b.hd : b.hw), hw2 = along ? b.hw : L / 2, hd2 = along ? L / 2 : b.hd;
-            for (const s of [-1, 1]) crate(ctx, K.sub(T(along ? 0 : s * L / 2, 0, along ? s * L / 2 : 0)), hw2, hd2, b.h * (s > 0 ? 1 : 0.97), false);
-          } else crate(ctx, K, b.hw, b.hd, b.h, gift && b.tag === 'crate');
+        case 'rock': boulder(new Kit(B, T(b.x, base - 0.25, b.z, b.yaw), CUT), b.hw, b.hd, h + 0.25, b.x * 1.7 + b.z); break;
+        case 'ice': iceBlock(K, b.hw, b.hd, h); break;
+        case 'snowman': buildProp(ctx, new Kit(B, mul(M, T(0, 0, 0, faceToCentre(b, b.yaw, true))), CUT), b.tag, { hw: b.hw, hd: b.hd, h, y0: b.y0, r: 0 }); break;
+        default: {
+          if (buildProp(ctx, K, b.tag, { hw: b.hw, hd: b.hd, h, y0: b.y0, r: 0 })) break;
+          // crates: tall ones are a stack
+          const n = Math.max(1, Math.round(h / 0.9)), ch = h / n;
+          for (let i = 0; i < n; i++) {
+            const gift = plaza && b.tag === 'crate' && n === 1 && crateN++ % 3 !== 1;
+            const KC = new Kit(B, mul(M, T(0, i * ch, 0, i ? (i % 2 ? 0.06 : -0.05) : 0, i ? 0.97 : 1, 1, i ? 0.97 : 1)), CUT);
+            if (b.hd > b.hw * 1.6 || b.hw > b.hd * 1.6) {
+              const along = b.hd > b.hw, L = (along ? b.hd : b.hw), hw2 = along ? b.hw : L / 2, hd2 = along ? L / 2 : b.hd;
+              for (const s of [-1, 1]) crate(ctx, KC.sub(T(along ? 0 : s * L / 2, 0, along ? s * L / 2 : 0)), hw2, hd2, ch * (s > 0 ? 1 : 0.97), false, i === n - 1);
+            } else crate(ctx, KC, b.hw, b.hd, ch, gift, i === n - 1);
+          }
         }
       }
     } else {
       const c = o as Cyl;
-      const K = new Kit(B, T(c.x, 0, c.z));
+      const K = new Kit(B, T(c.x, base, c.z), CUT);
       switch (c.tag) {
-        case 'lamp': lampPost(ctx, K, c.h, 10 - Math.abs(c.z) * 0.1 + Math.abs(c.x) * 0.2, true); break;
+        case 'lamp': lampPost(ctx, K, h, 10 - Math.abs(c.z) * 0.1 + Math.abs(c.x) * 0.2, true); break;
         case 'tree': bigTree(ctx, K); break;
         case 'pine': {
-          const h = c.h * 1.12, rad = c.r * 1.42;
+          const ph = h * 1.12, rad = c.r * 1.42;
           const low = 0.09;
-          pine(ctx, K, h, rad, 14, c.x * 3.3 + c.z, low, 0.5);
-          for (let i = 0; i < 46; i++) {
-            const t = i / 46, y = h * 0.14 + t * h * 0.76, a = t * Math.PI * 2 * 4 + c.x;
-            const tier = Math.max(0, Math.min(3, Math.floor(((y - h * low) / (h * (0.82 - low))) * 4))), tt = tier / 4, yb = h * low + tt * h * (0.82 - low), Hh = h * 0.42 * (1 - tt * 0.25), R0 = rad * (1 - tt * 0.5);
+          pine(ctx, K.sub(T(0, -0.2, 0)), ph + 0.2, rad, 14, c.x * 3.3 + c.z, low, 0.5);
+          for (let i = 0; i < (mobile ? 28 : 46); i++) {
+            const t = i / (mobile ? 28 : 46), y = ph * 0.14 + t * ph * 0.76, a = t * Math.PI * 2 * 4 + c.x;
+            const tier = Math.max(0, Math.min(3, Math.floor(((y - ph * low) / (ph * (0.82 - low))) * 4))), tt = tier / 4, yb = ph * low + tt * ph * (0.82 - low), Hh = ph * 0.42 * (1 - tt * 0.25), R0 = rad * (1 - tt * 0.5);
             const rr = Math.max(0.2, R0 * (1 - (y - yb) / Hh)) + 0.06;
             K.ball('glow', G.oct, Math.cos(a) * rr, y - 0.05, Math.sin(a) * rr, 0.05, i % 3 ? WARM_BULB : BULBS[(i / 3) % BULBS.length | 0], 0.5);
           }
-          ctx.halos.push({ p: K.pt(0, h * 0.5, 0), size: 6, c: hdr(0.12, 0.08, 0.03) });
+          ctx.halos.push({ p: K.pt(0, ph * 0.5, 0), size: 6, c: hdr(0.12, 0.08, 0.03) });
           break;
         }
-        default: {
-          // unknown round thing: a snowy wooden barrel
-          K.cyl('std', G.cyl12, 0, 0, 0, c.h, c.r, P.plank);
-          for (const y of [0.15, 0.5, 0.85]) K.cyl('std', G.cyl12, 0, c.h * y - 0.03, 0, c.h * y + 0.03, c.r + 0.01, P.iron);
-          K.cyl('snow', G.cyl12, 0, c.h, 0, c.h + 0.06, c.r * 0.95, P.snow);
-        }
+        default: buildProp(ctx, K, c.tag, { hw: c.r, hd: c.r, h, y0: c.y0, r: c.r }) || buildProp(ctx, K, 'barrel', { hw: c.r, hd: c.r, h, y0: 0, r: c.r });
       }
     }
   }
 
-  // ---------------- piles, home zones, ice ----------------
-  const decals = new Decals();
+  // ---------------- piles, home zones, summits ----------------
+  const decals = new Decals(gy);
   const pileC = hdr(0.45, 0.95, 1.3), pileFill = hdr(0.6, 0.85, 1.0);
   map.piles.forEach((p, i) => {
-    B.add('snow', moundGeo(p.r * 0.86, 0.24, i * 2.7), T(p.x, 0, p.z), P.snow);
+    const mg = moundGeo(p.r * 0.86, 0.24, i * 2.7); mg.translate(p.x, 0, p.z);
+    B.add('snow', conform(mg, gy), null, P.snow);
     const R = rng(300 + i);
     for (let k = 0; k < 7; k++) {
       const a = (k / 7) * Math.PI * 2 + R.range(0, 0.6), rr = k ? p.r * R.range(0.18, 0.45) : 0, sr = R.range(0.1, 0.14);
-      const y = 0.24 * Math.pow(Math.max(0, 1 - (rr / (p.r * 0.86)) ** 2), 1.3);
-      B.add('snow', G.ico1, T(p.x + Math.cos(a) * rr, y + sr * 0.35, p.z + Math.sin(a) * rr, 0, sr), 0xffffff);
+      const y = 0.24 * Math.pow(Math.max(0, 1 - (rr / (p.r * 0.86)) ** 2), 1.3), x = p.x + Math.cos(a) * rr, z = p.z + Math.sin(a) * rr;
+      B.add('snow', G.ico1, T(x, gy(x, z) + y + sr * 0.35, z, 0, sr), 0xffffff);
     }
     decals.ring(p.x, p.z, p.r * 0.55, p.r, pileFill, 0.0, pileFill, 0.28, 48);
     decals.ring(p.x, p.z, p.r - 0.06, p.r + 0.08, pileC, 0.95, pileC, 0.95, 48);
@@ -1446,14 +1459,19 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     decals.dashes(h.x, h.z, 2.78, 2.9, 24, 0.55, bright, 0.7);
     decals.ring(h.x, h.z, 0.95, 1.05, hdr(1.6, 1.25, 0.6), 0.55, hdr(1.6, 1.25, 0.6), 0.55, 48);
   }
-  for (const r of map.ice) {
-    const g = new THREE.PlaneGeometry(r.x1 - r.x0, r.z1 - r.z0, 1, 1); g.rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(g, own(iceMaterial(r, env))); m.position.set((r.x0 + r.x1) / 2, 0.012, (r.z0 + r.z1) / 2); m.receiveShadow = true;
-    group.add(m); own(g);
-    // a low lip of snow round the ice
-    const e = 0.35;
-    const sides: [number, number, number, number][] = [[r.x0 - e, r.z0 - e, r.x1 + e, r.z0 - e], [r.x1 + e, r.z0 - e, r.x1 + e, r.z1 + e], [r.x1 + e, r.z1 + e, r.x0 - e, r.z1 + e], [r.x0 - e, r.z1 + e, r.x0 - e, r.z0 - e]];
-    for (const [ax, az, bx, bz] of sides) B.add('snow', bankGeo(ax, az, bx, bz, 0.9, 0.12, ax * 0.3 + bz), null, P.snowBlue);
+  // trails up the hills worth climbing (drawn by the ground shader) and a ring of trodden snow on each summit
+  const paths: number[][] = [];
+  for (const h of map.hills) {
+    if (h.h < 1.4) continue;
+    const d = Math.hypot(h.x, h.z) || 1, ux = -h.x / d, uz = -h.z / d, r = Math.min(h.rx, h.rz);
+    paths.push([h.x + ux * r * 1.1, h.z + uz * r * 1.1, h.x + ux * r * 0.1, h.z + uz * r * 0.1]);
+    const gold = hdr(1.3, 1.0, 0.5);
+    decals.dashes(h.x, h.z, 1.25, 1.33, 16, 0.5, gold, 0.5, h.x);
+  }
+  for (let team = 0; team < 2; team++) {
+    const h = map.home[team];
+    const near = map.lanes.slice().sort((a, b) => Math.hypot(a[0] - h.x, a[1] - h.z) - Math.hypot(b[0] - h.x, b[1] - h.z)).slice(0, 2);
+    for (const l of near) paths.push([h.x, h.z, l[0], l[1]]);
   }
 
   // ---------------- surroundings ----------------
@@ -1463,12 +1481,11 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   mountains(ctx);
 
   // ---------------- merge batches into meshes ----------------
-  const uniTw = uTime;
   const mats: Record<BK, THREE.Material> = {
-    std: own(stdMaterial({}, 'arena-std', 0.16)),
-    snow: own(snowMaterial()),
-    gloss: own(stdMaterial({ roughness: 0.22, metalness: 0.45, envMap: env, envMapIntensity: 1.3 }, 'arena-gloss', 0.1)),
-    glow: own(glowMaterial(uniTw)),
+    std: own(stdMaterial({}, 'arena-std', 0.16, fxU)),
+    snow: own(snowMaterial(fxU)),
+    gloss: own(stdMaterial({ roughness: 0.22, metalness: 0.45, envMap: env, envMapIntensity: 1.3 }, 'arena-gloss', 0.1, fxU)),
+    glow: own(glowMaterial(uTime, fxU)),
   };
   for (const [key, list] of B.parts) {
     const [bk, region] = key.split('|') as [BK, string];
@@ -1483,9 +1500,14 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   }
 
   // ground
-  const groundGeo = own(new THREE.PlaneGeometry(420, 420, 1, 1)); groundGeo.rotateX(-Math.PI / 2);
-  const ground = new THREE.Mesh(groundGeo, own(groundMaterial(map, ctx.pools.filter((p) => p[3] > 0).sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1])), plaza)));
-  ground.receiveShadow = true; ground.name = 'ground'; group.add(ground);
+  const tree = map.obstacles.find((o) => o.tag === 'tree') ?? null;
+  const inB = (p: number[]) => (Math.abs(p[0]) < map.hx && Math.abs(p[1]) < map.hz ? 0 : 1000);
+  const ground = new THREE.Mesh(terrain.ground, own(groundMaterial(map, ctx.pools.filter((p) => p[3] > 0).sort((a, b) => inB(a) + Math.hypot(a[0], a[1]) - inB(b) - Math.hypot(b[0], b[1])), plaza, tree, plaza ? 0.25 : 1, paths)));
+  ground.receiveShadow = true; ground.castShadow = !mobile && map.hills.length > 0; ground.name = 'ground'; group.add(ground);
+  // frozen water
+  if (terrain.ice) {
+    const m = new THREE.Mesh(own(terrain.ice), own(iceMaterial(env))); m.receiveShadow = true; m.name = 'ice'; group.add(m);
+  }
 
   // decals
   if (decals.geos.length) {
@@ -1523,7 +1545,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     const up = new THREE.Vector3(0, 1, 0), r = new THREE.Vector3().crossVectors(up, moonDir).normalize(), u = new THREE.Vector3().crossVectors(moonDir, r);
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, d0 = 1e9, d1 = -1e9;
     const ex = map.hx + 2, ez = map.hz + 2;
-    for (const cx of [-ex, ex]) for (const cy of [0, 10]) for (const cz of [-ez, ez]) {
+    for (const cx of [-ex, ex]) for (const cy of [-0.5, 12]) for (const cz of [-ez, ez]) {
       const p = new THREE.Vector3(cx, cy, cz);
       x0 = Math.min(x0, p.dot(r)); x1 = Math.max(x1, p.dot(r)); y0 = Math.min(y0, p.dot(u)); y1 = Math.max(y1, p.dot(u));
       const dd = 80 - p.dot(moonDir); d0 = Math.min(d0, dd); d1 = Math.max(d1, dd);
@@ -1531,10 +1553,10 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     Object.assign(moon.shadow.camera, { left: x0, right: x1, bottom: y0, top: y1, near: Math.max(0.5, d0 - 5), far: d1 + 5 });
     moon.shadow.camera.updateProjectionMatrix();
   }
-  moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.035;
+  moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.045;
   group.add(hemi, moon, moon.target);
   // point lights: the most important lamps only
-  const maxPoint = mobile ? 2 : 6;
+  const maxPoint = mobile ? 2 : 5;
   const sorted = ctx.lampLights.slice().sort((a, b) => b.prio - a.prio);
   let nPoint = Math.min(maxPoint, sorted.length);
   while (nPoint > 0 && nPoint < sorted.length && Math.abs(sorted[nPoint].prio - sorted[nPoint - 1].prio) < 1e-6) nPoint--; // keep mirrored pairs together
@@ -1544,6 +1566,9 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     pl.position.copy(l.p); group.add(pl);
     return { pl, base: pl.intensity, fire: l.prio === 90 };
   });
+  // one more light lives in whichever building the local player is in (see setView)
+  const room = new THREE.PointLight(0xffb878, 0, 9, 1.6); room.name = 'room-light'; group.add(room);
+  let roomTarget = 0;
 
   // ---------------- fog ----------------
   const prevFog = scene.fog, prevBg = scene.background;
@@ -1553,7 +1578,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   // ---------------- sacks ----------------
   const sacks = [0, 1].map((t) => {
     const s = makeSack(t, env, uTime);
-    s.position.set(map.home[t].x, 0, map.home[t].z);
+    s.position.set(map.home[t].x, gy(map.home[t].x, map.home[t].z), map.home[t].z);
     group.add(s);
     return s;
   }) as unknown as [THREE.Object3D, THREE.Object3D];
@@ -1587,6 +1612,34 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     });
   };
 
+  // ---------------- the cut-away ----------------
+  const cutTarget = new Float32Array(CUT_SLOTS);
+  let cutSnap = true;
+  const setView = (player: { x: number; y: number; z: number } | null, cam: THREE.Vector3) => {
+    cutTarget.fill(0); roomTarget = 0;
+    if (!player) { fxU.uCutP.value.w = 0; return; }
+    const cy = player.y + 0.95;
+    fxU.uCutP.value.set(player.x, cy, player.z, 1);
+    for (const h of structures.houses) {
+      if (player.x < h.x0 || player.x > h.x1 || player.z < h.z0 || player.z > h.z1 || player.y > h.H - 0.3) continue;
+      // does the line from the camera to the player pass down through a horizontal slab at height y, within the rect?
+      const through = (y: number, x0: number, x1: number, z0: number, z1: number, m: number) => {
+        if (cam.y <= y || cy >= y) return false;
+        const t = (cam.y - y) / (cam.y - cy), x = cam.x + (player.x - cam.x) * t, z = cam.z + (player.z - cam.z) * t;
+        return x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m;
+      };
+      const underFloor = !!h.floorRect && player.y < h.floorY - 0.4 && player.x > h.floorRect.x0 && player.x < h.floorRect.x1 && player.z > h.floorRect.z0 && player.z < h.floorRect.z1;
+      if (through(h.H, h.x0, h.x1, h.z0, h.z1, h.roof === 'peak' ? 0.6 : 0.05) || (h.roof === 'peak' && cam.y > h.H + 0.2 && cam.x > h.x0 - 0.5 && cam.x < h.x1 + 0.5 && cam.z > h.z0 - 0.5 && cam.z < h.z1 + 0.5)) cutTarget[h.roofSlot] = 1;
+      if (h.floorRect && through(h.floorY, h.floorRect.x0, h.floorRect.x1, h.floorRect.z0, h.floorRect.z1, 0.05)) cutTarget[h.floorSlot] = 1;
+      // park the room light at this building's lantern (the upper one when the player is upstairs)
+      const up = (h as HouseInfo & { lampUp?: THREE.Vector3 }).lampUp;
+      const lp = !underFloor && up && (h.floorY < Infinity ? player.y > h.floorY - 0.4 || !h.floorRect : true) ? up : h.lamp;
+      if (roomTarget === 0 || room.position.distanceToSquared(lp) > 0.01) { if (room.intensity < 0.05) room.position.copy(lp); else room.position.lerp(lp, 0.2); }
+      roomTarget = mobile ? 7 : 6;
+    }
+    if (cutSnap) { fxU.uCut.value.set(cutTarget); room.intensity = roomTarget; cutSnap = false; }
+  };
+
   // ---------------- animation ----------------
   const update = (dt: number, t: number) => {
     uTime.value = t;
@@ -1594,6 +1647,9 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
       if (p.fire) p.pl.intensity = p.base * (0.8 + 0.12 * Math.sin(t * 13.1) + 0.08 * Math.sin(t * 23.7 + 1.3));
       else p.pl.intensity = p.base * (0.97 + 0.03 * Math.sin(t * 2.1 + p.pl.position.x));
     }
+    const k = Math.min(1, dt * 9), cut = fxU.uCut.value;
+    for (let i = 1; i < CUT_SLOTS; i++) { const d = cutTarget[i] - cut[i]; cut[i] = Math.abs(d) < 0.01 ? cutTarget[i] : cut[i] + d * k; }
+    room.intensity += (roomTarget - room.intensity) * Math.min(1, dt * 6);
   };
 
   const dispose = () => {
@@ -1611,5 +1667,5 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     if (scene.background instanceof THREE.Color && scene.background.getHex() === FOG_HEX) scene.background = prevBg;
   };
 
-  return { group, sacks, makeWall, setWallDamage, update, dispose };
+  return { group, sacks, makeWall, setWallDamage, update, dispose, setView, heightAt: gy, houses: structures.houses };
 }
