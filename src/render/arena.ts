@@ -12,7 +12,7 @@ import {
 import type { Rng, BK, Ctx } from './arenakit.ts';
 import { makeTerrain } from './terrain.ts';
 import { buildStructures } from './buildings.ts';
-import type { Structures } from './buildings.ts';
+import type { HouseInfo } from './buildings.ts';
 import { buildProp } from './props.ts';
 
 export interface Arena {
@@ -22,7 +22,18 @@ export interface Arena {
   setWallDamage(o: THREE.Object3D, hp01: number): void; // 1 = fresh, 0 = about to break
   update(dt: number, t: number): void;       // ambient animation
   dispose(): void;
+  /**
+   * Call every frame with the local player's feet position and the camera position: whatever stands between the two
+   * (walls, floors, roofs, trees) is dissolved round the player, and the roof or upper floor of the building the
+   * player is in is lifted off when the camera looks down through it. Pass null to switch it off (menus, spectating).
+   */
+  setView(player: { x: number; y: number; z: number } | null, cam: THREE.Vector3): void;
+  /** height of the drawn ground at (x, z): equals the simulation's groundAt inside the bounds */
+  heightAt(x: number, z: number): number;
+  /** the walk-in buildings (footprint, heights) for cameras, minimaps and debugging */
+  houses: HouseInfo[];
 }
+export type { HouseInfo } from './buildings.ts';
 
 export const TEAM_HEX: [number, number] = [0xc4161c, 0x1f8a4c];
 export const FOG_HEX = 0x141b3a;
@@ -452,17 +463,22 @@ float avor(vec2 x){ vec2 n = floor(x), f = fract(x); vec2 mr; float md = 8.0;
   return md; }
 `;
 
-function groundMaterial(map: MapDef, pools: number[][], plaza: boolean) {
+const NPATH = 12;
+function groundMaterial(map: MapDef, pools: number[][], plaza: boolean, tree: { x: number; z: number } | null, rock: number, paths: number[][]) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0 });
   const NP = 32;
   const arr = Array.from({ length: NP }, (_, i) => new THREE.Vector4(...((pools[i] ?? [1e4, 1e4, 1, 0]) as [number, number, number, number])));
-  const uniforms = { uPools: { value: arr }, uHalf: { value: new THREE.Vector2(map.hx, map.hz) }, uPlaza: { value: plaza ? 1 : 0 } };
+  const parr = Array.from({ length: NPATH }, (_, i) => new THREE.Vector4(...((paths[i] ?? [1e4, 1e4, 1e4, 1e4]) as [number, number, number, number])));
+  const uniforms = {
+    uPools: { value: arr }, uHalf: { value: new THREE.Vector2(map.hx, map.hz) }, uPlaza: { value: plaza ? 1 : 0 },
+    uTree: { value: new THREE.Vector3(tree?.x ?? 0, tree?.z ?? 0, tree ? 1 : 0) }, uRock: { value: rock }, uPaths: { value: parr },
+  };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW; varying vec3 vGN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz; vGN = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vGW; uniform vec4 uPools[${NP}]; uniform vec2 uHalf; uniform float uPlaza;
+varying vec3 vGW; varying vec3 vGN; uniform vec4 uPools[${NP}]; uniform vec4 uPaths[${NPATH}]; uniform vec2 uHalf; uniform float uPlaza; uniform vec3 uTree; uniform float uRock;
 ${NOISE_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
@@ -473,26 +489,41 @@ ${NOISE_GLSL}`)
   c *= 0.95 + 0.05 * n4;
   vec2 ap = abs(p) - uHalf;
   float inside = 1.0 - smoothstep(-0.5, 0.5, max(ap.x, ap.y));
-  // trampled, packed snow where people run: inside the arena, patchy
+  // trampled, packed snow where people run: inside the arena, patchy, and along the trails
   float tramp = inside * smoothstep(0.45, 0.75, an(p * 0.18 + 21.0) * 0.7 + n3 * 0.3);
+  float pd = 1e3;
+  for (int i = 0; i < ${NPATH}; i++) { vec4 s = uPaths[i]; vec2 pa = p - s.xy, ba = s.zw - s.xy; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0); pd = min(pd, length(pa - ba * h)); }
+  float trail = 1.0 - smoothstep(0.35, 1.15, pd + (n3 - 0.5) * 0.9);
+  tramp = max(tramp, trail * 1.25);
   c = mix(c, c * vec3(0.86, 0.88, 0.94), tramp * 0.6);
   // footprints: little ovals in cells
   vec2 fc = floor(p * 2.2), ff = fract(p * 2.2) - 0.5;
-  float fp = step(0.72, ah(fc)) * (1.0 - smoothstep(0.12, 0.2, length(ff * vec2(1.0, 0.55))));
+  float fp = step(0.72 - trail * 0.3, ah(fc)) * (1.0 - smoothstep(0.12, 0.2, length(ff * vec2(1.0, 0.55))));
   c *= 1.0 - fp * 0.12 * inside;
   if (uPlaza > 0.5) {
     // cobbles show through in cleared patches round the tree and along the street outside
-    float r = length(p);
-    float ring = (smoothstep(1.7, 2.0, r) * (1.0 - smoothstep(5.8, 6.4, r)));
+    vec2 tp = p - uTree.xy;
+    float r = length(tp);
+    float ring = (smoothstep(1.7, 2.0, r) * (1.0 - smoothstep(5.8, 6.4, r))) * uTree.z;
     float street = smoothstep(0.6, 1.0, max(ap.x, ap.y)) * (1.0 - smoothstep(4.6, 5.2, max(ap.x, ap.y)));
     float clear = max(ring * smoothstep(0.42, 0.62, n3 * 0.6 + n2 * 0.4), street * smoothstep(0.5, 0.7, n3 * 0.5 + n2 * 0.5));
-    vec2 cp = ring > 0.01 ? vec2(atan(p.y, p.x) * 6.0, r * 2.4) : p * 2.6;
+    vec2 cp = ring > 0.01 ? vec2(atan(tp.y, tp.x) * 6.0, r * 2.4) : p * 2.6;
     float e = avor(cp);
     vec3 stone = mix(vec3(0.33, 0.31, 0.33), vec3(0.45, 0.42, 0.42), ah(floor(cp * 1.0)));
     stone = mix(vec3(0.12, 0.12, 0.14), stone, smoothstep(0.02, 0.08, e));
     c = mix(c, stone, clear * 0.92);
     // a darker stone border ring round the plaza circle
-    c = mix(c, vec3(0.25, 0.24, 0.27), (1.0 - smoothstep(0.08, 0.2, abs(r - 6.2))) * 0.85);
+    c = mix(c, vec3(0.25, 0.24, 0.27), (1.0 - smoothstep(0.08, 0.2, abs(r - 6.2))) * 0.85 * uTree.z);
+  }
+  if (uRock > 0.0) {
+    // bare rock where the ground is steep: ledges of strata with snow caught on them
+    float steep = 1.0 - normalize(vGN).y;
+    float rk = smoothstep(0.07, 0.115, steep + (n3 - 0.5) * 0.07 + (n2 - 0.5) * 0.05) * uRock;
+    float strata = an(vec2(vGW.y * 5.0 + n2 * 2.0, dot(p, vec2(0.23, 0.17))));
+    vec3 rc = mix(vec3(0.2, 0.2, 0.24), vec3(0.4, 0.39, 0.43), strata);
+    rc *= 0.75 + 0.25 * smoothstep(0.0, 0.07, avor(p * 0.9 + vec2(vGW.y)));
+    float ledge = smoothstep(0.62, 0.8, an(vec2(vGW.y * 2.3, n1 * 4.0)));
+    c = mix(c, mix(rc, c, ledge * 0.8), rk);
   }
   diffuseColor.rgb *= c;
 }`)
@@ -515,47 +546,127 @@ ${NOISE_GLSL}`)
   return m;
 }
 
-/** warm light bounced from the lit plaza onto every face that looks towards the middle (cheap, no lights) */
-function addBounce(sh: { vertexShader: string; fragmentShader: string }, k: number) {
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBW; varying vec3 vBN;')
-    .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvBW = (modelMatrix * vec4(transformed, 1.0)).xyz; vBN = normalize(mat3(modelMatrix) * objectNormal);');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBW; varying vec3 vBN;')
-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-{ vec2 toC = -vBW.xz; float dC = max(length(toC), 0.001);
-  float face = max(0.0, dot(vBN.xz, toC / dC)) + 0.25 * max(0.0, vBN.y);
-  float fall = 1.0 - smoothstep(14.0, 60.0, dC);
-  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.68, 0.42) * face * fall * ${k.toFixed(3)}; }`);
+// ------------------------------------------------------------------------------------------------------------------
+// per-vertex effects shared by the batched materials: the cut-away, baked interior light, surface patterns
+// ------------------------------------------------------------------------------------------------------------------
+
+export const CUT_SLOTS = 32;
+interface FxUniforms { uCut: { value: Float32Array }; uCutP: { value: THREE.Vector4 } }
+
+const FX_VERT_DECL = `attribute vec4 aFx; uniform float uCut[${CUT_SLOTS}]; varying vec4 vFx; varying vec3 vFW; varying vec3 vFN;`;
+const FX_VERT = 'vFx = vec4(uCut[int(aFx.x + 0.5)], aFx.yzw); vFW = (modelMatrix * vec4(transformed, 1.0)).xyz; vFN = normalize(mat3(modelMatrix) * normal);';
+const FX_FRAG_DECL = `varying vec4 vFx; varying vec3 vFW; varying vec3 vFN; uniform vec4 uCutP;
+float fxIgn(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void fxCut(){
+  float hide = vFx.x;
+  if (uCutP.w > 0.5 && vFx.y > 0.5) {
+    vec3 v = uCutP.xyz - cameraPosition; float L = max(length(v), 0.001); vec3 d = v / L;
+    vec3 rel = vFW - cameraPosition; float t = dot(rel, d);
+    float perp = length(rel - d * t);
+    float front = smoothstep(L - 0.3, L - 0.75, t) * step(0.0, t);
+    float above = smoothstep(uCutP.y - 0.8, uCutP.y - 0.55, vFW.y);
+    float rad = 1.05;
+    hide = max(hide, (1.0 - smoothstep(rad * 0.6, rad, perp)) * front * above);
+  }
+  if (hide > 0.003 && hide > fxIgn(gl_FragCoord.xy) * 0.97 + 0.02) discard;
+}`;
+const MAT_GLSL = `
+float fh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float fn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(fh(i), fh(i + vec2(1.0, 0.0)), f.x), mix(fh(i + vec2(0.0, 1.0)), fh(i + vec2(1.0, 1.0)), f.x), f.y); }
+vec3 matPattern(vec3 c){
+  float id = floor(vFx.w + 0.5); if (id < 0.5) return c;
+  vec3 n = normalize(vFN); vec3 w = vFW;
+  float up = step(0.7, abs(n.y));
+  vec2 tg = normalize(vec2(-n.z, n.x) + vec2(1e-5, 0.0));
+  float u = mix(dot(w.xz, tg), w.x, up), v = mix(w.y, w.z, up);
+  float k = 1.0, mean = 0.9;
+  if (id < 1.5) { // upright planks
+    float q = u / 0.21, f = fract(q), t = fh(vec2(floor(q), 3.0));
+    k = (0.8 + 0.3 * t) * (0.5 + 0.5 * smoothstep(0.0, 0.08, f) * smoothstep(1.0, 0.92, f)) * (0.92 + 0.08 * fn(vec2(u * 30.0, v * 2.5)));
+  } else if (id < 2.5) { // logs
+    float q = v / 0.3, f = fract(q), t = fh(vec2(floor(q), 5.0));
+    k = (0.85 + 0.22 * t) * (0.3 + 0.85 * sin(f * 3.14159)) * (0.9 + 0.1 * fn(vec2(u * 3.0, v * 40.0))); mean = 0.82;
+  } else if (id < 3.5 || (id > 6.5 && id < 7.5)) { // stone blocks, bricks
+    vec2 sz = id < 3.5 ? vec2(0.62, 0.32) : vec2(0.25, 0.09);
+    float row = floor(v / sz.y), q = u / sz.x + 0.5 * mod(row, 2.0); vec2 f = vec2(fract(q), fract(v / sz.y));
+    float t = fh(vec2(floor(q), row));
+    float m = smoothstep(0.0, 0.05, f.x) * smoothstep(1.0, 0.95, f.x) * smoothstep(0.0, 0.1, f.y) * smoothstep(1.0, 0.9, f.y);
+    k = (0.76 + 0.36 * t) * (0.45 + 0.55 * m) * (0.9 + 0.1 * fn(vec2(u, v) * 9.0));
+  } else if (id < 4.5) { // plaster
+    k = 0.86 + 0.14 * fn(vec2(u, v) * 1.3) + 0.06 * fn(vec2(u, v) * 7.0); mean = 0.96;
+  } else if (id < 5.5 || (id > 10.5 && id < 11.5)) { // floor boards
+    float q = v / 0.24, f = fract(q), t = fh(vec2(floor(q), 7.0)), e = fract(u / 1.9 + t * 3.0);
+    k = (0.82 + 0.28 * t) * (0.55 + 0.45 * smoothstep(0.0, 0.07, f) * smoothstep(1.0, 0.93, f)) * (0.7 + 0.3 * smoothstep(0.0, 0.012, e)) * (0.93 + 0.07 * fn(vec2(u * 2.5, v * 30.0)));
+  } else if (id < 6.5) { // shingles (rows down the slope)
+    float sl = max(0.2, length(n.xz)), ur = dot(w.xz, normalize(vec2(-n.z, n.x) + vec2(1e-5, 0.0))), vr = w.y / sl;
+    float q = vr / 0.26, row = floor(q), uu = ur / 0.34 + 0.5 * mod(row, 2.0);
+    k = (0.74 + 0.4 * fh(vec2(floor(uu), row))) * (0.5 + 0.5 * smoothstep(0.0, 0.3, fract(q))) * (0.6 + 0.4 * smoothstep(0.0, 0.07, fract(uu)));
+    u = ur; v = vr; mean = 0.8;
+  } else if (id < 8.5) { // leaves
+    k = 0.62 + 0.75 * fn(vec2(u, v) * 13.0 + w.y * 7.0) * (0.5 + 0.5 * fn(vec2(u, v) * 4.0 + 3.0)); mean = 0.85;
+  } else if (id < 9.5) { // straw
+    k = 0.78 + 0.34 * fn(vec2(u * 5.0, v * 70.0 + w.z * 40.0 * up)); mean = 0.95;
+  } else if (id < 10.5) { // clapboard
+    float q = v / 0.17, f = fract(q);
+    k = (0.9 + 0.14 * fh(vec2(floor(q), 2.0))) * (0.55 + 0.45 * smoothstep(0.0, 0.22, f)) * (0.95 + 0.05 * fn(vec2(u * 3.0, v * 30.0))); mean = 0.88;
+  } else if (id > 11.5) { // rock
+    k = 0.7 + 0.5 * fn(vec2(u, v) * 2.3) * (0.6 + 0.4 * fn(vec2(u, v) * 9.0)); mean = 0.9;
+  }
+  float aa = clamp(1.0 - (fwidth(u) + fwidth(v)) * 4.0, 0.0, 1.0);
+  c *= mix(mean, k, aa);
+  if (id > 10.5 && id < 11.5) { float s = smoothstep(0.4, 0.6, fn(w.xz * 0.9) * 0.65 + fn(w.xz * 3.1) * 0.35 + 0.12); c = mix(c, vec3(0.8, 0.85, 0.94), s * 0.9 * up); }
+  return c;
+}`;
+
+function addFx(sh: { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string }, U: FxUniforms, pattern: boolean, lit: number) {
+  sh.uniforms.uCut = U.uCut; sh.uniforms.uCutP = U.uCutP;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + FX_VERT_DECL)
+    .replace('#include <project_vertex>', '#include <project_vertex>\n' + FX_VERT);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FX_FRAG_DECL + (pattern ? MAT_GLSL : ''))
+    .replace('void main() {', 'void main() {\nfxCut();');
+  if (pattern) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = matPattern(diffuseColor.rgb);');
+  if (lit > 0) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.64, 0.34) * vFx.z * ${lit.toFixed(3)};`);
 }
 
-function stdMaterial(extra: THREE.MeshStandardMaterialParameters, key: string, bounce: number) {
+/** warm light bounced from the lit plaza onto every face that looks towards the middle (cheap, no lights) */
+function addBounce(sh: { vertexShader: string; fragmentShader: string }, k: number) {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{ vec2 toC = -vFW.xz; float dC = max(length(toC), 0.001);
+  float face = max(0.0, dot(vFN.xz, toC / dC)) + 0.25 * max(0.0, vFN.y);
+  float fall = 1.0 - smoothstep(14.0, 60.0, dC);
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.68, 0.42) * face * fall * (1.0 - vFx.z) * ${k.toFixed(3)}; }`);
+}
+
+function stdMaterial(extra: THREE.MeshStandardMaterialParameters, key: string, bounce: number, U: FxUniforms) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, ...extra });
-  m.onBeforeCompile = (sh) => addBounce(sh, bounce);
+  m.onBeforeCompile = (sh) => { addFx(sh, U, true, 1.0); addBounce(sh, bounce); };
   m.customProgramCacheKey = () => key;
   return m;
 }
 
-function snowMaterial() {
+function snowMaterial(U: FxUniforms) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   m.onBeforeCompile = (sh) => {
+    addFx(sh, U, false, 0);
     addBounce(sh, 0.1);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSW;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSW;\nfloat sh3(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat sh3(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-{ vec3 gc = vSW * 14.0; float sp = sh3(floor(gc)); vec3 vd = normalize(cameraPosition - vSW);
+{ vec3 gc = vFW * 14.0; float sp = sh3(floor(gc)); vec3 vd = normalize(cameraPosition - vFW);
   float ang = fract(sp * 5.3 + vd.x * 2.1 + vd.y * 1.3 + vd.z * 1.7);
   totalEmissiveRadiance += vec3(0.8, 0.88, 1.0) * step(0.93, sp) * smoothstep(0.1, 0.0, abs(ang - 0.5)) * smoothstep(0.3, 0.0, length(fract(gc) - 0.5)) * 0.8;
   totalEmissiveRadiance += diffuseColor.rgb * vec3(0.09, 0.1, 0.14);
-  diffuseColor.rgb *= 0.95 + 0.05 * sh3(floor(vSW * 3.0)); }`);
+  diffuseColor.rgb *= 0.95 + 0.05 * sh3(floor(vFW * 3.0)); }`);
   };
   m.customProgramCacheKey = () => 'arena-snow';
   return m;
 }
 
-function glowMaterial(uTime: { value: number }) {
+function glowMaterial(uTime: { value: number }, U: FxUniforms) {
   const m = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
+    addFx(sh, U, false, 0);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aTw; uniform float uTime; varying float vTw;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTw = 1.0 - aTw.y * (0.5 + 0.5 * sin(uTime * (1.1 + fract(aTw.x * 3.71) * 2.6) + aTw.x * 5.0));');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTw;')
@@ -585,19 +696,16 @@ function makeEnvTexture() {
   return t;
 }
 
-function iceMaterial(r: { x0: number; z0: number; x1: number; z1: number }, env: THREE.Texture) {
+function iceMaterial(env: THREE.Texture) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.08, metalness: 0.0, envMap: env, envMapIntensity: 1.4 });
-  const uRect = { value: new THREE.Vector4(r.x0, r.z0, r.x1, r.z1) };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uRect = uRect;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vIW;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvIW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aShore; varying vec3 vIW; varying float vShore;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvIW = (modelMatrix * vec4(transformed, 1.0)).xyz; vShore = aShore;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vIW; uniform vec4 uRect;
+varying vec3 vIW; varying float vShore;
 ${NOISE_GLSL}
-float iceFrost(vec2 q){ float e = min(min(q.x - uRect.x, uRect.z - q.x), min(q.y - uRect.y, uRect.w - q.y));
-  float n = an(q * 0.9 + 4.0) * 0.6 + an(q * 3.0) * 0.4;
-  return max(1.0 - smoothstep(0.0, 1.4, e + (n - 0.5) * 1.2), smoothstep(0.7, 0.85, an(q * 0.35 + 11.0) * 0.8 + n * 0.25) * 0.8); }`)
+float iceFrost(vec2 q){ float n = an(q * 0.9 + 4.0) * 0.6 + an(q * 3.0) * 0.4;
+  return max(1.0 - smoothstep(0.1, 1.5, vShore + (n - 0.5) * 1.2), smoothstep(0.7, 0.85, an(q * 0.35 + 11.0) * 0.8 + n * 0.25) * 0.8); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
   vec2 q = vIW.xz;
@@ -625,14 +733,17 @@ float iceFrost(vec2 q){ float e = min(min(q.x - uRect.x, uRect.z - q.x), min(q.y
 /** flat ground decals with per-vertex RGBA (rings for the home zones and the snow piles) */
 class Decals {
   geos: THREE.BufferGeometry[] = [];
-  ring(x: number, z: number, r0: number, r1: number, cIn: THREE.Color, aIn: number, cOut: THREE.Color, aOut: number, segs = 64, a0 = 0, al = Math.PI * 2, y = 0.025) {
-    const g = new THREE.RingGeometry(Math.max(0.001, r0), r1, segs, 1, a0, al);
-    g.rotateX(-Math.PI / 2); g.translate(x, y, z);
+  gy: (x: number, z: number) => number;
+  constructor(gy: (x: number, z: number) => number) { this.gy = gy; }
+  ring(x: number, z: number, r0: number, r1: number, cIn: THREE.Color, aIn: number, cOut: THREE.Color, aOut: number, segs = 64, a0 = 0, al = Math.PI * 2, lift = 0.03) {
+    const g = new THREE.RingGeometry(Math.max(0.001, r0), r1, segs, r1 - r0 > 0.8 ? 4 : 1, a0, al);
+    g.rotateX(-Math.PI / 2); g.translate(x, 0, z);
     const pos = g.attributes.position as THREE.BufferAttribute, n = pos.count, c = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
       const rr = Math.hypot(pos.getX(i) - x, pos.getZ(i) - z), t = r1 > r0 ? (rr - r0) / (r1 - r0) : 0;
       const cc = cIn.clone().lerp(cOut, t);
       c[i * 4] = cc.r; c[i * 4 + 1] = cc.g; c[i * 4 + 2] = cc.b; c[i * 4 + 3] = aIn + (aOut - aIn) * t;
+      pos.setY(i, this.gy(pos.getX(i), pos.getZ(i)) + lift);
     }
     g.deleteAttribute('uv'); g.deleteAttribute('normal');
     g.setAttribute('color', new THREE.BufferAttribute(c, 4));
@@ -641,6 +752,14 @@ class Decals {
   dashes(x: number, z: number, r0: number, r1: number, n: number, fill: number, c: THREE.Color, a: number, rot = 0) {
     for (let i = 0; i < n; i++) this.ring(x, z, r0, r1, c, a, c, a, 4, rot + (i / n) * Math.PI * 2, (Math.PI * 2 * fill) / n);
   }
+}
+
+/** lift every vertex by the ground under it */
+function conform(g: THREE.BufferGeometry, gy: (x: number, z: number) => number) {
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + gy(pos.getX(i), pos.getZ(i)));
+  g.computeVertexNormals();
+  return g;
 }
 
 /** a soft snow mound (the refill piles), base at y = 0 */
@@ -976,7 +1095,7 @@ function makeFlames(fires: THREE.Vector3[], uTime: { value: number }) {
 // ------------------------------------------------------------------------------------------------------------------
 
 function fenceAndBanks(ctx: Ctx) {
-  const { map, B } = ctx, hx = map.hx, hz = map.hz, off = 0.18;
+  const { map, B } = ctx, hx = map.hx, hz = map.hz, off = 0.18, gy = ctx.ground;
   const K = new Kit(B, new THREE.Matrix4());
   const plaza = ctx.plaza;
   const post = plaza ? 0x2d3a30 : P.woodDark, rail = plaza ? 0x2d3a30 : P.wood;
@@ -984,57 +1103,60 @@ function fenceAndBanks(ctx: Ctx) {
     [-hx - off, -hz - off, hx + off, -hz - off], [hx + off, -hz - off, hx + off, hz + off], [hx + off, hz + off, -hx - off, hz + off], [-hx - off, hz + off, -hx - off, -hz - off],
   ];
   for (const [ax, az, bx, bz] of sides) {
-    const len = Math.hypot(bx - ax, bz - az), n = Math.round(len / 2.4), dx = (bx - ax) / len, dz = (bz - az) / len, ry = Math.atan2(dx, dz);
+    const len = Math.hypot(bx - ax, bz - az), n = Math.round(len / 2.4), dx = (bx - ax) / len, dz = (bz - az) / len, ry = Math.atan2(dx, dz), seg = len / n;
     for (let i = 0; i <= n; i++) {
-      const x = ax + (bx - ax) * (i / n), z = az + (bz - az) * (i / n);
-      if (plaza) { K.box('std', x, 0.55, z, 0.11, 1.1, 0.11, post); K.ball('gloss', G.ico0, x, 1.16, z, 0.07, P.gold); K.ball('snow', G.ico1, x, 1.23, z, 0.07, P.snow); }
-      else { K.cyl('std', G.cyl6, x, 0, z, 1.05, 0.09, post); K.g('snow', G.cone6, T(x, 1.1, z, 0, 0.1, 0.1, 0.1), P.snow); }
-    }
-    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
-    for (const y of [0.45, 0.9]) {
-      if (plaza) K.box('std', mx, y, mz, 0.05, 0.07, len, rail, ry);
-      else K.g('std', G.cyl6, T(mx, y, mz, ry, 0.055, len, 0.055, Math.PI / 2), rail);
-    }
-    K.box('snow', mx, 0.96, mz, 0.06, 0.05, len, P.snow, ry);
-    if (plaza) {
-      // iron balusters between the rails
-      const nb = Math.round(len / 0.4);
-      for (let i = 0; i < nb; i++) { if (i % 6 === 0) continue; const t = i / nb; K.box('std', ax + (bx - ax) * t, 0.67, az + (bz - az) * t, 0.03, 0.45, 0.03, post, ry); }
+      const x = ax + (bx - ax) * (i / n), z = az + (bz - az) * (i / n), y = gy(x, z);
+      if (plaza) { K.box('std', x, y + 0.45, z, 0.11, 1.3, 0.11, post); K.ball('gloss', G.ico0, x, y + 1.16, z, 0.07, P.gold); K.ball('snow', G.ico1, x, y + 1.23, z, 0.07, P.snow); }
+      else { K.cyl('std', G.cyl6, x, y - 0.2, z, y + 1.05, 0.09, post); K.g('snow', G.cone6, T(x, y + 1.1, z, 0, 0.1, 0.1, 0.1), P.snow); }
+      if (i === n) break;
+      // rails to the next post, following the ground
+      const x2 = ax + (bx - ax) * ((i + 1) / n), z2 = az + (bz - az) * ((i + 1) / n), y2 = gy(x2, z2);
+      const mx = (x + x2) / 2, mz = (z + z2) / 2, my = (y + y2) / 2, L = Math.hypot(seg, y2 - y), pitch = -Math.asin((y2 - y) / L);
+      for (const h of [0.45, 0.9]) {
+        if (plaza) K.box('std', mx, my + h, mz, 0.05, 0.07, L, rail, ry, pitch);
+        else K.g('std', G.cyl6, T(mx, my + h, mz, ry, 0.055, L, 0.055, Math.PI / 2 + pitch), rail);
+      }
+      K.box('snow', mx, my + 0.96, mz, 0.06, 0.05, L, P.snow, ry, pitch);
+      if (plaza) for (let k = 1; k < 6; k++) { const t = k / 6; K.box('std', x + (x2 - x) * t, y + (y2 - y) * t + 0.67, z + (z2 - z) * t, 0.03, 0.45, 0.03, post, ry); }
     }
     // snowbank outside the fence
-    const nx = -dz, nz = dx; // outward normal for these windings is (-dz, dx)? pick the one pointing away from the centre
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = -dz, nz = dx;
     const sgn = (nx * mx + nz * mz) > 0 ? 1 : -1;
     const o = 1.0 * sgn;
-    B.add('snow', bankGeo(ax + nx * o - dx * 1.2, az + nz * o - dz * 1.2, bx + nx * o + dx * 1.2, bz + nz * o + dz * 1.2, 1.8, 0.55, ax + az), null, P.snowBlue);
+    B.add('snow', conform(bankGeo(ax + nx * o - dx * 1.2, az + nz * o - dz * 1.2, bx + nx * o + dx * 1.2, bz + nz * o + dz * 1.2, 1.8, 0.55, ax + az), gy), null, P.snowBlue);
   }
 }
 
 function teamDressing(ctx: Ctx) {
-  const { map, B } = ctx, hx = map.hx;
+  const { map, B } = ctx, hx = map.hx, gy = ctx.ground;
   const K = new Kit(B, new THREE.Matrix4());
   for (let team = 0; team < 2; team++) {
     const sx = team ? 1 : -1, home = map.home[team];
     // two flagpoles behind the base, outside the fence
     for (const pz of [-3.4, 3.4]) {
-      const px = sx * (hx + 1.6), z = home.z + pz;
-      K.cyl('std', G.cyl8, px, 0, z, 0.3, 0.14, P.stoneDark);
-      K.cyl('gloss', G.cyl8, px, 0.3, z, 5.6, 0.05, 0xd8d8e0);
-      K.ball('gloss', G.ico1, px, 5.68, z, 0.1, P.gold);
-      addCloth(ctx, T(px, 5.5, z, -Math.PI / 2 + sx * 0.2), 1.5, 1.0, team, 'flag', 0.14);
+      const px = sx * (hx + 1.6), z = home.z + pz, y = gy(px, z);
+      K.cyl('std', G.cyl8, px, y - 0.2, z, y + 0.3, 0.14, P.stoneDark);
+      K.cyl('gloss', G.cyl8, px, y + 0.3, z, y + 5.6, 0.05, 0xd8d8e0);
+      K.ball('gloss', G.ico1, px, y + 5.68, z, 0.1, P.gold);
+      addCloth(ctx, T(px, y + 5.5, z, -Math.PI / 2 + sx * 0.2), 1.5, 1.0, team, 'flag', 0.14);
     }
     // a banner gate: two posts with a hanging banner between, behind the sack
-    const gx = sx * (hx + 1.0);
-    for (const pz of [-1.6, 1.6]) { K.box('std', gx, 1.6, home.z + pz, 0.16, 3.2, 0.16, P.woodDark); K.rbox('snow', gx, 3.24, home.z + pz, 0.22, 0.1, 0.22, 0.04, P.snow); }
-    K.box('std', gx, 3.05, home.z, 0.1, 0.1, 3.5, P.woodDark);
-    K.g('snow', G.cyl8, T(gx, 3.12, home.z, 0, 0.06, 3.4, 0.06, Math.PI / 2, 0), P.snow);
-    addCloth(ctx, T(gx, 3.0, home.z, sx > 0 ? -Math.PI / 2 : Math.PI / 2), 2.4, 1.7, team, 'banner', 0.07);
+    const gx = sx * (hx + 1.0), g0 = gy(gx, home.z);
+    for (const pz of [-1.6, 1.6]) { K.box('std', gx, g0 + 1.5, home.z + pz, 0.16, 3.4, 0.16, P.woodDark); K.rbox('snow', gx, g0 + 3.24, home.z + pz, 0.22, 0.1, 0.22, 0.04, P.snow); }
+    K.box('std', gx, g0 + 3.05, home.z, 0.1, 0.1, 3.5, P.woodDark);
+    K.g('snow', G.cyl8, T(gx, g0 + 3.12, home.z, 0, 0.06, 3.4, 0.06, Math.PI / 2, 0), P.snow);
+    addCloth(ctx, T(gx, g0 + 3.0, home.z, sx > 0 ? -Math.PI / 2 : Math.PI / 2), 2.4, 1.7, team, 'banner', 0.07);
     // banners hanging on the end fence either side
-    for (const pz of [-9.6, -6.6, 6.6, 9.6]) addCloth(ctx, T(sx * (map.hx + 0.25), 0.98, home.z + pz, sx > 0 ? -Math.PI / 2 : Math.PI / 2), 0.9, 0.85, team, 'banner', 0.03);
+    for (const pz of [-9.6, -6.6, 6.6, 9.6]) {
+      const z = home.z + pz; if (Math.abs(z) > map.hz - 0.5) continue;
+      addCloth(ctx, T(sx * (map.hx + 0.25), gy(sx * map.hx, z) + 0.98, z, sx > 0 ? -Math.PI / 2 : Math.PI / 2), 0.9, 0.85, team, 'banner', 0.03);
+    }
     // team-coloured string lights along the end fence
     const tcol = team ? [hdr(0.25, 1.4, 0.45), hdr(1.5, 1.05, 0.5)] : [hdr(1.6, 0.18, 0.12), hdr(1.5, 1.05, 0.5)];
-    for (let z = -map.hz; z < map.hz - 0.1; z += 2.4) {
-      const a = new THREE.Vector3(sx * (map.hx + 0.18), 1.05, z), b = new THREE.Vector3(sx * (map.hx + 0.18), 1.05, Math.min(map.hz, z + 2.4));
-      strand(ctx, a, b, 0.2, 0.3, tcol, 0.04, 0.5);
+    const n = Math.round((map.hz * 2 + 0.36) / 2.4), seg = (map.hz * 2 + 0.36) / n, fx = sx * (map.hx + 0.18);
+    for (let i = 0; i < n; i++) {
+      const z0 = -map.hz - 0.18 + i * seg, z1 = z0 + seg;
+      strand(ctx, new THREE.Vector3(fx, gy(fx, z0) + 1.05, z0), new THREE.Vector3(fx, gy(fx, z1) + 1.05, z1), 0.2, 0.3, tcol, 0.04, 0.5);
     }
   }
 }
@@ -1059,12 +1181,12 @@ function placeHouseRow(ctx: Ctx, nx: number, nz: number, off: number, from: numb
       style: R.chance(0.35) ? 'timber' : 'plain', step: row === 0, shop: row === 0 && storeys >= 2 && R.chance(0.3), roofH: R.range(0.38, 0.6) * d,
       faces: row === 0 && !ctx.mobile ? 'all' : row === 0 ? 'noback' : 'front',
     };
-    house(ctx, K0.sub(T(cx, 0, cz, ry)), w, d, storeys * sh, o);
+    house(ctx, K0.sub(T(cx, ctx.ground(cx, cz) - 0.05, cz, ry)), w, d, storeys * sh, o);
     // something in the gap: a small pine or a lamp
     const gap = R.range(0.4, 2.6);
     if (row === 0 && gap > 1.6 && R.chance(0.6)) {
       const pu = u + w + gap / 2;
-      pine(ctx, K0.sub(T(nx * (off + 1.5) + tx * pu, 0, nz * (off + 1.5) + tz * pu, R.range(0, 6))), R.range(3, 4.5), R.range(0.9, 1.2), 9, R.range(0, 100));
+      pine(ctx, K0.sub(T(nx * (off + 1.5) + tx * pu, ctx.ground(nx * (off + 1.5) + tx * pu, nz * (off + 1.5) + tz * pu), nz * (off + 1.5) + tz * pu, R.range(0, 6))), R.range(3, 4.5), R.range(0.9, 1.2), 9, R.range(0, 100));
     }
     u += w + gap;
   }
@@ -1110,10 +1232,10 @@ function plazaSurroundings(ctx: Ctx) {
   const lamps: [number, number][] = [];
   for (let x = -hx + 4; x <= hx - 4 + 0.1; x += (hx * 2 - 8) / 5) lamps.push([x, hz + 2.6], [x, -hz - 2.6]);
   for (const z of [-hz + 3, hz - 3]) lamps.push([hx + 2.6, z], [-hx - 2.6, z]);
-  for (const [x, z] of lamps) lampPost(ctx, K0.sub(T(x, 0, z)), 3.4, 1, false);
+  for (const [x, z] of lamps) lampPost(ctx, K0.sub(T(x, ctx.ground(x, z), z)), 3.4, 1, false);
   // light strings from the tree top out to the houses
   const tree = map.obstacles.find((o) => o.tag === 'tree');
-  if (tree) {
+  if (tree && map.id === 'square') {
     const top = new THREE.Vector3(tree.x, 7.7, tree.z), ns = ctx.mobile ? 8 : 12;
     for (let i = 0; i < ns; i++) {
       const a = (i / ns) * Math.PI * 2 + 0.2;
@@ -1124,7 +1246,7 @@ function plazaSurroundings(ctx: Ctx) {
     }
   }
   for (const [x, z, t] of [[-hx - 3.2, -hz + 7, 0], [hx + 3.2, hz - 7, 1], [-8, hz + 3.4, null], [9, -hz - 3.4, null]] as [number, number, number | null][]) {
-    snowman(ctx, K0.sub(T(x, 0, z, Math.atan2(-x, -z))), t);
+    snowman(ctx, K0.sub(T(x, ctx.ground(x, z), z, Math.atan2(-x, -z))), t);
   }
 }
 
@@ -1136,22 +1258,22 @@ function lakeSurroundings(ctx: Ctx) {
   const occupied: [number, number, number][] = [];
   for (const [x, z] of cabins) {
     const ry = Math.atan2(-x, -z);
-    house(ctx, K0.sub(T(x, 0, z, ry)), R.range(5.5, 7), R.range(4.5, 5.5), 3.0, {
+    house(ctx, K0.sub(T(x, ctx.ground(x, z) - 0.25, z, ry)), R.range(5.5, 7), R.range(4.5, 5.5), 3.25, {
       storeys: 1, facade: 0x6a4428, trim: 0x3a2818, roof: 0x3a2e28, door: 0x5a2a1a, shutter: 0x2a4a2a, lit: 0.9, detail: ctx.mobile ? 1 : 2, lights: true, style: 'log', roofH: 2.2, step: true, ov: 0.45,
     });
     occupied.push([x, z, 6]);
   }
   // bonfires behind each base
   for (let team = 0; team < 2; team++) {
-    const sx = team ? 1 : -1, fx = sx * (hx + 4.4), fz = 7.5;
-    const K = K0.sub(T(fx, 0, fz));
+    const sx = team ? 1 : -1, fx = sx * (hx + 4.4), fz = map.home[team].z + 1.5, f0 = ctx.ground(fx, fz);
+    const K = K0.sub(T(fx, f0, fz));
     for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; K.g('std', G.ico0, T(Math.cos(a) * 0.75, 0.1, Math.sin(a) * 0.75, a, 0.2, 0.15, 0.2), P.stone); }
     for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI; K.g('std', G.cyl6, T(0, 0.18, 0, a, 0.09, 1.1, 0.09, 1.2), P.woodDark); }
     K.ball('glow', G.ico1, 0, 0.18, 0, 0.3, hdr(1.4, 0.45, 0.08));
-    ctx.fires.push(new THREE.Vector3(fx, 0.15, fz));
-    ctx.halos.push({ p: new THREE.Vector3(fx, 0.8, fz), size: 5, c: hdr(1.0, 0.45, 0.12) });
+    ctx.fires.push(new THREE.Vector3(fx, f0 + 0.15, fz));
+    ctx.halos.push({ p: new THREE.Vector3(fx, f0 + 0.8, fz), size: 5, c: hdr(1.0, 0.45, 0.12) });
     ctx.pools.push([fx, fz, 5, 1.4]);
-    ctx.lampLights.push({ p: new THREE.Vector3(fx, 1.2, fz), prio: 90, color: 0xff9040, intensity: 26, dist: 18 });
+    ctx.lampLights.push({ p: new THREE.Vector3(fx, f0 + 1.2, fz), prio: 3, color: 0xff9040, intensity: 26, dist: 18 });
     // log benches round the fire
     for (const a of [Math.PI / 2, -Math.PI / 2]) K.g('std', G.cyl8, T(Math.cos(a) * 2.0, 0.22, Math.sin(a) * 2.0, a, 0.22, 1.6, 0.22, 0, Math.PI / 2), P.wood);
     occupied.push([fx, fz, 4]);
@@ -1160,7 +1282,7 @@ function lakeSurroundings(ctx: Ctx) {
   for (const sz of [-1, 1]) {
     let prev: THREE.Vector3 | null = null;
     for (let x = -hx + 2; x <= hx - 2 + 0.01; x += (hx * 2 - 4) / 5) {
-      const K = K0.sub(T(x, 0, sz * (hz + 1.4)));
+      const K = K0.sub(T(x, ctx.ground(x, sz * (hz + 1.4)), sz * (hz + 1.4)));
       K.cyl('std', G.cyl6, 0, 0, 0, 2.6, 0.09, P.woodDark);
       K.box('std', 0, 2.5, sz * -0.25, 0.06, 0.06, 0.55, P.woodDark);
       K.cyl('glow', G.cyl6, 0, 2.12, sz * -0.45, 2.38, 0.09, hdr(1.6, 0.95, 0.4));
@@ -1187,15 +1309,15 @@ function lakeSurroundings(ctx: Ctx) {
     if (Math.abs(x) < hx + 3 && Math.abs(z) < hz + 3) continue;
     placed.push([x, z, s]);
   }
-  for (const [x, z, s] of placed) pine(ctx, K0.sub(T(x, 0, z, R.range(0, 6))), 4.2 * s * R.range(0.9, 1.3), 1.25 * s, 8, R.range(0, 100));
+  for (const [x, z, s] of placed) pine(ctx, K0.sub(T(x, ctx.ground(x, z) - 0.15, z, R.range(0, 6))), 4.2 * s * R.range(0.9, 1.3), 1.25 * s, 8, R.range(0, 100));
   // rocks along the shore
   for (let i = 0; i < 14; i++) {
     const a = R.range(0, Math.PI * 2), k = Math.min((hx + 3) / Math.abs(Math.cos(a)), (hz + 3) / Math.abs(Math.sin(a)));
     const x = Math.cos(a) * k, z = Math.sin(a) * k;
     if (occupied.some(([ox, oz, or]) => Math.hypot(x - ox, z - oz) < or + 1)) continue;
-    boulder(K0.sub(T(x, 0, z, R.range(0, 6))), R.range(0.4, 0.9), R.range(0.35, 0.7), R.range(0.4, 0.8), i * 3.1);
+    boulder(K0.sub(T(x, ctx.ground(x, z), z, R.range(0, 6))), R.range(0.4, 0.9), R.range(0.35, 0.7), R.range(0.4, 0.8), i * 3.1);
   }
-  for (const [x, z, t] of [[-hx - 3, -6, 0], [hx + 3, 6, 1], [6, hz + 3.5, null]] as [number, number, number | null][]) snowman(ctx, K0.sub(T(x, 0, z, Math.atan2(-x, -z))), t);
+  for (const [x, z, t] of [[-hx - 3, -6, 0], [hx + 3, 6, 1], [6, hz + 3.5, null]] as [number, number, number | null][]) snowman(ctx, K0.sub(T(x, ctx.ground(x, z), z, Math.atan2(-x, -z))), t);
 }
 
 function mountains(ctx: Ctx) {

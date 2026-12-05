@@ -66,8 +66,9 @@ export class Nav {
           // something whose top is a small step above: the surface here is that top, not this one
           if (near.some((o) => o.h > y + 0.02 && o.h <= y + STEP && o.y0 <= y + 0.02 && inside(o, x, z, -0.05))) continue;
           // room for the body: nothing (grown by the body radius) between a step above the feet and the head
-          // (a ledge low enough to jump onto only needs a little room: you stand right at it before climbing)
-          if (near.some((o) => o.h > y + STEP && o.y0 < y + R.height && inside(o, x, z, this.jump && o.h <= y + JUMP_UP + 0.05 ? 0.1 : pad))) { tight = true; continue; }
+          // (a ledge low enough to jump onto only needs a little room: you stand right at it before climbing;
+          // not for a spot off the middle, which could end up either side of a thin sill)
+          if (near.some((o) => o.h > y + STEP && o.y0 < y + R.height && inside(o, x, z, this.jump && !sx && !sz && o.h <= y + JUMP_UP + 0.05 ? 0.1 : pad))) { tight = true; continue; }
           last = y;
           if (heights.slice(n0).some((h) => Math.abs(h - y) < 0.2)) continue;
           heights.push(y); cells.push(c); grounds.push(y === g ? 1 : 0); xs.push(x); zs.push(z);
