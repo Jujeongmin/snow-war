@@ -78,6 +78,8 @@ export class Bot {
     if (wp) {
       const dx = wp[0] - me.x, dz = wp[1] - me.z, d = Math.hypot(dx, dz);
       if (d > 0.4) { mx = dx / d; mz = dz / d; }
+      // right at a waypoint that is on another level (below the edge of a crate or a roof): keep going, off the edge
+      else if (this.path.length > 1) [mx, mz] = d > 0.08 ? [dx / d, dz / d] : unit(this.path[1][0] - me.x, this.path[1][1] - me.z);
       if (d > 0.01 && wantJump(m.map.obstacles, me, dx / d, dz / d, wp[2])) inp.jump = true;
     }
     const atGoal = Math.hypot(goal[0] - me.x, goal[1] - me.z) < 1.0;
@@ -272,6 +274,7 @@ export class Bot {
 }
 
 const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+const unit = (x: number, z: number): [number, number] => { const l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
 /** longest throw on flat ground at speed v */
 export const rangeOf = (v: number, g: number) => (v * v) / g * 0.98;
 

@@ -10,6 +10,7 @@ import { R } from './rules.ts';
 /** a waypoint: x, z and the height of the surface there */
 export type WP = [number, number, number];
 const JUMP_UP = 0.95, DROP = 5, B = 4;
+const SHIFT = [[0, 0], [0.17, 0], [-0.17, 0], [0, 0.17], [0, -0.17]];
 const inside = (o: Obstacle, x: number, z: number, g: number) => {
   if (o.kind === 'cyl') return Math.hypot(x - o.x, z - o.z) < o.r + g;
   const dx = x - o.x, dz = z - o.z, lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c;
@@ -23,6 +24,8 @@ export class Nav {
   ny: Float32Array; first: Int32Array; count: Uint8Array; cellOfNode: Int32Array;
   /** 1 for a node that is the ground itself (it may slope) */
   gnd: Uint8Array;
+  /** where each node stands (the middle of its cell, or a little off it in a tight spot) */
+  px: Float32Array; pz: Float32Array;
   private buckets: Obstacle[][]; private bx: number;
   constructor(map: MapDef, opts: { pad?: number; jump?: boolean } = {}) {
     const pad = opts.pad ?? 0.42;
@@ -32,7 +35,7 @@ export class Nav {
     this.ox = -map.hx; this.oz = -map.hz;
     const N = this.nx * this.nz;
     this.first = new Int32Array(N); this.count = new Uint8Array(N);
-    const heights: number[] = [], cells: number[] = [], grounds: number[] = [];
+    const heights: number[] = [], cells: number[] = [], grounds: number[] = [], xs: number[] = [], zs: number[] = [];
     // obstacles near each cell, by a coarse 4 m bucket grid, so building stays fast on big maps
     const bx = Math.ceil(map.hx * 2 / B), bz = Math.ceil(map.hz * 2 / B), buckets: Obstacle[][] = Array.from({ length: bx * bz }, () => []);
     this.bx = bx; this.buckets = buckets;
@@ -44,34 +47,44 @@ export class Nav {
     for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
       const c = i + j * this.nx;
       this.first[c] = heights.length;
-      const [x, z] = this.center(i, j);
-      if (Math.abs(x) > map.hx - pad || Math.abs(z) > map.hz - pad) continue;
-      const near = this.near(x, z);
-      // surfaces at this point: the ground and every top above it that covers the point
-      const g = groundAt(map, x, z), cand = [g];
-      for (const o of near) if (o.h > g + 0.05 && o.tag !== 'peak' && inside(o, x, z, 0.1)) cand.push(o.h); // generous: stair treads are narrower than a cell
-      cand.sort((a, b) => a - b);
-      let last = -1;
-      for (const y of cand) {
-        if (y - last < 0.05) continue;
-        // something whose top is a small step above: the surface here is that top, not this one
-        if (near.some((o) => o.h > y + 0.02 && o.h <= y + STEP && o.y0 <= y + 0.02 && inside(o, x, z, -0.05))) continue;
-        // room for the body: nothing (grown by the body radius) between a step above the feet and the head
-        // (a ledge low enough to jump onto only needs a little room: you stand right at it before climbing)
-        if (near.some((o) => o.h > y + STEP && o.y0 < y + R.height && inside(o, x, z, this.jump && o.h <= y + JUMP_UP + 0.05 ? 0.1 : pad))) continue;
-        heights.push(y); cells.push(c); grounds.push(y === g ? 1 : 0); last = y;
+      const [cx, cz] = this.center(i, j);
+      if (Math.abs(cx) > map.hx - pad || Math.abs(cz) > map.hz - pad) continue;
+      const near = this.near(cx, cz), n0 = heights.length;
+      // the node stands at the middle of the cell; where the body has no room there (a doorway barely wider than
+      // the body rarely has a cell middle in it) a spot a little to one side is tried
+      let tight = false;
+      for (const [sx, sz] of SHIFT) {
+        if ((sx || sz) && !tight) break;
+        const x = cx + sx, z = cz + sz;
+        // surfaces at this point: the ground and every top above it that covers the point
+        const g = groundAt(map, x, z), cand = [g];
+        for (const o of near) if (o.h > g + 0.05 && o.tag !== 'peak' && inside(o, x, z, 0.1)) cand.push(o.h); // generous: stair treads are narrower than a cell
+        cand.sort((a, b) => a - b);
+        let last = -1;
+        for (const y of cand) {
+          if (y - last < 0.05) continue;
+          // something whose top is a small step above: the surface here is that top, not this one
+          if (near.some((o) => o.h > y + 0.02 && o.h <= y + STEP && o.y0 <= y + 0.02 && inside(o, x, z, -0.05))) continue;
+          // room for the body: nothing (grown by the body radius) between a step above the feet and the head
+          // (a ledge low enough to jump onto only needs a little room: you stand right at it before climbing)
+          if (near.some((o) => o.h > y + STEP && o.y0 < y + R.height && inside(o, x, z, this.jump && o.h <= y + JUMP_UP + 0.05 ? 0.1 : pad))) { tight = true; continue; }
+          last = y;
+          if (heights.slice(n0).some((h) => Math.abs(h - y) < 0.2)) continue;
+          heights.push(y); cells.push(c); grounds.push(y === g ? 1 : 0); xs.push(x); zs.push(z);
+        }
       }
-      this.count[c] = heights.length - this.first[c];
+      this.count[c] = heights.length - n0;
     }
     this.ny = Float32Array.from(heights); this.cellOfNode = Int32Array.from(cells); this.gnd = Uint8Array.from(grounds);
+    this.px = Float32Array.from(xs); this.pz = Float32Array.from(zs);
   }
   private near(x: number, z: number): Obstacle[] {
     const i = Math.max(0, Math.min(this.bx - 1, Math.floor((x - this.ox) / B))), j = Math.max(0, Math.floor((z - this.oz) / B));
     return this.buckets[Math.min(this.buckets.length - 1, i + j * this.bx)];
   }
-  /** nothing solid over a cell between two heights (a wall over a doorway, a floor overhead) */
-  private open(c: number, lo: number, hi: number): boolean {
-    const [x, z] = this.center(c % this.nx, (c / this.nx) | 0);
+  /** nothing solid over a node between two heights (a wall over a doorway, a floor overhead) */
+  private open(k: number, lo: number, hi: number): boolean {
+    const x = this.px[k], z = this.pz[k];
     for (const o of this.near(x, z)) if (o.y0 < hi && o.h > lo && inside(o, x, z, 0.25)) return false;
     return true;
   }
@@ -145,7 +158,7 @@ export class Nav {
           if (diag && (!this.hasNear(ci + di, cj, y1, y2, gg) || !this.hasNear(ci, cj + dj, y1, y2, gg))) continue; // no corner cutting
           const dy = y2 - y1;
           // stepping off needs the way out to be open at this height, hopping up needs headroom here
-          if (k !== level && !(dy < 0 ? this.open(nc, y1 + STEP, y1 + R.height) : this.open(c, y1 + R.height, y2 + R.height))) continue;
+          if (k !== level && !(dy < 0 ? this.open(k, y1 + STEP, y1 + R.height) : this.open(cur, y1 + R.height, y2 + R.height))) continue;
           const cost = g[cur] + (diag ? 0.707 : 0.5) + (k === level ? 0 : dy > 0 ? 0.8 : -dy * 0.15);
           if (cost < g[k]) { g[k] = cost; from[k] = cur; heap.push(k, cost + h(k)); }
         }
@@ -155,7 +168,7 @@ export class Nav {
     const nodes: number[] = [];
     for (let k = goal; k !== -1; k = from[k]) { nodes.push(k); if (k === start) break; }
     nodes.reverse();
-    const pts: WP[] = nodes.map((k) => { const c = this.cellOfNode[k], [x, z] = this.center(c % nx, (c / nx) | 0); return [x, z, this.ny[k]]; });
+    const pts: WP[] = nodes.map((k) => [this.px[k], this.pz[k], this.ny[k]]);
     const on = nodes.map((k) => this.gnd[k]);
     pts.push([bx, bz, yg]); on.push(this.gnd[goal]);
     // pull tight along stretches of ground or of one floor
