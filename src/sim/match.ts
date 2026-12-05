@@ -51,6 +51,12 @@ export interface MatchOptions {
   matchTime?: number; toWin?: number;
   /** online: hits are reported instead of applied (the server decides) */
   onHit?: (ball: Ball, victim: Player) => boolean;
+  /** other things a ball can hit (raid monsters, targets): return true when the ball is used up */
+  hitExtra?: (ball: Ball) => boolean;
+  /** splash damage on other things */
+  splashExtra?: (ball: Ball, radius: number) => void;
+  /** no gift sacks and no clock (raid and target modes run their own rules) */
+  free?: boolean;
 }
 
 const newStats = (): Stats => ({ hits: 0, kos: 0, downs: 0, captures: 0, returns: 0, pickups: 0, throws: 0, walls: 0, tackles: 0, charged: 0 });
@@ -114,7 +120,7 @@ export class Match {
       this.stepBalls(dt);
       return;
     }
-    this.timeLeft -= dt;
+    if (!this.opts.free) this.timeLeft -= dt;
     for (const p of this.players) {
       if (p.remote) continue;
       if (!p.alive) { if (this.t >= p.respawnAt) { this.spawn(p); this.events.push({ e: 'respawn', id: p.id }); } continue; }
@@ -122,6 +128,7 @@ export class Match {
     }
     this.stepBalls(dt);
     this.stepWalls();
+    if (this.opts.free) return;
     this.stepSacks();
     if (this.timeLeft <= 0 && this.phase === 'play') {
       if (this.score[0] !== this.score[1]) this.end(this.score[0] > this.score[1] ? 0 : 1);
@@ -280,6 +287,7 @@ export class Match {
 
   /** returns true when the ball is used up */
   private collideBall(b: Ball, obs: Obstacle[]): boolean {
+    if (this.opts.hitExtra && this.opts.hitExtra(b)) { this.splat(b, null, true); return true; }
     // players (the thrower's own team is not hurt, but blocks nothing either)
     for (const p of this.players) {
       if (!p.alive || p.team === b.team) continue;
@@ -316,6 +324,7 @@ export class Match {
         if (Math.hypot(p.x - b.x, p.y + 0.6 - b.y, p.z - b.z) < def.splash) this.opts.onHit(b, p);
       }
     }
+    if (def.splash && this.opts.splashExtra) this.opts.splashExtra(b, def.splash);
     this.events.push({ e: 'splat', x: b.x, y: b.y, z: b.z, r: onPlayer ? 0 : b.r, type: b.type });
   }
 
@@ -365,7 +374,7 @@ export class Match {
 
   // ---------------- sacks ----------------
   private touchSacks(p: Player) {
-    if (this.opts.onHit) return; // online: the server rules on sacks
+    if (this.opts.onHit || this.opts.free) return; // online: the server rules on sacks
     for (const s of this.sacks) {
       if (s.state === 'carried') continue;
       if (Math.hypot(p.x - s.x, p.z - s.z) > R.pickR) continue;

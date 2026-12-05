@@ -7,6 +7,7 @@ import { Nav } from '../src/sim/nav.ts';
 import { makeBots } from '../src/sim/bot.ts';
 import type { Skill } from '../src/sim/bot.ts';
 import { R, launch } from '../src/sim/rules.ts';
+import { RaidSim } from '../src/sim/raid.ts';
 
 const DT = 1 / 60;
 let pass = 0;
@@ -116,5 +117,16 @@ for (const mapId of ['plaza', 'lake']) for (const skill of ['easy', 'normal', 'h
     assert.ok(worstStill < 8, 'no bot stands frozen for long: ' + worstStill.toFixed(1));
   });
 }
+
+test('raid: waves advance, Krampus comes on wave 5, the game ends', () => {
+  const r = new RaidSim('normal', 5);
+  for (let i = 0; i < 3; i++) r.addPlayer('a' + i, 'A' + i, 'normal', true);
+  const ev: Record<string, number> = {};
+  for (let s = 0; s < 60 * 60 * 20 && r.state !== 'won' && r.state !== 'lost'; s++) { r.step(DT, new Map()); for (const e of r.drain()) ev[e.e] = (ev[e.e] || 0) + 1; r.match.drain(); }
+  console.log('   raid:', r.state, 'wave', r.wave, JSON.stringify(ev));
+  assert.ok(r.state === 'won' || r.state === 'lost', 'ended');
+  assert.ok((ev.cleared || 0) >= 4, 'cleared several waves');
+  assert.ok((ev.kHit || 0) > 0, 'Krampus was hit');
+});
 
 console.log(`\n${pass} passed`);
