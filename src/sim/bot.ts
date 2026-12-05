@@ -279,7 +279,7 @@ export function makeBots(m: Match, nav: Nav, skill: Skill, seed = 7): Bot[] {
   return m.players.filter((p) => p.bot).map((p, i) => { const b = new Bot(p.id, roles[count[p.team]++ % 3], skill, nav, seed + i * 101); b.intel = intel[p.team]; return b; });
 }
 
-type Body = { x: number; y: number; z: number; ground: boolean };
+type Body = { x: number; y: number; z: number; vx: number; vz: number; ground: boolean };
 /**
  * a waypoint is done with: close by and standing on the same surface (the same floor, or both on the ground, which
  * may slope). In the air nothing counts: half way up a jump the body is level with ledges it is not on
@@ -298,7 +298,9 @@ export function steer(map: MapDef, me: Body, path: WP[]): { mx: number; mz: numb
   if (d > 0.4) { mx = dx / d; mz = dz / d; }
   // right at a waypoint that is on another level (below the edge of a crate or a roof): keep going, off the edge
   else if (path.length > 1) [mx, mz] = d > 0.08 ? [dx / d, dz / d] : unit(path[1][0] - me.x, path[1][1] - me.z);
-  return { mx, mz, jump: d > 0.01 && wantJump(map.obstacles, me, dx / d, dz / d, wp[2]) };
+  // jump only once the body is heading for the ledge: carried sideways by a run-up it would sail past a small crate
+  const sp = Math.hypot(me.vx, me.vz), onCourse = sp < 1.5 || me.vx * dx + me.vz * dz > 0.75 * sp * d;
+  return { mx, mz, jump: d > 0.01 && onCourse && wantJump(map.obstacles, me, dx / d, dz / d, wp[2]) };
 }
 
 /**
