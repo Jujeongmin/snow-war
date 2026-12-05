@@ -27,6 +27,8 @@ export class Nav {
   /** where each node stands (the middle of its cell, or a little off it in a tight spot) */
   px: Float32Array; pz: Float32Array;
   private buckets: Obstacle[][]; private bx: number;
+  /** things standing in the way for the path being searched (snow walls): not in the grid, checked on the fly */
+  private extra: Obstacle[] = [];
   constructor(map: MapDef, opts: { pad?: number; jump?: boolean } = {}) {
     const pad = opts.pad ?? 0.42;
     this.map = map; this.jump = opts.jump ?? true;
@@ -94,9 +96,15 @@ export class Nav {
     return [Math.max(0, Math.min(this.nx - 1, Math.floor((x - this.ox) / this.cell))), Math.max(0, Math.min(this.nz - 1, Math.floor((z - this.oz) / this.cell)))];
   }
   /** can a body walk straight from a to b on a floor at height y, or along the ground (y < 0)? */
-  clear(ax: number, az: number, bx: number, bz: number, y = -1, pad = 0.42): boolean {
-    if (y < 0) return groundClear(this.map, this.obs, ax, az, bx, bz, pad, 0.5, R.height - 0.2);
-    return segment(this.obs, ax, y + 0.5, az, bx, y + 0.5, bz, pad) >= 1 && segment(this.obs, ax, y + R.height - 0.2, az, bx, y + R.height - 0.2, bz, pad) >= 1;
+  clear(ax: number, az: number, bx: number, bz: number, y = -1, pad = 0.42, obs = this.obs): boolean {
+    if (y < 0) return groundClear(this.map, obs, ax, az, bx, bz, pad, 0.5, R.height - 0.2);
+    return segment(obs, ax, y + 0.5, az, bx, y + 0.5, bz, pad) >= 1 && segment(obs, ax, y + R.height - 0.2, az, bx, y + R.height - 0.2, bz, pad) >= 1;
+  }
+  /** is a node inside one of the extra blockers (grown by the body)? */
+  private walled(k: number): boolean {
+    const y = this.ny[k];
+    for (const o of this.extra) if (o.h > y + STEP && o.y0 < y + R.height && inside(o, this.px[k], this.pz[k], 0.42)) return true;
+    return false;
   }
   /** the node at (x, z) whose height suits y (the highest at or below y + a step; the ground when y < 0) */
   private nodeAt(x: number, z: number, y: number): number {
@@ -120,10 +128,14 @@ export class Nav {
     return best;
   }
 
-  /** waypoints from a to b (b included), or [] when unreachable. ay / by are heights (by < 0: the ground there) */
-  path(ax: number, az: number, bx: number, bz: number, ay = 0, by = -1): WP[] {
+  /**
+   * waypoints from a to b (b included), or [] when unreachable. ay / by are heights (by < 0: the ground there);
+   * `walls` are things standing around that are not part of the map (snow walls): the path goes around them
+   */
+  path(ax: number, az: number, bx: number, bz: number, ay = 0, by = -1, walls: Obstacle[] = []): WP[] {
     const start = this.nodeAt(ax, az, ay), goal = this.nodeAt(bx, bz, by);
     if (start < 0 || goal < 0) return [];
+    this.extra = walls;
     const ys = this.ny[start], yg = this.gnd[goal] ? groundAt(this.map, bx, bz) : this.ny[goal];
     if (Math.abs(ay - ys) < 0.5 && this.straight(ax, az, bx, bz, ys, this.ny[goal], this.gnd[start] & this.gnd[goal])) return [[bx, bz, yg]];
     const M = this.ny.length, nx = this.nx;
@@ -154,6 +166,7 @@ export class Nav {
         const diag = di && dj;
         for (const k of [level, level < 0 ? below : -1, above]) {
           if (k < 0 || closed[k]) continue;
+          if (walls.length && k !== goal && this.walled(k)) continue;
           const y2 = this.ny[k];
           const gg = this.gnd[k] & this.gnd[cur];
           if (diag && (!this.hasNear(ci + di, cj, y1, y2, gg) || !this.hasNear(ci, cj + dj, y1, y2, gg))) continue; // no corner cutting
@@ -192,6 +205,7 @@ export class Nav {
    * floor: nothing in the way and the floor stays at y all along (no gap, no step)
    */
   private straight(ax: number, az: number, bx: number, bz: number, y: number, yb: number, ground: number): boolean {
+    if (this.extra.length && !this.clear(ax, az, bx, bz, ground ? -1 : y, 0.42, this.extra)) return false;
     if (ground) return this.clear(ax, az, bx, bz); // the ground has no gaps
     if (Math.abs(yb - y) > 0.05 || !this.clear(ax, az, bx, bz, y)) return false;
     const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.3);
