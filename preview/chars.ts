@@ -108,6 +108,7 @@ function run(a: Animator, secs: number, dt = 1 / 60) { for (let t = 0; t < secs;
   }
   if (SCENE === 'poses') {
     const s = mk(data, +(q.get('team') || 0) as 0 | 1), a = createAnimator(s);
+    attachCosmetics(s, { hat: +(q.get('hat') || 0), scarf: +(q.get('scarf') || 0), sweater: +(q.get('sweater') || 0) });
     const ball = makeHeldSnowball(); attachToHand(s, ball);
     const stars = makeStunStars(s);
     const view = q.get('view') || 'front';

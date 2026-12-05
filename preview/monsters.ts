@@ -61,9 +61,17 @@ if (SCENE === 'imps') {
   imps.forEach((m, i) => { m.group.position.x = (i - 1.5) * 1.1; scene.add(m.group); });
   const states = [{ moving: 0, carrying: false, hurt: 0 }, { moving: 1, carrying: false, hurt: 0 }, { moving: 1, carrying: true, hurt: 0 }, { moving: 0, carrying: false, hurt: 1 }];
   for (let t = 0; t < 1; t += 1 / 60) imps.forEach((m, i) => m.update(1 / 60, t, i === 3 ? { ...states[i], hurt: t > 0.92 ? 1 : 0 } : states[i]));
-  tiles(2, 2, (i, cam) => { frame(cam, i ? Math.PI - 0.5 : 0.35, 4.2, 1.1, 0.45); });
-  label(['imps: idle / run / carrying / hurt', 'back'], 2);
+  tiles(2, 1, (i, cam) => { frame(cam, i ? Math.PI - 0.5 : 0.35, 3.7, 0.9, 0.5); });
+  label(['imps: idle / run / carrying / hurt', 'back'], 1);
   out.calls = renderer.info.render.calls; out.tris = renderer.info.render.triangles;
+}
+if (SCENE === 'mperf') {
+  const count = (o: THREE.Object3D) => { let tris = 0, calls = 0; o.traverse((m: any) => { if ((m.isMesh || m.isSprite) && m.visible) { calls++; const g = m.geometry; if (m.isMesh) tris += ((g.index ? g.index.count : g.attributes.position.count) / 3) * (g.instanceCount || 1); } }); return { calls, tris }; };
+  const k = makeGiantKrampus(); scene.add(k.group); out.krampus = count(k.group);
+  const im = makeImp(); im.group.position.x = 3; scene.add(im.group); out.imp = count(im.group);
+  const cam = new THREE.PerspectiveCamera(40, W / H, 0.1, 100); cam.position.set(2, 2.4, 10); cam.lookAt(1, 1.8, 0);
+  renderer.render(scene, cam); out.frame = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+  const t0 = performance.now(); for (let i = 0; i < 200; i++) k.update(1 / 60, i / 60, { moving: 1, throwing: 0, hurt: 0, down: 0 }); out.updateMs = (performance.now() - t0) / 200;
 }
 if (SCENE === 'lineup') {
   // scale check: Krampus, imps (normal + big) and a 1.34 m reference post (the Santa height)

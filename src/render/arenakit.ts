@@ -126,14 +126,18 @@ export const CURTAINS = [0x8a1e1e, 0xe8dcc0, 0x2a5a3a, 0x6a2a4a, 0xc89a3a];
 // ------------------------------------------------------------------------------------------------------------------
 
 export type BK = 'std' | 'snow' | 'gloss' | 'glow';
+/** per-vertex effect data: cut-away slot (0 = none), see-through weight, baked warm interior light, surface pattern */
+export interface Fx { slot?: number; cone?: number; lit?: number; mat?: number }
+/** surface patterns drawn by the std material (see MAT_GLSL in arena.ts) */
+export const MAT = { none: 0, planks: 1, logs: 2, stone: 3, plaster: 4, floor: 5, shingle: 6, brick: 7, leaf: 8, hay: 9, siding: 10, snowyFloor: 11, rock: 12 };
 export class Batch {
   parts = new Map<string, THREE.BufferGeometry[]>();
   private twSeed = 0;
   private hx: number; private hz: number;
   constructor(hx: number, hz: number) { this.hx = hx; this.hz = hz; }
-  add(bk: BK, g: THREE.BufferGeometry, m: THREE.Matrix4 | null, c: THREE.ColorRepresentation, tw = 0) {
+  add(bk: BK, g: THREE.BufferGeometry, m: THREE.Matrix4 | null, c: THREE.ColorRepresentation, tw = 0, fx: Fx | null = null) {
     const geo = g.clone();
-    for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color') geo.deleteAttribute(k);
+    for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color' && k !== 'aFx') geo.deleteAttribute(k);
     if (m) geo.applyMatrix4(m);
     if (!geo.attributes.normal) geo.computeVertexNormals();
     const n = geo.attributes.position.count;
@@ -144,6 +148,11 @@ export class Batch {
       ca[i * 3] = cc.r * (src ? src.getX(i) : 1); ca[i * 3 + 1] = cc.g * (src ? src.getY(i) : 1); ca[i * 3 + 2] = cc.b * (src ? src.getZ(i) : 1);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
+    if (!geo.attributes.aFx) {
+      const fa = new Float32Array(n * 4);
+      if (fx) for (let i = 0; i < n; i++) { fa[i * 4] = fx.slot ?? 0; fa[i * 4 + 1] = fx.cone ?? 0; fa[i * 4 + 2] = fx.lit ?? 0; fa[i * 4 + 3] = fx.mat ?? 0; }
+      geo.setAttribute('aFx', new THREE.BufferAttribute(fa, 4));
+    }
     if (bk === 'glow') {
       const ph = (this.twSeed++ * 2.39996) % 6.2832, ta = new Float32Array(n * 2);
       for (let i = 0; i < n; i++) { ta[i * 2] = ph; ta[i * 2 + 1] = tw; }
@@ -160,32 +169,70 @@ export class Batch {
   }
 }
 
-/** a builder bound to a local frame */
+/** a builder bound to a local frame (and to the effect data its pieces carry) */
 export class Kit {
-  B: Batch; M: THREE.Matrix4;
-  constructor(B: Batch, M: THREE.Matrix4) { this.B = B; this.M = M; }
-  sub(m: THREE.Matrix4) { return new Kit(this.B, mul(this.M, m)); }
-  g(bk: BK, geo: THREE.BufferGeometry, m: THREE.Matrix4, c: THREE.ColorRepresentation, tw = 0) { this.B.add(bk, geo, mul(this.M, m), c, tw); }
+  B: Batch; M: THREE.Matrix4; fx: Fx | null;
+  constructor(B: Batch, M: THREE.Matrix4, fx: Fx | null = null) { this.B = B; this.M = M; this.fx = fx; }
+  sub(m: THREE.Matrix4) { return new Kit(this.B, mul(this.M, m), this.fx); }
+  /** the same frame with other effect data */
+  w(fx: Fx) { return new Kit(this.B, this.M, { ...this.fx, ...fx }); }
+  g(bk: BK, geo: THREE.BufferGeometry, m: THREE.Matrix4, c: THREE.ColorRepresentation, tw = 0) { this.B.add(bk, geo, mul(this.M, m), c, tw, this.fx); }
   box(bk: BK, x: number, y: number, z: number, sx: number, sy: number, sz: number, c: THREE.ColorRepresentation, ry = 0, rx = 0, rz = 0) {
-    this.B.add(bk, G.box, mul(this.M, T(x, y, z, ry, sx, sy, sz, rx, rz)), c);
+    this.B.add(bk, G.box, mul(this.M, T(x, y, z, ry, sx, sy, sz, rx, rz)), c, 0, this.fx);
+  }
+  /** box from its corners */
+  bx(bk: BK, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, c: THREE.ColorRepresentation) {
+    this.B.add(bk, G.box, mul(this.M, T((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, 0, x1 - x0, y1 - y0, z1 - z0)), c, 0, this.fx);
   }
   rbox(bk: BK, x: number, y: number, z: number, sx: number, sy: number, sz: number, r: number, c: THREE.ColorRepresentation, ry = 0, rx = 0, rz = 0, seg = 1) {
-    this.B.add(bk, rbox(sx, sy, sz, r, seg), mul(this.M, T(x, y, z, ry, 1, 1, 1, rx, rz)), c);
+    this.B.add(bk, rbox(sx, sy, sz, Math.min(r, sx / 2 - 0.001, sy / 2 - 0.001, sz / 2 - 0.001), seg), mul(this.M, T(x, y, z, ry, 1, 1, 1, rx, rz)), c, 0, this.fx);
   }
   /** cylinder from y0 to y1 */
   cyl(bk: BK, geo: THREE.BufferGeometry, x: number, y0: number, z: number, y1: number, r: number, c: THREE.ColorRepresentation, ry = 0) {
-    this.B.add(bk, geo, mul(this.M, T(x, (y0 + y1) / 2, z, ry, r, y1 - y0, r)), c);
+    this.B.add(bk, geo, mul(this.M, T(x, (y0 + y1) / 2, z, ry, r, y1 - y0, r)), c, 0, this.fx);
   }
   ball(bk: BK, geo: THREE.BufferGeometry, x: number, y: number, z: number, r: number, c: THREE.ColorRepresentation, tw = 0) {
-    this.B.add(bk, geo, mul(this.M, T(x, y, z, 0, r)), c, tw);
+    this.B.add(bk, geo, mul(this.M, T(x, y, z, 0, r)), c, tw, this.fx);
   }
   /** a flat rectangle facing +z */
-  quad(bk: BK, x: number, y: number, z: number, sx: number, sy: number, c: THREE.ColorRepresentation) { this.B.add(bk, G.quad, mul(this.M, T(x, y, z, 0, sx, sy, 1)), c); }
+  quad(bk: BK, x: number, y: number, z: number, sx: number, sy: number, c: THREE.ColorRepresentation) { this.B.add(bk, G.quad, mul(this.M, T(x, y, z, 0, sx, sy, 1)), c, 0, this.fx); }
+  /** an axis-aligned box with its own colour / pattern / light per face (faces left out are not built) */
+  faces(bk: BK, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, f: Faces) {
+    const g = faceBox(x0, x1, y0, y1, z0, z1, f, this.fx);
+    if (g) this.B.add(bk, g, this.M, 0xffffff);
+  }
   pt(x: number, y: number, z: number) { return new THREE.Vector3(x, y, z).applyMatrix4(this.M); }
+}
+
+export interface Face { c: THREE.ColorRepresentation; mat?: number; lit?: number }
+export interface Faces { px?: Face | null; nx?: Face | null; py?: Face | null; ny?: Face | null; pz?: Face | null; nz?: Face | null }
+const _fc = new THREE.Color();
+export function faceBox(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, f: Faces, fx: Fx | null): THREE.BufferGeometry | null {
+  const pos: number[] = [], nrm: number[] = [], colr: number[] = [], afx: number[] = [], idx: number[] = [];
+  const quad = (face: Face | null | undefined, p: number[][], n: number[]) => {
+    if (!face) return;
+    const b = pos.length / 3; _fc.set(face.c);
+    for (const v of p) { pos.push(v[0], v[1], v[2]); nrm.push(n[0], n[1], n[2]); colr.push(_fc.r, _fc.g, _fc.b); afx.push(fx?.slot ?? 0, fx?.cone ?? 0, face.lit ?? fx?.lit ?? 0, face.mat ?? fx?.mat ?? 0); }
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  };
+  quad(f.px, [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0]);
+  quad(f.nx, [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0]);
+  quad(f.py, [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [0, 1, 0]);
+  quad(f.ny, [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0]);
+  quad(f.pz, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1]);
+  quad(f.nz, [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [0, 0, -1]);
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3)); g.setAttribute('aFx', new THREE.Float32BufferAttribute(afx, 4));
+  g.setIndex(idx);
+  return g;
 }
 
 export interface Ctx {
   B: Batch; R: Rng; map: MapDef; mobile: boolean; plaza: boolean;
+  /** height of the drawn ground (the simulation's hills, plus the rolling backdrop outside the bounds) */
+  ground: (x: number, z: number) => number;
   wires: THREE.Vector3[];
   halos: { p: THREE.Vector3; size: number; c: THREE.Color }[];
   pools: number[][];                       // ground light pools: x, z, radius, strength
@@ -194,11 +241,11 @@ export interface Ctx {
   fires: THREE.Vector3[];
 }
 
-export function strand(ctx: Ctx, a: THREE.Vector3, b: THREE.Vector3, sag: number, step: number, palette: THREE.Color[] | null, size = 0.05, tw = 0.55) {
+export function strand(ctx: Ctx, a: THREE.Vector3, b: THREE.Vector3, sag: number, step: number, palette: THREE.Color[] | null, size = 0.05, tw = 0.55, fx: Fx | null = null) {
   const pts = catenary(a, b, sag, step);
-  for (let i = 0; i < pts.length - 1; i++) ctx.wires.push(pts[i], pts[i + 1]);
+  if (!fx) for (let i = 0; i < pts.length - 1; i++) ctx.wires.push(pts[i], pts[i + 1]);
   pts.forEach((p, i) => {
     const c = palette ? palette[(i + ctx.wires.length) % palette.length] : WARM_BULB;
-    ctx.B.add('glow', G.oct, T(p.x, p.y - size * 1.4, p.z, i, size, size * 1.3, size), c, tw);
+    ctx.B.add('glow', G.oct, T(p.x, p.y - size * 1.4, p.z, i, size, size * 1.3, size), c, tw, fx);
   });
 }

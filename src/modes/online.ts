@@ -283,7 +283,7 @@ export class Online implements Session {
     this.openT -= dt;
     if (this.openT <= 0) {
       this.openT = 3;
-      const open = m.phase === 'countdown' || (m.phase === 'play' && m.timeLeft > R.matchTime * 0.6);
+      const open = m.phase === 'countdown' || (m.phase === 'play' && m.timeLeft > m.matchTime * 0.6);
       if (open !== this.openSent) { this.openSent = open; this.net.call('setOpen', [open]).catch(() => { this.openSent = null; }); }
     }
   }

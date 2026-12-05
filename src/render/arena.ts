@@ -3,9 +3,17 @@
 // ring of village houses / forest make the arena read as a place. Static geometry is merged per material (and per
 // region, so the village can be culled), lights are few, and everything is procedural (no downloads, no text).
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MapDef, Box, Cyl } from '../sim/map.ts';
+import {
+  rng, T, mul, hdr, col, lerpC, seqIndex, flat, smooth, vnoise3, G, torus, rbox, PRISM, STAR, P, FACADES, BULBS, WARM_BULB, warmGlass, CURTAINS,
+  Batch, Kit, strand, MAT,
+} from './arenakit.ts';
+import type { Rng, BK, Ctx } from './arenakit.ts';
+import { makeTerrain } from './terrain.ts';
+import { buildStructures } from './buildings.ts';
+import type { Structures } from './buildings.ts';
+import { buildProp } from './props.ts';
 
 export interface Arena {
   group: THREE.Group;

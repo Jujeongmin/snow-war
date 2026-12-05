@@ -27,8 +27,9 @@ export interface SantaRig {
   setPattern(type: number, a?: THREE.Color, b?: THREE.Color, scale?: number): void;
   /** the headset's head band group (hidden by cover hats) */
   headBand: THREE.Object3D;
-  /** make room for a cosmetic hat: squash the knitted dome flat onto the fur brim, fold the floppy tail away and hide
-   *  the headset band (the ear cups stay). Off = the normal Santa hat */
+  /** make room for a cosmetic hat: wrap the knitted dome and the fur brim down onto the skull (HAT_CAP; they read as
+   *  a cap of white hair), fold the floppy tail away and hide the headset band (the ear cups stay). Off = the normal
+   *  Santa hat */
   hideHat(on: boolean): void;
 }
 /** the knitted dome squashes towards the brim centre (character frame) by these factors when the hat is hidden */
@@ -126,8 +127,8 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
           // dots / yoke), so they can be told apart by silhouette of colour alone; at least half the cloth keeps
           // the team colour.
           // wrap-around coordinate: arc length round the body, the arms (bind pose: out along x) use their own ring
-          bool arm = abs(p.x) > 0.62;
           float ax = abs(p.x);
+          bool arm = ax > 0.66 && p.y > 0.9; // (below that it is the side of the belly)
           float u = (arm ? atan(p.y - 1.1, p.z) * 0.22 + sign(p.x) * 3.0 : atan(p.x, p.z) * 0.7) * sc;
           float yv = (arm ? ax : p.y) * sc;
           if (type < 1.5) { // stripes: broad accent hoops round the body and sleeves, a thin line between them
@@ -152,9 +153,9 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
           }
           // yoke: the shoulders, upper sleeves and a hem band in the accent colour, a zigzag line under the yoke
           float zz = 0.05 * (abs(fract(u * 3.0) - 0.5) * 4.0 - 1.0);
-          float yoke = arm ? step(ax, 0.84 + zz) : step(1.0 + zz, p.y);
-          float hem = arm ? 0.0 : step(abs(p.y - 0.74), 0.045);
-          float line = arm ? step(abs(ax - 0.905 - zz), 0.022) : step(abs(p.y - 0.93 - zz), 0.022);
+          float yoke = arm ? step(ax, 0.84 + zz) : step(1.05 + zz, p.y);
+          float hem = arm ? 0.0 : step(abs(p.y - 0.72), 0.03);
+          float line = arm ? step(abs(ax - 0.905 - zz), 0.022) : step(abs(p.y - 0.97 - zz), 0.022);
           return vec2(max(yoke, hem), line);
         }
         // the same sweater carried onto the knitted Santa hat (the biggest patch of cloth seen from behind):
@@ -163,13 +164,13 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
           float L = vKnit.z * 0.038, a = atan(vKnit.y, vKnit.x) / 6.2832;
           if (type < 1.5) { float f = fract(L / 0.34 + 0.2); return vec2(smoothstep(0.0, 0.05, f) * smoothstep(0.5, 0.45, f), 0.0); }
           if (type < 2.5) { // one band above the brim, cut by diamonds
-            float v = (L - 0.3) / 0.13, dd = abs(fract(a * 7.0 + 0.5) - 0.5) * 2.0 + abs(v) * 1.15;
+            float v = (L - 0.52) / 0.13, dd = abs(fract(a * 6.0 + 0.5) - 0.5) * 2.0 + abs(v) * 1.15;
             return vec2(step(abs(v), 1.0) * (1.0 - step(dd, 0.72)) + step(dd, 0.28), 0.0);
           }
           if (type < 3.5) return vec2(0.46 * (step(0.5, fract(a * 4.0)) + step(0.5, fract(L / 0.36))), 0.0);
           if (type < 4.5) {
-            vec2 q = vec2(a * 6.0, L / 0.24); q.x += 0.5 * mod(floor(q.y), 2.0);
-            return vec2(smoothstep(0.33, 0.29, length(fract(q) - 0.5)), 0.0);
+            vec3 q = vBase * 3.3; q.xz += 0.5 * mod(floor(q.y), 2.0); // balls in space: round dots on the dome too
+            return vec2(smoothstep(0.36, 0.32, length(fract(q) - 0.5)), 0.0);
           }
           return vec2(step(0.78, L), step(abs(L - 0.68), 0.03)); // yoke: the tail of the hat in the accent colour
         }
@@ -311,7 +312,7 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
   };
   material.userData.uShells = { value: SHELLS };
   material.userData.uFurSway = { value: new THREE.Vector3() };
-  material.customProgramCacheKey = () => (isShell ? 'fur-shell-v8' : 'fur-base-v8');
+  material.customProgramCacheKey = () => (isShell ? 'fur-shell-v10' : 'fur-base-v10');
   return material;
 }
 

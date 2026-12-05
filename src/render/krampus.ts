@@ -169,7 +169,6 @@ function skinAt(prims: Prim[], idx: Record<string, number>, p: THREE.Vector3, si
  * color, aFur (fur length) and skin weights. `mottle` varies the colour a little so the fur is not flat.
  */
 function sdfMesh(prims: Prim[], step: number, idx: Record<string, number>, mottle = 0.18): THREE.BufferGeometry {
-  const T0 = performance.now();
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (const p of prims) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p.lo[i]); hi[i] = Math.max(hi[i], p.hi[i]); }
   for (let i = 0; i < 3; i++) { lo[i] -= step * 2.5; hi[i] += step * 2.5; }
@@ -242,7 +241,6 @@ function sdfMesh(prims: Prim[], step: number, idx: Record<string, number>, mottl
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
   geo.setIndex(index);
-  if ((globalThis as any).__sdfLog) console.log('sdfMesh', prims.length, step, index.length / 3, Math.round(performance.now() - T0));
   return geo;
 }
 
@@ -386,7 +384,6 @@ function shellGeo(geo: THREE.BufferGeometry, count: number) {
   return s;
 }
 
-const C = (hex: number, k = 1) => new THREE.Color(hex).multiplyScalar(k);
 
 // wicker basket texture: woven strands over upright stakes, with an open lattice band; the emissive copy lights the
 // gaps (the fire inside shines through the weave)
@@ -805,8 +802,8 @@ export function makeImp(): { group: THREE.Group; update(dt: number, t: number, s
         el([0.19 * s, 0.6, 0.09], [0.09, 0.08, 0.08], 'head', FUR_D, 0.05, 0.04), // cheek fluff
         el([0.095 * s, 0.71, 0.215], [0.075, 0.075, 0.04], 'head', 0x140c18, 0, 0.02), // eye socket
         rc([0.03 * s, 0.775, 0.235], [0.16 * s, 0.81, 0.19], 0.028, 0.032, 'head', FUR_D, 0.02, 0.02), // brow
-        el([0.36 * s, 0.72, -0.01], [0.17, 0.04, 0.08], 'ear' + sd, FUR, 0.012, 0.035, [0, 0.2 * s, 0.3 * s]),
-        el([0.37 * s, 0.725, 0.02], [0.12, 0.018, 0.045], 'ear' + sd, 0xa05a80, 0, 0.015, [0, 0.2 * s, 0.3 * s]),
+        el([0.32 * s, 0.69, -0.01], [0.14, 0.04, 0.08], 'ear' + sd, FUR, 0.012, 0.035, [0, 0.2 * s, -0.3 * s]),
+        el([0.33 * s, 0.693, 0.02], [0.1, 0.018, 0.045], 'ear' + sd, 0xa05a80, 0, 0.015, [0, 0.2 * s, -0.3 * s]),
         rc(sh.toArray(), hand.toArray(), 0.055, 0.045, 'arm' + sd, FUR, 0.025, 0.03),
         el(hand.toArray(), [0.06, 0.055, 0.06], 'arm' + sd, SKIN, 0.004, 0.02),
         rc(hip.toArray(), [0.12 * s, 0.1, 0.02], 0.08, 0.055, 'leg' + sd, FUR, 0.03, 0.04),
@@ -875,7 +872,7 @@ export function makeImp(): { group: THREE.Group; update(dt: number, t: number, s
     rot(B.tail.quaternion, 'y', 0.5 * Math.sin(tt * (3 + 5 * mv)), 'x', -0.3 * mv);
     gift.rotation.set(0.08 * Math.sin(ph * 2), 0.1 * Math.sin(tt), 0.06 * sn);
     // hurt flash
-    mat.emissive.setRGB(1, 0.85, 0.85).multiplyScalar(hk * 0.6); furMat.emissive.copy(mat.emissive);
+    mat.emissive.setRGB(1, 0.8, 0.8).multiplyScalar(hk * 0.14); furMat.emissive.copy(mat.emissive).multiplyScalar(0.5);
   }
   update(0, 0, { moving: 0, carrying: false, hurt: 0 });
   return { group, update };
