@@ -16,9 +16,11 @@ import { Actor, loadSantaData } from './game/actors.ts';
 import { loadProfile, saveProfile, applyGame, levelOf, missionText, ballUnlocked, unlockedLooks } from './game/profile.ts';
 import type { Tally } from './game/profile.ts';
 import { Hud, scoreTable } from './ui/hud.ts';
+import { createTips } from './game/tips.ts';
 import { R, BALLS, launch } from './sim/rules.ts';
 import type { BallType } from './sim/rules.ts';
-import { segment, MAPS } from './sim/map.ts';
+import { segment } from './sim/map.ts';
+import { ALL_MAPS } from './sim/arenas.ts';
 import { idleInput } from './sim/match.ts';
 import type { GameEvent, Player, PlayerInput, Wall } from './sim/match.ts';
 import type { Session, ModeKind } from './modes/session.ts';
@@ -48,7 +50,6 @@ $('app').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(64, innerWidth / innerHeight, 0.1, 1200);
 const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.add(new THREE.HemisphereLight(0x8098d8, 0x241c30, 0.7));
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.45, 1.0);
@@ -73,7 +74,7 @@ let arena: Arena | null = null, arenaMap = '';
 function useArena(mapId: string) {
   if (arena && arenaMap === mapId) return;
   if (arena) { arena.dispose(); scene.remove(arena.group); }
-  arena = buildArena(scene, MAPS[mapId](), { mobile: quality() === 'low' });
+  arena = buildArena(scene, ALL_MAPS[mapId](), { mobile: quality() === 'low' });
   arenaMap = mapId;
 }
 
@@ -93,9 +94,9 @@ landRing.rotation.x = -Math.PI / 2; landRing.visible = false; scene.add(landRing
 
 // ---------------- characters ----------------
 const STEP = MOBILE ? 0.026 : 0.02;
-const SHELLS = quality() === 'low' ? 8 : 16;
 const santaData = loadSantaData(STEP);
 const actors = new Map<string, Actor>();
+const tips = createTips(document.getElementById('tip')!);
 const walls = new Map<number, THREE.Object3D>();
 
 // ---------------- game state ----------------
@@ -117,7 +118,7 @@ async function startSession(make: () => Session, kind: ModeKind, mapId: string) 
   const me = session.match.get(session.meId)!;
   cam.snap(me, me.yaw);
   tally = { hitsFull: 0, returns: 0, captures: 0, kos: 0, walls: 0, tackles: 0, win: false, raidWave: 0, target: 0, score: 0 };
-  mode = 'play'; paused = false; acc = 0;
+  mode = 'play'; paused = false; acc = 0; tips.reset();
   showScreen(null); document.body.classList.add('playing');
   hud.setTouch(input.read(0).touch);
   if (!MOBILE) input.lock();
@@ -127,7 +128,7 @@ async function startSession(make: () => Session, kind: ModeKind, mapId: string) 
 function addActor(p: Player, data: Awaited<typeof santaData>) {
   if (actors.has(p.id)) return;
   const looks = p.id === session?.meId ? profile.looks : p.looks ? { hat: p.looks[0], sweater: p.looks[1], scarf: p.looks[2] } : { hat: p.skin % 4, sweater: 0, scarf: (p.skin * 3) % 4 };
-  actors.set(p.id, new Actor(scene, data, STEP, env, p.team, looks, SHELLS));
+  actors.set(p.id, new Actor(scene, data, STEP, env, p.team, looks, MOBILE || quality() === 'low'));
 }
 function endSession() {
   if (session) session.dispose();
@@ -175,29 +176,29 @@ function onEvents(evs: GameEvent[]) {
         break;
       }
       case 'splat': if (near(e, 25)) { fx.burst([e.x, Math.max(0.05, e.y), e.z], e.type === 'glitter' ? 50 : 10, e.type === 'glitter' ? [[2, 1.6, 0.6], [1.6, 0.6, 1.4], [0.8, 1.6, 2]] : SNOW, e.type === 'glitter' ? 6 : 2.5, 0.5, 8, 0.09); if (near(e, 12)) audio.splat(); } break;
-      case 'wall': audio.land(10); fx.burst([e.wall.x, 0.4, e.wall.z], 30, SNOW, 3, 0.6, 6, 0.14); break;
+      case 'wall': audio.wallUp(dist01(e.wall, 22)); fx.burst([e.wall.x, 0.4, e.wall.z], 30, SNOW, 3, 0.6, 6, 0.14); break;
       case 'wallHit': break;
-      case 'wallBreak': fx.burst([e.wall.x, 0.6, e.wall.z], 50, SNOW, 4, 0.9, 8, 0.15); if (near(e.wall, 18)) audio.land(14); break;
+      case 'wallBreak': fx.burst([e.wall.x, 0.6, e.wall.z], 50, SNOW, 4, 0.9, 8, 0.15); audio.wallBreak(dist01(e.wall, 24)); break;
       case 'pickup': {
         const p = m.get(e.id); hud.feed(`${hud.name(p)} <span style="opacity:.6">자루를 집음</span>`);
         if (e.team === me.team) { hud.msg('우리 자루를 빼앗겼어요<small>되찾으세요</small>', 2); audio.bell(330, 0.4); }
-        else { hud.msg(e.id === me.id ? '자루를 들었어요<small>우리 진영으로 가져가세요</small>' : '우리 편이 자루를 들었어요', 2); audio.jingle(); }
+        else { hud.msg(e.id === me.id ? '자루를 들었어요<small>우리 진영으로 가져가세요</small>' : '우리 편이 자루를 들었어요', 2); audio.pickup(); }
         break;
       }
       case 'drop': hud.feed(`${hud.name(m.get(e.id))} <span style="opacity:.6">자루를 떨어뜨림</span>`); break;
       case 'return': if (e.team === me.team) { hud.msg('우리 자루를 되찾았어요', 1.6); audio.bell(660, 0.4); } else hud.feed('상대가 자루를 되찾음'); break;
       case 'capture': {
         const ours = e.team === me.team, home = m.map.home[e.team];
-        hud.msg(ours ? '득점' : '실점', 2.4); if (ours) audio.fanfare(); else audio.fail();
+        hud.msg(ours ? '득점' : '실점', 2.4); if (ours) audio.capture(); else audio.fail();
         for (let i = 0; i < 4; i++) setTimeout(() => fx.firework([home.x + (Math.random() - 0.5) * 6, 6 + Math.random() * 4, home.z + (Math.random() - 0.5) * 6]), i * 180);
         hud.feed(`${hud.name(m.get(e.id))} <span style="opacity:.6">득점</span>`);
         break;
       }
       case 'tackle': if (e.id === me.id || e.by === me.id) { cam.shake = 0.7; audio.boom(0.3); } fx.burst([m.get(e.id)!.x, 0.6, m.get(e.id)!.z], 25, SNOW, 4, 0.6, 8, 0.12); break;
-      case 'dash': if (e.id === me.id) audio.slideStart(); break;
+      case 'dash': if (e.id === me.id) audio.dash(); break;
       case 'jump': if (e.id === me.id) audio.jump(); break;
       case 'land': if (e.id === me.id) audio.land(e.v); break;
-      case 'scoop': if (e.id === me.id) { audio.step(2, false); const p = me; fx.burst([p.x + Math.sin(p.face) * 0.4, 0.1, p.z + Math.cos(p.face) * 0.4], 4, SNOW, 1.2, 0.4, 5, 0.08); } break;
+      case 'scoop': if (e.id === me.id) { audio.scoop(); const p = me; fx.burst([p.x + Math.sin(p.face) * 0.4, 0.1, p.z + Math.cos(p.face) * 0.4], 4, SNOW, 1.2, 0.4, 5, 0.08); } break;
       case 'respawn': if (e.id === me.id) { const p = me; cam.snap(p, p.yaw); } break;
       case 'empty': if (e.id === me.id) hud.noSnow(); break;
       case 'overtime': hud.msg('연장전<small>먼저 득점하는 팀이 이겨요</small>', 2.5); audio.bell(520, 0.5); break;
@@ -208,6 +209,8 @@ function onEvents(evs: GameEvent[]) {
   }
 }
 const near = (p: { x: number; z: number }, r: number) => { const me = session && session.match.get(session.meId); return !me || Math.hypot(p.x - me.x, p.z - me.z) < r; };
+// distance from the local player as 0 (here) .. 1 (r away or more), for sounds that fade with distance
+const dist01 = (p: { x: number; z: number }, r: number) => { const me = session && session.match.get(session.meId); return me ? Math.min(1, Math.hypot(p.x - me.x, p.z - me.z) / r) : 0; };
 
 // ---------------- the frame ----------------
 const DT = 1 / 60;
@@ -242,7 +245,7 @@ function draw(dt: number) {
     for (const p of m.players) {
       let a = actors.get(p.id);
       if (!a) { santaData.then((d) => addActor(p, d)); continue; }
-      a.update(p, dt, m.t, p.id === me.id, true);
+      a.update(p, dt, m.t, p.id === me.id, true, camera.position.distanceTo(a.root.position));
     }
     for (const [id, a] of actors) if (!m.get(id)) { a.dispose(scene); actors.delete(id); }
     // camera
@@ -263,10 +266,11 @@ function draw(dt: number) {
     if (arena) for (let i = 0; i < 2; i++) {
       const s = m.sacks[i], o = arena.sacks[i];
       o.visible = !session.hud().free && s.state !== 'carried';
-      o.position.set(s.x, 0, s.z);
+      o.position.set(s.x, s.y, s.z);
     }
     drawArc(me, m);
     session.render?.(dt, m.t);
+    tips.update(m, me, input.read(0).touch, session.kind === 'bots' || session.kind === 'quick');
     hud.update(dt, m, me, camera, { board: boardHeld || m.phase === 'over', ...session.hud() });
     input.setCarry(me.carrying !== -1);
     $('net').textContent = session.status ? session.status() : '';
@@ -385,9 +389,9 @@ function runMode(kind: ModeKind) {
   } else if (kind === 'bots') {
     startSession(() => new Versus({ map, skill, name: profile.name, ball: profile.ball }), kind, map);
   } else if (kind === 'raid') {
-    import('./modes/raid.ts').then(({ Raid }) => startSession(() => new Raid({ skill, name: profile.name, ball: profile.ball, scene, fx, audio, hud }), 'raid', 'plaza'));
+    import('./modes/raid.ts').then(({ Raid }) => startSession(() => new Raid({ skill, name: profile.name, ball: profile.ball, scene, fx, audio, hud }), 'raid', 'square'));
   } else if (kind === 'target') {
-    import('./modes/target.ts').then(({ Target }) => startSession(() => new Target({ name: profile.name, ball: profile.ball, scene, fx, audio, hud }), 'target', 'plaza'));
+    import('./modes/target.ts').then(({ Target }) => startSession(() => new Target({ name: profile.name, ball: profile.ball, scene, fx, audio, hud }), 'target', 'square'));
   }
 }
 
@@ -489,5 +493,5 @@ refreshTitle();
 santaData.then(() => $('loading').classList.add('off'));
 window.__start = (kind: ModeKind = 'bots', map = 'plaza', skill: Skill = 'normal') => { lastSetup = { kind, map, skill }; runMode(kind); };
 window.__frame = (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) { const now = performance.now(); lastT = now - dt * 1000; frame(now); } };
-window.__cam = cam; window.__results = showResults; window.__input = input;
+window.__cam = cam; window.__results = showResults; window.__input = input; window.__renderer = renderer;
 if (!CAP) requestAnimationFrame(frame);

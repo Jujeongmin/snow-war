@@ -1,7 +1,7 @@
 // Offline 3 v 3 against bots (also the fallback when the online room cannot be reached).
 import { Match } from '../sim/match.ts';
 import type { PlayerInput, Team } from '../sim/match.ts';
-import { MAPS } from '../sim/map.ts';
+import { MAPS } from '../sim/arenas.ts';
 import { Nav } from '../sim/nav.ts';
 import { makeBots, botName } from '../sim/bot.ts';
 import type { Bot, Skill } from '../sim/bot.ts';

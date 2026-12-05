@@ -1,78 +1,188 @@
-// Path finding for bots: a 1 m grid over the arena with obstacles grown by the body radius, A* over it, then the
-// path pulled tight with line-of-sight checks so bots run straight where they can.
-import { segment } from './map.ts';
+// Path finding for bots on maps with floors, stairs, roofs and ledges. The arena is cut into 0.5 m cells; every
+// cell holds one node per surface a body can stand on there (the ground, a crate top, an upper floor...). Nodes in
+// neighbouring cells connect when the height difference can be walked (a stair step), jumped (up to about a metre)
+// or dropped. A* over that graph, then the path is pulled tight along stretches at the same height.
+import { segment, floorAt, STEP } from './map.ts';
 import type { MapDef, Obstacle } from './map.ts';
+import { R } from './rules.ts';
+
+/** a waypoint: x, z and the height of the surface there */
+export type WP = [number, number, number];
+const JUMP_UP = 0.95, DROP = 5;
 
 export class Nav {
-  readonly cell = 1; nx: number; nz: number; ox: number; oz: number;
-  blocked: Uint8Array; obs: Obstacle[]; map: MapDef;
-  constructor(map: MapDef, pad = 0.5) {
-    this.map = map;
-    this.obs = map.obstacles.filter((o) => o.h > 0.45);
+  readonly cell = 0.5; nx: number; nz: number; ox: number; oz: number;
+  obs: Obstacle[]; map: MapDef; jump: boolean;
+  /** node heights, and for each cell the range of its nodes in `ny` (nodes of a cell are stored together) */
+  ny: Float32Array; first: Int32Array; count: Uint8Array; cellOfNode: Int32Array;
+  constructor(map: MapDef, opts: { pad?: number; jump?: boolean } = {}) {
+    const pad = opts.pad ?? 0.42;
+    this.map = map; this.jump = opts.jump ?? true;
+    this.obs = map.obstacles;
     this.nx = Math.round(map.hx * 2 / this.cell); this.nz = Math.round(map.hz * 2 / this.cell);
     this.ox = -map.hx; this.oz = -map.hz;
-    this.blocked = new Uint8Array(this.nx * this.nz);
-    for (let i = 0; i < this.nx; i++) for (let j = 0; j < this.nz; j++) {
-      const [x, z] = this.center(i, j);
-      if (Math.abs(x) > map.hx - pad || Math.abs(z) > map.hz - pad) { this.blocked[i + j * this.nx] = 1; continue; }
-      for (const o of this.obs) {
-        let inside: boolean;
-        if (o.kind === 'cyl') inside = Math.hypot(x - o.x, z - o.z) < o.r + pad;
-        else { const dx = x - o.x, dz = z - o.z, lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c; inside = Math.abs(lx) < o.hw + pad && Math.abs(lz) < o.hd + pad; }
-        if (inside) { this.blocked[i + j * this.nx] = 1; break; }
-      }
+    const N = this.nx * this.nz;
+    this.first = new Int32Array(N); this.count = new Uint8Array(N);
+    const heights: number[] = [], cells: number[] = [];
+    const inside = (o: Obstacle, x: number, z: number, g: number) => {
+      if (o.kind === 'cyl') return Math.hypot(x - o.x, z - o.z) < o.r + g;
+      const dx = x - o.x, dz = z - o.z, lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c;
+      return Math.abs(lx) < o.hw + g && Math.abs(lz) < o.hd + g;
+    };
+    // obstacles near each cell, by a coarse 4 m bucket grid, so building stays fast on big maps
+    const B = 4, bx = Math.ceil(map.hx * 2 / B), bz = Math.ceil(map.hz * 2 / B), buckets: Obstacle[][] = Array.from({ length: bx * bz }, () => []);
+    for (const o of this.obs) {
+      const r = (o.kind === 'cyl' ? o.r : Math.hypot(o.hw, o.hd)) + pad + 0.5;
+      for (let i = Math.max(0, Math.floor((o.x - r + map.hx) / B)); i <= Math.min(bx - 1, Math.floor((o.x + r + map.hx) / B)); i++)
+        for (let j = Math.max(0, Math.floor((o.z - r + map.hz) / B)); j <= Math.min(bz - 1, Math.floor((o.z + r + map.hz) / B)); j++) buckets[i + j * bx].push(o);
     }
+    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
+      const c = i + j * this.nx;
+      this.first[c] = heights.length;
+      const [x, z] = this.center(i, j);
+      if (Math.abs(x) > map.hx - pad || Math.abs(z) > map.hz - pad) continue;
+      const near = buckets[Math.min(bx - 1, Math.floor((x + map.hx) / B)) + Math.min(bz - 1, Math.floor((z + map.hz) / B)) * bx];
+      // surfaces under this point: the ground and every top that covers it
+      const cand = [0];
+      for (const o of near) if (o.h > 0.05 && o.tag !== 'peak' && inside(o, x, z, 0.1)) cand.push(o.h); // generous: stair treads are narrower than a cell
+      cand.sort((a, b) => a - b);
+      let last = -1;
+      for (const y of cand) {
+        if (y - last < 0.05) continue;
+        // something whose top is a small step above: the surface here is that top, not this one
+        if (near.some((o) => o.h > y + 0.02 && o.h <= y + STEP && o.y0 <= y + 0.02 && inside(o, x, z, -0.05))) continue;
+        // room for the body: nothing (grown by the body radius) between a step above the feet and the head
+        // (a ledge low enough to jump onto only needs a little room: you stand right at it before climbing)
+        if (near.some((o) => o.h > y + STEP && o.y0 < y + R.height && inside(o, x, z, this.jump && o.h <= y + JUMP_UP + 0.05 ? 0.1 : pad))) continue;
+        heights.push(y); cells.push(c); last = y;
+      }
+      this.count[c] = heights.length - this.first[c];
+    }
+    this.ny = Float32Array.from(heights); this.cellOfNode = Int32Array.from(cells);
   }
   center(i: number, j: number): [number, number] { return [this.ox + (i + 0.5) * this.cell, this.oz + (j + 0.5) * this.cell]; }
   cellOf(x: number, z: number): [number, number] {
     return [Math.max(0, Math.min(this.nx - 1, Math.floor((x - this.ox) / this.cell))), Math.max(0, Math.min(this.nz - 1, Math.floor((z - this.oz) / this.cell)))];
   }
-  free(i: number, j: number) { return i >= 0 && j >= 0 && i < this.nx && j < this.nz && !this.blocked[i + j * this.nx]; }
-  /** nearest free cell (spiral search) */
-  nearestFree(i: number, j: number): [number, number] {
-    if (this.free(i, j)) return [i, j];
-    for (let r = 1; r < 8; r++) for (let a = -r; a <= r; a++) for (const [di, dj] of [[a, -r], [a, r], [-r, a], [r, a]]) if (this.free(i + di, j + dj)) return [i + di, j + dj];
-    return [i, j];
+  /** can a body walk straight from a to b at height y? */
+  clear(ax: number, az: number, bx: number, bz: number, y = 0, pad = 0.42): boolean {
+    return segment(this.obs, ax, y + 0.5, az, bx, y + 0.5, bz, pad) >= 1 && segment(this.obs, ax, y + R.height - 0.2, az, bx, y + R.height - 0.2, bz, pad) >= 1;
   }
-  /** can a body walk straight from a to b? */
-  clear(ax: number, az: number, bx: number, bz: number, pad = 0.42): boolean {
-    return segment(this.obs, ax, 0.5, az, bx, 0.5, bz, pad) >= 1;
+  /** the node at (x, z) whose height suits y (the highest at or below y + a step; the lowest when y < 0) */
+  private nodeAt(x: number, z: number, y: number): number {
+    const [ci, cj] = this.cellOf(x, z);
+    // nearest ring first, but a node at a height the body can be at beats one it cannot (a roof above, a pit below)
+    let best = -1, bd = Infinity;
+    for (let r = 0; r < 8; r++) {
+      for (let a = -r; a <= r; a++) for (const [di, dj] of r ? [[a, -r], [a, r], [-r, a], [r, a]] : [[0, 0]]) {
+        const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) continue;
+        const c = i + j * this.nx;
+        for (let k = this.first[c]; k < this.first[c] + this.count[c]; k++) {
+          const h = this.ny[k];
+          const d = y < 0 ? h : h > y + STEP + 0.1 ? 100 + h - y : h < y - STEP - 0.1 ? 10 + y - h : y - h;
+          const score = Math.abs(d) + Math.hypot(di, dj) * 0.5;
+          if (score < bd) { bd = score; best = k; }
+        }
+      }
+      if (best >= 0 && bd < 5) return best;
+    }
+    return best;
   }
 
-  /** world-space waypoints from a to b (b included), or [] when unreachable */
-  path(ax: number, az: number, bx: number, bz: number): [number, number][] {
-    if (this.clear(ax, az, bx, bz)) return [[bx, bz]];
-    const [si, sj] = this.nearestFree(...this.cellOf(ax, az)), [gi, gj] = this.nearestFree(...this.cellOf(bx, bz));
-    const N = this.nx * this.nz, start = si + sj * this.nx, goal = gi + gj * this.nx;
-    const g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
-    const open: number[] = [start]; const f = new Float32Array(N).fill(Infinity);
-    const h = (k: number) => { const i = k % this.nx, j = (k / this.nx) | 0; const dx = Math.abs(i - gi), dz = Math.abs(j - gj); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
-    g[start] = 0; f[start] = h(start);
-    while (open.length) {
-      let bi = 0; for (let k = 1; k < open.length; k++) if (f[open[k]] < f[open[bi]]) bi = k;
-      const cur = open[bi]; open[bi] = open[open.length - 1]; open.pop();
-      if (cur === goal) break;
+  /** waypoints from a to b (b included), or [] when unreachable. ay / by are heights (by < 0: the ground there) */
+  path(ax: number, az: number, bx: number, bz: number, ay = 0, by = -1): WP[] {
+    const start = this.nodeAt(ax, az, ay), goal = this.nodeAt(bx, bz, by);
+    if (start < 0 || goal < 0) return [];
+    const ys = this.ny[start], yg = this.ny[goal];
+    if (Math.abs(ys - yg) < 0.05 && Math.abs(ay - ys) < 0.5 && this.straight(ax, az, bx, bz, ys)) return [[bx, bz, yg]];
+    const M = this.ny.length, nx = this.nx;
+    const g = new Float32Array(M).fill(Infinity), from = new Int32Array(M).fill(-1), closed = new Uint8Array(M);
+    const gc = this.cellOfNode[goal], gi = gc % nx, gj = (gc / nx) | 0;
+    const h = (k: number) => { const c = this.cellOfNode[k], dx = Math.abs(c % nx - gi), dz = Math.abs(((c / nx) | 0) - gj); return (Math.max(dx, dz) + 0.414 * Math.min(dx, dz)) * this.cell; };
+    const heap = new Heap();
+    g[start] = 0; heap.push(start, h(start));
+    let found = false, steps = 0;
+    while (heap.size && steps++ < 60000) {
+      const cur = heap.pop();
+      if (cur === goal) { found = true; break; }
       if (closed[cur]) continue; closed[cur] = 1;
-      const ci = cur % this.nx, cj = (cur / this.nx) | 0;
+      const c = this.cellOfNode[cur], ci = c % nx, cj = (c / nx) | 0, y1 = this.ny[cur];
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
         if (!di && !dj) continue;
-        const ni = ci + di, nj = cj + dj; if (!this.free(ni, nj)) continue;
-        if (di && dj && (!this.free(ci + di, cj) || !this.free(ci, cj + dj))) continue; // no corner cutting
-        const nk = ni + nj * this.nx, cost = g[cur] + (di && dj ? 1.414 : 1);
-        if (cost < g[nk]) { g[nk] = cost; from[nk] = cur; f[nk] = cost + h(nk); open.push(nk); }
+        const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= nx || nj >= this.nz) continue;
+        const nc = ni + nj * nx, n0 = this.first[nc], n1 = n0 + this.count[nc];
+        if (n0 === n1) continue;
+        // a node at about the same height next door means the floor goes on: no dropping through it
+        let level = -1, below = -1, above = -1;
+        for (let k = n0; k < n1; k++) {
+          const dy = this.ny[k] - y1;
+          if (Math.abs(dy) <= STEP + 0.02) { if (level < 0 || Math.abs(dy) < Math.abs(this.ny[level] - y1)) level = k; }
+          else if (dy < 0 && dy >= -DROP) { if (below < 0 || this.ny[k] > this.ny[below]) below = k; }
+          else if (dy > 0 && dy <= JUMP_UP && this.jump) { if (above < 0 || this.ny[k] < this.ny[above]) above = k; }
+        }
+        const diag = di && dj;
+        for (const k of [level, level < 0 ? below : -1, above]) {
+          if (k < 0 || closed[k]) continue;
+          const y2 = this.ny[k];
+          if (diag && (!this.hasNear(ci + di, cj, y1, y2) || !this.hasNear(ci, cj + dj, y1, y2))) continue; // no corner cutting
+          const dy = y2 - y1;
+          const cost = g[cur] + (diag ? 0.707 : 0.5) + (dy > STEP + 0.02 ? 0.8 : 0) + (dy < -STEP ? -dy * 0.15 : 0);
+          if (cost < g[k]) { g[k] = cost; from[k] = cur; heap.push(k, cost + h(k)); }
+        }
       }
     }
-    if (from[goal] < 0 && goal !== start) return [];
-    const cells: [number, number][] = [];
-    for (let k = goal; k !== -1 && k !== start; k = from[k]) cells.push(this.center(k % this.nx, (k / this.nx) | 0));
-    cells.reverse(); cells.push([bx, bz]);
-    // pull tight: from each point, jump to the farthest point still in a straight line
-    const out: [number, number][] = []; let px = ax, pz = az, i = 0;
-    while (i < cells.length) {
-      let j = cells.length - 1;
-      while (j > i && !this.clear(px, pz, cells[j][0], cells[j][1])) j--;
-      out.push(cells[j]); [px, pz] = cells[j]; i = j + 1;
+    if (!found && start !== goal) return [];
+    const nodes: number[] = [];
+    for (let k = goal; k !== -1; k = from[k]) { nodes.push(k); if (k === start) break; }
+    nodes.reverse();
+    const pts: WP[] = nodes.map((k) => { const c = this.cellOfNode[k], [x, z] = this.center(c % nx, (c / nx) | 0); return [x, z, this.ny[k]]; });
+    pts.push([bx, bz, yg]);
+    // pull tight along stretches at one height
+    const out: WP[] = []; let px = ax, pz = az, py = ys, i = 1;
+    while (i < pts.length) {
+      let j = i;
+      while (j + 1 < pts.length && Math.abs(pts[j + 1][2] - py) < 0.05 && this.straight(px, pz, pts[j + 1][0], pts[j + 1][1], py)) j++;
+      out.push(pts[j]); [px, pz, py] = pts[j]; i = j + 1;
     }
     return out;
+  }
+  private hasNear(i: number, j: number, y1: number, y2: number): boolean {
+    if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) return false;
+    const c = i + j * this.nx, lo = Math.min(y1, y2) - 0.05, hi = Math.max(y1, y2) + STEP;
+    for (let k = this.first[c]; k < this.first[c] + this.count[c]; k++) if (this.ny[k] >= lo && this.ny[k] <= hi) return true;
+    return false;
+  }
+  /** a straight walk at height y: nothing in the way and the floor stays at y all along (no gap, no step) */
+  private straight(ax: number, az: number, bx: number, bz: number, y: number): boolean {
+    if (!this.clear(ax, az, bx, bz, y)) return false;
+    if (y < 0.05) return true; // the ground has no gaps
+    const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.3);
+    for (let k = 1; k < n; k++) { const t = k / n; if (Math.abs(floorAt(this.obs, ax + (bx - ax) * t, az + (bz - az) * t, y + 0.1, 0.3) - y) > 0.05) return false; }
+    return true;
+  }
+}
+
+/** binary min-heap of node ids by priority */
+class Heap {
+  ids: number[] = []; pr: number[] = [];
+  get size() { return this.ids.length; }
+  push(id: number, p: number) {
+    const a = this.ids, q = this.pr; let i = a.length; a.push(id); q.push(p);
+    while (i > 0) { const up = (i - 1) >> 1; if (q[up] <= p) break; a[i] = a[up]; q[i] = q[up]; i = up; }
+    a[i] = id; q[i] = p;
+  }
+  pop(): number {
+    const a = this.ids, q = this.pr, top = a[0], id = a.pop()!, p = q.pop()!;
+    if (a.length) {
+      let i = 0; const n = a.length;
+      for (;;) {
+        let c = 2 * i + 1; if (c >= n) break;
+        if (c + 1 < n && q[c + 1] < q[c]) c++;
+        if (q[c] >= p) break;
+        a[i] = a[c]; q[i] = q[c]; i = c;
+      }
+      a[i] = id; q[i] = p;
+    }
+    return top;
   }
 }

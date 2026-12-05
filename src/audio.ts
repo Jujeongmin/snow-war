@@ -27,6 +27,12 @@ export interface GameAudio {
   boom(k?: number): void;
   firework(): void;
   laugh(): void;
+  scoop(): void;
+  wallUp(dist01?: number): void;
+  wallBreak(dist01?: number): void;
+  dash(): void;
+  pickup(): void;
+  capture(): void;
   music(on: boolean): void;
   setMusic(lit: number, intensity: number): void;
   setVolume(v: number): void;
@@ -121,6 +127,34 @@ export function createAudio(): GameAudio {
   a.boom = (k = 1) => { if (!a.on) return; const t = ctx.currentTime; burst(t, 0.6 * k, 300, 0.5, 0.35 * k, 'lowpass', 0.2); tone(t, 0.5, 90, 35, 0.3 * k); };
   a.firework = () => { if (!a.on) return; const t = ctx.currentTime + 0.3 + Math.random() * 0.3; burst(t, 0.5, 2500, 0.4, 0.12, 'bandpass', 0.2); for (let i = 0; i < 6; i++) burst(t + 0.1 + Math.random() * 0.5, 0.05, 6000, 3, 0.03); };
   a.laugh = () => { if (!a.on) return; const t = ctx.currentTime; for (let i = 0; i < 4; i++) { tone(t + i * 0.18, 0.15, 160 - i * 8, 120 - i * 8, 0.12, 'sawtooth'); } };
+
+  // ---- snowball-fight effects (all short and mixed under throw / hit / bell) ----
+  // dist01: 0 = right here, 1 = at the edge of hearing
+  const fall = (d = 0) => { const k = 1 - Math.min(1, Math.max(0, d)); return k * k; };
+  // packing snow: a soft squeaky crunch, two tiny grains
+  a.scoop = () => { if (!a.on) return; const t = ctx.currentTime; burst(t, 0.08, 1500 + Math.random() * 500, 1.2, 0.07, 'bandpass', 0.6); burst(t + 0.03, 0.05, 3000, 2, 0.025); };
+  // a wall going up: low packed thump, then two crunches as the snow settles
+  a.wallUp = (d = 0) => {
+    if (!a.on) return; const t = ctx.currentTime, k = fall(d); if (k < 0.02) return;
+    tone(t, 0.2, 95, 50, 0.2 * k); burst(t, 0.14, 450, 0.7, 0.16 * k, 'lowpass', 0.5);
+    burst(t + 0.05, 0.09, 1300, 1, 0.07 * k, 'bandpass', 0.7); burst(t + 0.12, 0.08, 1900, 1.2, 0.045 * k, 'bandpass', 0.7);
+  };
+  // a wall crumbling: a soft low burst and a scatter of falling lumps
+  a.wallBreak = (d = 0) => {
+    if (!a.on) return; const t = ctx.currentTime, k = fall(d); if (k < 0.02) return;
+    burst(t, 0.3, 800, 0.5, 0.2 * k, 'lowpass', 0.3); tone(t, 0.16, 120, 55, 0.12 * k);
+    for (let i = 0; i < 5; i++) burst(t + 0.04 + i * 0.045 + Math.random() * 0.03, 0.06, 900 + Math.random() * 1400, 1.2, (0.07 - i * 0.01) * k);
+  };
+  // dash: air rushing up past the ears, then a short snow spray
+  a.dash = () => { if (!a.on) return; const t = ctx.currentTime; burst(t, 0.2, 500, 0.8, 0.13, 'bandpass', 4.5); burst(t + 0.06, 0.2, 2200, 0.6, 0.07, 'bandpass', 0.5); };
+  // sack picked up: two quick rising notes (a fifth)
+  a.pickup = () => { if (!a.on) return; const t = ctx.currentTime; tone(t, 0.16, 784, 784, 0.06, 'triangle'); tone(t + 0.09, 0.3, 1174.7, 1174.7, 0.06, 'triangle'); tone(t + 0.09, 0.2, 2349.3, 2349.3, 0.012); burst(t, 0.05, 6000, 4, 0.02); };
+  // sack brought home: a short bright three-note call with a held top note (the long bell fanfare is kept for the match end)
+  a.capture = () => {
+    if (!a.on) return; const t = ctx.currentTime;
+    [[783.99, 0, 0.14], [1046.5, 0.09, 0.14], [1568, 0.18, 0.55]].forEach(([f, dt, dur]) => { tone(t + dt, dur, f, f, 0.06, 'triangle'); tone(t + dt, dur * 0.7, f * 2, f * 2, 0.014); });
+    tone(t + 0.18, 0.5, 1318.5, 1318.5, 0.03, 'triangle'); burst(t + 0.18, 0.12, 7000, 3, 0.025);
+  };
 
   // ---- music: a gentle generated score; dark (minor) until districts are free, warmer as lights return,
   // faster with drums in chases and the boss fight ----

@@ -5,7 +5,8 @@
 // client turns its mirror of the match into the real thing and takes over the bots.
 import { Match } from '../sim/match.ts';
 import type { PlayerInput, Player, Team, Wall, GameEvent, Phase, MatchOptions } from '../sim/match.ts';
-import { MAPS, box } from '../sim/map.ts';
+import { box } from '../sim/map.ts';
+import { MAPS } from '../sim/arenas.ts';
 import { R, BALLS } from '../sim/rules.ts';
 import type { BallType } from '../sim/rules.ts';
 import { Nav } from '../sim/nav.ts';
@@ -187,7 +188,7 @@ export class Online implements Session {
     }
     for (const p of [...m.players]) if (!ids.has(p.id) && p.id !== this.meId) { p.carrying = -1; m.removePlayer(p.id); this.buf.delete(p.id); }
     // sacks
-    s.s.forEach((row: any[], i: number) => { const k = m.sacks[i]; k.state = (['home', 'carried', 'dropped'] as const)[row[0]]; k.x = row[1]; k.z = row[2]; k.carrier = row[3] || null; });
+    s.s.forEach((row: any[], i: number) => { const k = m.sacks[i]; k.state = (['home', 'carried', 'dropped'] as const)[row[0]]; k.x = row[1]; k.z = row[2]; k.carrier = row[3] || null; k.y = row[4] ?? 0; });
     // walls
     const live = new Set<number>(), list: Wall[] = [];
     for (const [id, team, owner, x, z, yaw, hp, left] of s.wl) {
@@ -294,7 +295,7 @@ export class Online implements Session {
       p: m.players.map((p) => [p.id, p.name, p.team, p.bot ? 1 : 0, p.skin, BALL_LIST.indexOf(p.ball), r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.face),
         p.hp, p.alive ? 1 : 0, p.carrying, r2(Math.max(0, p.shieldUntil - t)), r2(Math.max(0, p.stunUntil - t)), r2(p.charge), this.flags(p),
         p.score, p.stats.hits, p.stats.kos, p.stats.captures, p.stats.returns, p.stats.walls, p.stats.tackles, r2(Math.max(0, p.respawnAt - t)), p.looks ?? null]),
-      s: m.sacks.map((k) => [['home', 'carried', 'dropped'].indexOf(k.state), r2(k.x), r2(k.z), k.carrier ?? '']),
+      s: m.sacks.map((k) => [['home', 'carried', 'dropped'].indexOf(k.state), r2(k.x), r2(k.z), k.carrier ?? '', r2(k.y)]),
       wl: m.walls.map((w) => [w.id, w.team, w.owner, r2(w.x), r2(w.z), r2(w.yaw), w.hp, r2(Math.max(0, w.until - t))]),
       ev: this.ring.slice(-24),
     };

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { generateSanta, initShapes, HEAD, BAND, EYES, BELT_Y, POSES, NECK, NECK_W, CUP, BONES, sdfHead, sdfWorld, bandRadius } from './sdfSanta.ts';
+import { generateSanta, initShapes, HEAD, BAND, EYES, BELT_Y, POSES, NECK, NECK_W, CUP, BONES, sdfHead, sdfWorld, bandRadius, COLOR, MAT } from './sdfSanta.ts';
 import type { PoseName, SantaMeshData, Vec3 } from './sdfSanta.ts';
 import feltURL from './felt.png';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -20,7 +20,32 @@ export interface SantaRig {
   furSway: THREE.Vector3;
   update: () => void;
   setShells(n: number): number;
+  /** recolour the red cloth (suit + hat; the hat gets `hat` or a slightly brighter shade). Default = classic red */
+  setCloth(color: THREE.Color, hat?: THREE.Color): void;
+  /** knitted pattern over the suit cloth: 0 none, 1 stripes, 2 nordic band, 3 tartan, 4 snow dots; a/b = accent colours */
+  setPattern(type: number, a?: THREE.Color, b?: THREE.Color, scale?: number): void;
+  /** the headset's head band group (hidden by cover hats) */
+  headBand: THREE.Object3D;
+  /** make room for a cosmetic hat: squash the knitted dome flat onto the fur brim, fold the floppy tail away and hide
+   *  the headset band (the ear cups stay). Off = the normal Santa hat */
+  hideHat(on: boolean): void;
 }
+/** the knitted dome squashes towards the brim centre (character frame) by these factors when the hat is hidden */
+export const HAT_SQUASH = { c: [0, 2.213, -0.03] as Vec3, s: [0.85, 0.42, 0.85] as Vec3 };
+/** with a cosmetic hat on, the Santa hat's dome and brim are wrapped onto this ellipsoid round the skull (character frame) */
+export const HAT_CAP = { c: [0, 1.8, -0.02] as Vec3, r: [0.63, 0.44, 0.54] as Vec3 };
+/** default cloth colours (linear) of the suit and the hat, as baked into the vertex colours */
+export const CLOTH_RED = new THREE.Color(...COLOR[MAT.RED]), CLOTH_HAT = new THREE.Color(...COLOR[MAT.HAT]);
+/** per-character cloth uniforms, shared by the base and shell materials of one Santa */
+function clothUniforms() {
+  return {
+    uCloth: { value: CLOTH_RED.clone() }, uClothHat: { value: CLOTH_HAT.clone() },
+    uPattern: { value: new THREE.Vector2(0, 1) }, uHatSquash: { value: 0 }, uPatA: { value: new THREE.Color(1, 0.95, 0.85) }, uPatB: { value: new THREE.Color(0.8, 0.6, 0.2) },
+  };
+}
+type ClothUniforms = ReturnType<typeof clothUniforms>;
+// the knitted hat is a touch brighter than the suit: keep that ratio for any cloth colour
+const HAT_K = [CLOTH_HAT.r / CLOTH_RED.r, CLOTH_HAT.g / CLOTH_RED.g, CLOTH_HAT.b / CLOTH_RED.b].map((k) => Math.min(Math.max(k, 1), 1.2));
 type MatOpts = THREE.MeshPhysicalMaterialParameters;
 
 // baked fabric tiles: R = albedo, G = occlusion, B = height
@@ -36,8 +61,9 @@ const BOUCLE_TEX = dataTex(boucleURL);
 const FELT_TEX = dataTex(feltURL);
 
 // shared shader injection for base + shell fur passes
-function furify<M extends THREE.Material>(material: M, isShell: boolean): M {
+function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: ClothUniforms = clothUniforms()): M {
   material.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, cloth);
     sh.defines = sh.defines || {};
     if (isShell) sh.defines.IS_SHELL = '';
     sh.defines.BELT_Y = BELT_Y.toFixed(4);
@@ -49,17 +75,36 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean): M {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec2 aFur; attribute vec3 aSurf; attribute vec4 aKind; attribute vec3 aKnit;
-        uniform float uShells; uniform vec3 uFurSway;
-        varying vec3 vBase; varying vec3 vBaseN; varying float vShell; varying vec2 vFur; varying vec3 vSurf; varying vec4 vKind; varying vec3 vKnit;`)
+        uniform float uShells; uniform vec3 uFurSway; uniform vec3 uCloth; uniform vec3 uClothHat; uniform float uHatSquash;
+        varying vec3 vBase; varying vec3 vBaseN; varying float vShell; varying vec2 vFur; varying vec3 vSurf; varying vec4 vKind; varying vec3 vKnit;
+        // cosmetic hat on: the knitted dome (aKind.y = knit weight) and the fur brim round it are wrapped down onto
+        // the skull (HAT_CAP), where they read as a cap of white hair that a hat can sit on. Returns the weight.
+        float hatFold(vec3 p, out vec3 q, out vec3 n) {
+          vec3 bc = vec3(${HAT_SQUASH.c.join(', ')});
+          vec2 f = vec2(p.x / 0.52, (p.z - bc.z) / 0.45); f /= max(length(f), 1e-4);
+          vec3 cl = vec3(0.52 * f.x, bc.y + 0.085 * f.y - 0.07 * f.x * f.x, bc.z + 0.45 * f.y); // brim centre line
+          float w = max(aKind.y, (1.0 - smoothstep(0.31, 0.41, distance(p, cl))) * smoothstep(cl.y - 0.24, cl.y - 0.16, p.y));
+          vec3 cc = vec3(${HAT_CAP.c.join(', ')}), cr = vec3(${HAT_CAP.r.join(', ')});
+          vec3 d = normalize((p - cc) / cr);
+          q = cc + d * cr; n = normalize(d / cr);
+          return w * uHatSquash;
+        }`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec3 hatQ = position, hatN = normal; float hatW = 0.0;
+        if (uHatSquash > 0.0) { hatW = hatFold(position, hatQ, hatN); objectNormal = normalize(mix(objectNormal, hatN, hatW)); }`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed = mix(transformed, hatQ, hatW);
         #ifdef IS_SHELL
           vShell = (float(gl_InstanceID) + 1.0) / uShells;
           // shells grow along the bind-pose normal; the bones then carry them with the surface
-          transformed += normal * aFur.x * vShell;
+          transformed += normalize(mix(normal, hatN, hatW)) * aFur.x * vShell;
         #else
           vShell = 0.0;
         #endif
         vBase = position; vBaseN = normal; vFur = aFur; vSurf = aSurf; vKind = aKind; vKnit = aKnit;`)
+      .replace('#include <color_vertex>', `#include <color_vertex>
+        // team colour: the suit (boucle) and hat (knit) weights are exactly aKind.x / aKind.y
+        vColor.rgb += aKind.x * (uCloth - vec3(${CLOTH_RED.toArray().join(', ')})) + aKind.y * (uClothHat - vec3(${CLOTH_HAT.toArray().join(', ')}));`)
       .replace('#include <skinning_vertex>', `#include <skinning_vertex>
         #ifdef IS_SHELL
           // loose fibres sag (and lag behind when the body moves); yarn loops and stitches stay put
@@ -70,8 +115,41 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean): M {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D tKnit; uniform sampler2D tBoucle; uniform sampler2D tFelt;
+        uniform vec2 uPattern; uniform vec3 uPatA; uniform vec3 uPatB;
         varying vec3 vBase; varying vec3 vBaseN; varying float vShell; varying vec2 vFur; varying vec3 vSurf; varying vec4 vKind; varying vec3 vKnit;
         float gBump = 0.0;
+        // sweater patterns on the suit, in bind-pose coordinates: returns (accent A, accent B) coverage
+        vec2 knitPattern(vec3 p, vec3 n, float type, float sc){
+          // wrap-around coordinate: arc length round the body, the arms (bind pose: out along x) use their own ring
+          float u = abs(p.x) > 0.62 ? atan(p.y - 1.1, p.z) * 0.22 + sign(p.x) * 3.0 : atan(p.x, p.z) * 0.7;
+          float y = abs(p.x) > 0.62 ? abs(p.x) : p.y;
+          u *= sc; y *= sc;
+          if (type < 1.5) { // stripes: wide cream bands with a thin gold line
+            float f = fract(y * 4.2);
+            return vec2(smoothstep(0.02, 0.05, f) * smoothstep(0.44, 0.41, f), smoothstep(0.03, 0.0, abs(f - 0.72)));
+          }
+          if (type < 2.5) { // nordic: a diamond band across the chest + sleeves, zigzag rims, small dots elsewhere
+            float b = abs(p.x) > 0.62 ? abs(abs(p.x) - 0.98) : abs(p.y - 1.02);
+            vec2 q = vec2(u * 7.0, (abs(p.x) > 0.62 ? abs(p.x) - 0.98 : p.y - 1.02) * 7.0);
+            vec2 c = abs(fract(q + 0.5) - 0.5);
+            float dia = step(c.x + c.y, 0.36) * step(0.1, c.x + c.y) + step(c.x + c.y, 0.05);
+            float band = step(b, 0.115);
+            float zig = abs(b - 0.15 - 0.025 * abs(fract(u * 14.0) - 0.5) * 4.0);
+            vec2 g = fract(vec2(u, y) * 9.0) - 0.5;
+            float dots = step(length(g), 0.12) * step(0.19, b);
+            return vec2(band * dia + dots, step(zig, 0.016));
+          }
+          if (type < 3.5) { // tartan: broad cream checks with gold pin lines
+            vec2 f = fract(vec2(u, y) * 2.6);
+            float a = smoothstep(0.03, 0.0, abs(f.x - 0.25) - 0.11), bb = smoothstep(0.03, 0.0, abs(f.y - 0.25) - 0.11);
+            float pin = max(step(abs(f.x - 0.72), 0.012), step(abs(f.y - 0.72), 0.012));
+            return vec2(0.55 * max(a, bb) + 0.45 * a * bb, pin);
+          }
+          // snow dots: staggered rows of big and small dots
+          vec2 q = vec2(u, y) * 6.0; q.x += 0.5 * mod(floor(q.y), 2.0);
+          vec2 g = fract(q) - 0.5;
+          return vec2(step(length(g), 0.2), step(length(g - vec2(0.5, 0.5)), 0.07) + step(length(g + vec2(0.5, 0.5)), 0.07));
+        }
         float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(h13(i), h13(i + vec3(1,0,0)), f.x), mix(h13(i + vec3(0,1,0)), h13(i + vec3(1,1,0)), f.x), f.y),
@@ -153,6 +231,10 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean): M {
           if (cov < 0.5) discard;
         #endif`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        if (uPattern.x > 0.5 && vKind.x > 0.01) {
+          vec2 pm = clamp(knitPattern(vBase, normalize(vBaseN), uPattern.x, uPattern.y), 0.0, 1.0) * vKind.x;
+          diffuseColor.rgb = mix(mix(diffuseColor.rgb, uPatA, pm.x), uPatB, pm.y);
+        }
         float deep = clamp(vFur.x * 7.0, 0.0, 0.22);
         diffuseColor.rgb *= mix(1.0 - deep, 1.12, vShell);
         if (kK || kB) {
@@ -202,7 +284,7 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean): M {
   };
   material.userData.uShells = { value: SHELLS };
   material.userData.uFurSway = { value: new THREE.Vector3() };
-  material.customProgramCacheKey = () => (isShell ? 'fur-shell-v5' : 'fur-base-v5');
+  material.customProgramCacheKey = () => (isShell ? 'fur-shell-v6' : 'fur-base-v6');
   return material;
 }
 
@@ -257,12 +339,20 @@ function barBetween(a: THREE.Vector3, b: THREE.Vector3, w: number, d: number, r:
   return m;
 }
 
-// pre: mesh data already generated (e.g. in a worker, see santaWorker.js)
+// one GPU copy of the skinned surface per mesh data: every Santa built from the same data shares these buffers
+const GEO_CACHE = new WeakMap<SantaMeshData, { geo: THREE.BufferGeometry; furIndex: THREE.BufferAttribute }>();
+let shapesFor: PoseName | null = null;
+
+// pre: mesh data already generated (e.g. in a worker, see santaWorker.js). Building several Santas from the same
+// `pre` object shares the geometry (vertex buffers are uploaded once); materials and the skeleton are per instance.
 export function buildPlushSanta(step = 0.015, envMap: THREE.Texture | null = null, poseName: PoseName = 'stand', pre: SantaMeshData | null = null): THREE.Group {
   const pose = POSES[poseName];
-  if (pre) initShapes(poseName);
+  if (pre && shapesFor !== poseName) { initShapes(poseName); shapesFor = poseName; }
+  if (!pre) shapesFor = poseName;
   const data = pre || generateSanta(step, poseName);
-  const geo = new THREE.BufferGeometry();
+  const cached = pre && GEO_CACHE.get(pre);
+  const geo = cached ? cached.geo : new THREE.BufferGeometry();
+  if (!cached) {
   geo.setAttribute('position', new THREE.BufferAttribute(data.position, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(data.normal, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(data.color, 3));
@@ -274,6 +364,8 @@ export function buildPlushSanta(step = 0.015, envMap: THREE.Texture | null = nul
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(data.skinWeight, 4));
   geo.setIndex(new THREE.BufferAttribute(data.index, 1));
   geo.computeBoundingSphere();
+  if (pre) GEO_CACHE.set(pre, { geo, furIndex: new THREE.BufferAttribute(data.furIndex, 1) });
+  }
 
   const g = new THREE.Group();
   // skeleton: every bone sits at its rest position with identity rotation (the mesh is modelled in the bind pose)
@@ -289,7 +381,8 @@ export function buildPlushSanta(step = 0.015, envMap: THREE.Texture | null = nul
   const IDENT = new THREE.Matrix4();
 
   const matOpts: MatOpts = { vertexColors: true, roughness: 0.92, sheen: 1.0, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.34, 0.32, 0.32), clearcoat: 1.0, clearcoatRoughness: 0.32 };
-  const baseMat = furify(new THREE.MeshPhysicalMaterial(matOpts), false);
+  const cloth = clothUniforms();
+  const baseMat = furify(new THREE.MeshPhysicalMaterial(matOpts), false, cloth);
   const base = new THREE.SkinnedMesh(geo, baseMat);
   base.bind(skeleton, IDENT);
   base.castShadow = true; base.receiveShadow = true; base.frustumCulled = false;
@@ -297,10 +390,10 @@ export function buildPlushSanta(step = 0.015, envMap: THREE.Texture | null = nul
   // fur shells: the same skinned surface drawn SHELLS times (instance id = shell index)
   const sgeo = new THREE.InstancedBufferGeometry();
   for (const k of ['position', 'normal', 'color', 'aFur', 'aSurf', 'aKind', 'aKnit', 'skinIndex', 'skinWeight']) sgeo.setAttribute(k, geo.getAttribute(k));
-  sgeo.setIndex(new THREE.BufferAttribute(data.furIndex, 1));
+  sgeo.setIndex(cached ? cached.furIndex : pre ? GEO_CACHE.get(pre).furIndex : new THREE.BufferAttribute(data.furIndex, 1));
   sgeo.instanceCount = SHELLS;
   sgeo.boundingSphere = geo.boundingSphere.clone();
-  const shellFurMat = furify(new THREE.MeshPhysicalMaterial(matOpts), true);
+  const shellFurMat = furify(new THREE.MeshPhysicalMaterial(matOpts), true, cloth);
   const shells = new THREE.SkinnedMesh(sgeo, shellFurMat);
   shells.bind(skeleton, IDENT);
   shells.receiveShadow = true; shells.frustumCulled = false;
@@ -433,6 +526,25 @@ export function buildPlushSanta(step = 0.015, envMap: THREE.Texture | null = nul
     furSway: shellFurMat.userData.uFurSway.value,
     update: g.userData.updateBuckle,
     setShells(n) { n = Math.max(4, Math.min(SHELLS, Math.round(n))); sgeo.instanceCount = n; shellFurMat.userData.uShells.value = n; return n; },
+    setCloth(c, hat) {
+      cloth.uCloth.value.copy(c);
+      if (hat) cloth.uClothHat.value.copy(hat); else cloth.uClothHat.value.setRGB(c.r * HAT_K[0], c.g * HAT_K[1], c.b * HAT_K[2]);
+    },
+    setPattern(type, a, b, scale = 1) {
+      cloth.uPattern.value.set(type, scale);
+      if (a) cloth.uPatA.value.copy(a);
+      if (b) cloth.uPatB.value.copy(b);
+    },
+    headBand: bandG,
+    hideHat(on) {
+      cloth.uHatSquash.value = on ? 1 : 0;
+      bandG.visible = !on;
+      // the floppy tail (and its pompom) folds away into a point inside the skull
+      const p = restPos.hat1, h = restPos.head, c = HAT_CAP.c;
+      if (on) bones.hat1.position.set(c[0] - h[0], c[1] - h[1], c[2] - h[2]);
+      else bones.hat1.position.set(p[0] - h[0], p[1] - h[1], p[2] - h[2]);
+      bones.hat1.scale.setScalar(on ? 1e-3 : 1);
+    },
   } satisfies SantaRig;
   return root;
 

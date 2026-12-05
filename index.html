@@ -48,6 +48,8 @@
   #cross .enemy { fill: var(--red); }
   #ammoTip { left: 50%; top: calc(50% + 32px); transform: translateX(-50%); font-size: 13px; font-weight: 800; opacity: 0; transition: opacity .15s; }
   #ammoTip.on { opacity: 1; }
+  #tip { left: 50%; top: 22%; transform: translateX(-50%); font-size: 15px; font-weight: 700; padding: 8px 14px; border-radius: 8px; background: rgba(10,14,24,.55); opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
+  #tip.on { opacity: 1; }
 
   #msg { left: 0; right: 0; top: 24%; text-align: center; font-weight: 900; font-size: clamp(26px, 5vw, 46px); opacity: 0; transition: opacity .2s; }
   #msg.on { opacity: 1; }
@@ -141,6 +143,7 @@
 <div class="hud sh" id="me"><div id="hp"></div><div id="snowbar"></div><div id="meinfo"><span id="ballName"></span><span id="dashCd"></span><span id="wallCd"></span></div></div>
 <div class="hud" id="cross"><svg width="52" height="52"><circle class="ring" cx="26" cy="26" r="18"/><circle class="dot" cx="26" cy="26" r="2.6"/>
   <path class="hm" d="M15 15l5 5M37 15l-5 5M15 37l5-5M37 37l-5-5"/></svg></div>
+<div class="hud" id="tip"></div>
 <div class="hud sh" id="ammoTip">눈이 없어요. R을 누르고 있으면 모읍니다</div>
 <div class="hud sh" id="msg"></div>
 <div class="hud" id="feed"></div>

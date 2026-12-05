@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Match } from '../sim/match.ts';
 import type { PlayerInput, Ball } from '../sim/match.ts';
-import { plazaMap } from '../sim/map.ts';
+import { squareMap } from '../sim/map.ts';
 import type { BallType } from '../sim/rules.ts';
 import { R } from '../sim/rules.ts';
 import { emptyTally } from '../game/profile.ts';
@@ -29,7 +29,7 @@ export class Target implements Session {
   score = 0; combo = 0; hits = 0; shots = 0; private overAt = -1; private refill = 0;
   constructor(o: TargetOptions) {
     this.o = o;
-    const map = plazaMap();
+    const map = squareMap();
     map.spawns = [[[-20, 0]], [[20, 0]]];
     this.match = new Match({ map, free: true, hitExtra: (b) => this.hitBall(b) });
     const me = this.match.addPlayer('me', o.name, 0, false, o.ball);

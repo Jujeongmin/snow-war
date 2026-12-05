@@ -46,6 +46,24 @@ export const TUNE = {
   wU: [0.8, -0.36, 0.48] as Vec3, wF: [0.32, 0.78, 0.54] as Vec3, wH: [0.14, 0.93, 0.34] as Vec3, wSwing: -0.16, wSwingAmp: 0.14, wHand: -0.1, wHandAmp: 0.2, wLag: 0.9,
   wPalmIn: 0.1, wHz: 2.1, wSpine: 0.3, wHead: 0.03,
 
+  // snowball throw (right arm), directions in the chest frame (x = his left, y = up, z = front): U upper arm,
+  // F forearm, H hand (wrist -> fingers), N palm normal. The wind-up cocks the ball behind the right shoulder, palm out,
+  // below and behind the ear cup (the ball is big: 0.33 units); the release swings it round the side (not over the head: the arm is too short to clear the
+  // headset) and follows through in front of the belly.
+  tWindU: [-0.68, 0.08, -0.73] as Vec3, tWindF: [-0.35, 0.45, -0.82] as Vec3, tWindH: [-0.3, 0.5, -0.81] as Vec3, tWindN: [-0.9, -0.3, 0.1] as Vec3,
+  tFollowU: [-0.62, 0.02, 0.78] as Vec3, tFollowF: [-0.18, -0.02, 0.98] as Vec3, tFollowH: [-0.08, -0.15, 0.98] as Vec3, tFollowN: [0.25, -0.95, -0.1] as Vec3,
+  // on the way into the wind-up the arm passes out to the side (keeps the ball clear of the ear cup)
+  tViaU: [-0.95, -0.12, -0.2] as Vec3, tViaF: [-0.9, 0.05, -0.4] as Vec3, tViaH: [-0.85, 0.1, -0.5] as Vec3, tViaN: [0, 1, -0.2] as Vec3,
+  // the left arm points at the target while winding up and swings back on the release
+  tAimU: [0.9, -0.36, 0.26] as Vec3, tAimF: [0.48, -0.02, 0.88] as Vec3, tAimH: [0.32, 0.0, 0.95] as Vec3, tAimN: [0.15, -0.6, 0.5] as Vec3,
+  tBackU: [0.8, -0.48, -0.36] as Vec3, tBackF: [0.6, -0.72, -0.2] as Vec3, tBackH: [0.45, -0.88, -0.1] as Vec3, tBackN: [-0.9, 0, 0.3] as Vec3,
+  tTwist: 0.5, tTwistF: 0.42, tLean: 0.1, tLeanF: 0.24, tDur: 0.09, tSwing: 0.14, tHold: 0.12, tBack: 0.32,
+  // scoop: crouch, bend over the belly, both wrists to the snow out beside the boots (the belly is wider than the
+  // shoulders, so the hands go wide)
+  sHips: 0.15, sHipsBack: 0.07, sLean: 0.32, sSpine: 0.42, sHand: [1.02, 0.12, 0.55] as Vec3, sGather: 0.08,
+  // stunned: wobbling round in circles, head lolling, arms limp
+  zHz: 0.8, zRoll: 0.11, zPitch: 0.06, zHead: 0.2,
+
 
 };
 export const GROUND_Y = -0.245; // sole height in the character's frame
@@ -87,6 +105,8 @@ export function createAnimator(root: THREE.Object3D) {
     jumpT: -1, landT: -1, crouch: 0, air: 0, airS: 0, airA: 0, vy: 0, vyS: 0, split: 1,
     // game hooks: airborne from the physics, landing strength, slide and rope-hang blends
     extAir: 0, extVy: 0, landK: 1, slide: 0, slideS: 0, hang: 0, hangS: 0, hangDir: V(0.5, 0.85, 0.15),
+    // snowball hooks: charge (0..1) / throw timer, scoop and stun blends
+    charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0,
   };
   const eyes = rig.eyes || [];
 
@@ -97,6 +117,64 @@ export function createAnimator(root: THREE.Object3D) {
   const HC = Math.cos(0.6), HS = Math.sin(0.6);
   const bindHandT = new THREE.Matrix4().makeBasis(V(1, 0, 0), V(0, -HC, HS), V(0, HS, HC)).transpose();
   const wU = V(), wF = V(), wH = V(), wN = V(), wT = V(), qUw = Q(), qFw = Q(), qHw = Q(), mT = new THREE.Matrix4();
+
+  // ---------- arm targets (throw / scoop / stun) ----------
+  // local rotations of upperArm / foreArm / hand that point the arm along chest-frame directions U, F and turn the
+  // hand to fingers H, palm normal N
+  type ArmQ = { u: THREE.Quaternion; f: THREE.Quaternion; h: THREE.Quaternion };
+  const armBind = ['L', 'R'].map((sd) => {
+    const s = sd === 'L' ? 1 : -1, H0 = V(s, 0, 0), N0 = V(0, -HC, HS), T0 = V().crossVectors(H0, N0).negate();
+    return {
+      sd, dU: V(...R['foreArm' + sd]).sub(V(...R['upperArm' + sd])).normalize(), dF: V(...R['hand' + sd]).sub(V(...R['foreArm' + sd])).normalize(),
+      bindT: new THREE.Matrix4().makeBasis(H0, N0, T0).transpose(),
+      shoulder: V(...R['upperArm' + sd]).sub(V(...R.spine)), l1: V(...R['foreArm' + sd]).distanceTo(V(...R['upperArm' + sd])), l2: V(...R['hand' + sd]).distanceTo(V(...R['foreArm' + sd])),
+    };
+  });
+  const aU = V(), aF = V(), aH = V(), aN = V(), aT = V(), aqU = Q(), aqF = Q(), aqH = Q();
+  function armQ(side: 0 | 1, U: THREE.Vector3, F: THREE.Vector3, H: THREE.Vector3, N: THREE.Vector3, out: ArmQ) {
+    const b = armBind[side];
+    aU.copy(U).normalize(); aF.copy(F).normalize(); aH.copy(H).normalize();
+    aN.copy(N).addScaledVector(aH, -N.dot(aH)).normalize(); aT.crossVectors(aH, aN).negate();
+    aqH.setFromRotationMatrix(mT.makeBasis(aH, aN, aT).multiply(b.bindT));
+    aqU.setFromUnitVectors(b.dU, aU); aqF.setFromUnitVectors(b.dF, aF);
+    out.u.copy(aqU); out.f.copy(aqU).invert().multiply(aqF); out.h.copy(aqF).invert().multiply(aqH);
+    return out;
+  }
+  const newArmQ = (): ArmQ => ({ u: Q(), f: Q(), h: Q() });
+  const armFrom = (side: 0 | 1, u: Vec3, f: Vec3, h: Vec3, n: Vec3) => armQ(side, V(...u), V(...f), V(...h), V(...n), newArmQ());
+  // (the forearm and hand follow a little later than the upper arm, so the hand swings wide round the head gear)
+  const blendArm = (sd: string, q: ArmQ, w: number, lag = 1) => { pose['upperArm' + sd].slerp(q.u, w); const wf = Math.pow(w, lag); pose['foreArm' + sd].slerp(q.f, wf); pose['hand' + sd].slerp(q.h, wf); };
+  const mixArm = (a: ArmQ, b: ArmQ, t: number, out: ArmQ) => { out.u.slerpQuaternions(a.u, b.u, t); out.f.slerpQuaternions(a.f, b.f, t); out.h.slerpQuaternions(a.h, b.h, t); return out; };
+  let throwPoses: ArmQ[] = [];
+  function buildThrowPoses() {
+    const K = TUNE;
+    throwPoses = [armFrom(1, K.tWindU, K.tWindF, K.tWindH, K.tWindN), armFrom(1, K.tFollowU, K.tFollowF, K.tFollowH, K.tFollowN),
+      armFrom(0, K.tAimU, K.tAimF, K.tAimH, K.tAimN), armFrom(0, K.tBackU, K.tBackF, K.tBackH, K.tBackN),
+      armFrom(1, K.tViaU, K.tViaF, K.tViaH, K.tViaN)];
+  }
+  buildThrowPoses();
+  const armTmp = newArmQ(), ikS = V(), ikT = V(), ikE = V(), ikP = V(), ikD = V(), spineP = V(), chestQ = Q(), dnV = V(), fwV = V();
+  // two-bone IK in the chest frame: shoulder -> wrist target, elbow towards the pole
+  function ikArm(side: 0 | 1, target: THREE.Vector3, pole: THREE.Vector3, out: ArmQ, palm: THREE.Vector3, fingers: THREE.Vector3) {
+    const b = armBind[side];
+    ikS.copy(b.shoulder); ikD.copy(target).sub(ikS);
+    const L1 = b.l1, L2 = b.l2, d = clamp(ikD.length(), Math.abs(L1 - L2) + 1e-3, L1 + L2 - 1e-3);
+    ikD.normalize();
+    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(L1 * L1 - a * a, 0));
+    ikP.copy(pole).addScaledVector(ikD, -pole.dot(ikD)).normalize();
+    ikE.copy(ikS).addScaledVector(ikD, a).addScaledVector(ikP, h);
+    wU.copy(ikE).sub(ikS); wF.copy(ikS).addScaledVector(ikD, d).sub(ikE);
+    wH.copy(wF).normalize().add(fingers).normalize();
+    return armQ(side, wU, wF, wH, palm, out);
+  }
+  function throwState() { // -> [weight, swing progress]
+    const K = TUNE;
+    if (st.throwT < 0) return [st.chargeS, 0];
+    const t = st.throwT, f0 = Math.max(st.throwFrom, 0.15), tA = K.tDur * (1 - f0);
+    if (t < tA) return [mix(f0, 1, smooth(0, tA, t)), 0];
+    const u = t - tA, sw = smooth(0, K.tSwing, u);
+    return [1 - smooth(K.tSwing + K.tHold, K.tSwing + K.tHold + K.tBack, u), sw];
+  }
 
   function footPath(leg: Leg, pp: number, beta: number, S: number, lift: number, pitchA: number) {
     // stance: the boot stays where it is on the ground (moves back in the character's frame); swing: Hermite forward + lift
@@ -136,6 +214,13 @@ export function createAnimator(root: THREE.Object3D) {
     const roll = -mix(0.085, 0.04, r) * mm * cs * ga - 0.012 * idleSway, yaw = -mix(0.11, 0.17, r) * m * cp * ga, lean = mix(0.02, 0.1, r) * m;
     hipsP.y -= 0.16 * sl; hipsP.z -= 0.05 * sl;
     setRot(hipsQ, 'z', roll * (1 - sl), 'x', lean * (1 - sl) - 0.42 * sl, 'y', yaw * (1 - sl) + 0.18 * sl);
+    // scoop crouch and stun wobble (both 0 = no change)
+    const K0 = TUNE, sc = smooth(0, 1, st.scoopS), sn = st.stunS, zph = TAU * K0.zHz * st.stunT;
+    if (sc > 0.001 || sn > 0.001) {
+      hipsP.y -= K0.sHips * sc + 0.035 * sn; hipsP.z -= K0.sHipsBack * sc; hipsP.x += 0.03 * sn * Math.sin(zph);
+      hipsQ.premultiply(setRot(qb, 'x', K0.sLean * sc + K0.zPitch * sn * Math.cos(zph), 'z', K0.zRoll * sn * Math.sin(zph)));
+    }
+    const [thW, thS] = throwState();
     pose.hips.copy(hipsQ);
     st.hipsOff.copy(hipsP);
 
@@ -148,6 +233,12 @@ export function createAnimator(root: THREE.Object3D) {
     // the head keeps facing forward: it undoes whatever twist the hips + chest have left
     setRot(pose.head, 'z', -roll * 0.5 + (1 - m) * 0.03 * Math.sin(t * 0.29), 'x', -mix(0.03, 0.2, r) * m * 0.75 + 0.025 * m * c2 + (1 - m) * 0.03 * Math.sin(t * 0.5) - 0.008 * breath, 'y', -yaw * (1 - mix(1, 1.55, calm)) + look - 0.06 * sl);
     pose.head.multiply(setRot(qb, 'x', 0.16 * sl));
+    // throw: the chest winds up to the right and whips through to the left, the head keeps looking ahead
+    if (thW > 0.001 || sc > 0.001 || sn > 0.001) {
+      const tw = thW * mix(-K0.tTwist, K0.tTwistF, thS), tl = thW * mix(-K0.tLean, K0.tLeanF, thS);
+      pose.spine.multiply(setRot(qb, 'y', tw, 'x', tl + K0.sSpine * sc, 'z', 0.07 * sn * Math.sin(zph - 0.7)));
+      pose.head.multiply(setRot(qb, 'y', -(tw < 0 ? 0.45 : 0.1) * tw, 'x', -0.7 * tl - (K0.sLean + K0.sSpine) * 0.75 * sc + 0.1 * sn * Math.cos(zph - 1.3), 'z', K0.zHead * sn * Math.sin(zph - 1.3)));
+    }
 
     // ----- arms -----
     // (in the air the arms fly out to the sides, close to the bind pose; they lag behind the body: pressed down a
@@ -204,6 +295,37 @@ export function createAnimator(root: THREE.Object3D) {
       pose.foreArmL.slerp(qb.copy(qUw).invert().multiply(qFw), w);
       pose.handL.slerp(qb.copy(qFw).invert().multiply(qHw), w);
       pose.spine.multiply(setRot(qb, 'z', 0.035 * w));
+    }
+
+    // ----- snowball throw: right arm cocked back while charging, then the release swing; the left arm aims -----
+    if (thW > 0.001) {
+      if (thS < 0.001 && thW < 0.999) blendArm('R', throwPoses[4], Math.sin(Math.PI * thW) * 0.7); // swing out wide first
+      blendArm('R', mixArm(throwPoses[0], throwPoses[1], thS, armTmp), thW);
+      blendArm('L', mixArm(throwPoses[2], throwPoses[3], thS, armTmp), thW * 0.85 * (1 - st.wave));
+    }
+
+    // ----- scoop: both wrists to the snow beside the boots (two-bone IK in the chest frame), gathering a little -----
+    if (sc > 0.001) {
+      chestQ.copy(hipsQ).multiply(pose.spine);
+      spineP.set(...R.spine).sub(tmp.set(...R.hips)).applyQuaternion(hipsQ).add(tmp).add(hipsP); // spine joint (character frame)
+      qc.copy(chestQ).invert();
+      dnV.set(0, -1, 0).applyQuaternion(qc); fwV.set(0, 0, 1).applyQuaternion(qc);
+      const g = K.sGather * (0.5 + 0.5 * Math.sin(t * 6.5));
+      for (const side of [0, 1] as const) {
+        const s = side ? -1 : 1, sd = side ? 'R' : 'L';
+        ikT.set(s * (K.sHand[0] - g), GROUND_Y + K.sHand[1], K.sHand[2] + 0.03 * Math.sin(t * 6.5 + side)).sub(spineP).applyQuaternion(qc);
+        ikArm(side, ikT, tmp2.set(s, 0.2, -0.5), armTmp, dnV, fwV);
+        blendArm(sd, armTmp, sc);
+      }
+    }
+
+    // ----- stunned: arms hang out limp and swing with the wobble -----
+    if (sn > 0.001) {
+      for (const side of [0, 1] as const) {
+        const s = side ? -1 : 1, sd = side ? 'R' : 'L', sw = 0.25 * Math.sin(zph + side * 1.4);
+        wU.set(s * 0.92, -0.38, 0.1 + sw); wF.set(s * 0.72, -0.65, 0.2 + sw * 1.3); wH.set(s * 0.5, -0.85, 0.2 + sw); wN.set(-s, 0, 0.3);
+        blendArm(sd, armQ(side, wU, wF, wH, wN, armTmp), sn);
+      }
     }
 
     // ----- legs: boots follow ground targets, the soft legs stretch / squash between hip and ankle -----
@@ -323,6 +445,11 @@ export function createAnimator(root: THREE.Object3D) {
     if (st.jumpT < 0 && st.extAir) { st.air = 1; st.vy = st.extVy; } else if (st.jumpT < 0) { st.air = 0; st.vy = 0; }
     st.slideS += (st.slide - st.slideS) * (1 - Math.exp(-dt * (st.slide ? 14 : 9)));
     st.hangS += (st.hang - st.hangS) * (1 - Math.exp(-dt * (st.hang ? 18 : 8)));
+    st.chargeS += (st.charge - st.chargeS) * (1 - Math.exp(-dt * 12));
+    if (st.throwT >= 0) { st.throwT += dt; const K = TUNE; if (st.throwT > K.tDur + K.tSwing + K.tHold + K.tBack) st.throwT = -1; }
+    st.scoopS += (st.scoop - st.scoopS) * (1 - Math.exp(-dt * (st.scoop ? 8 : 6)));
+    st.stunS += (st.stun - st.stunS) * (1 - Math.exp(-dt * (st.stun ? 8 : 5)));
+    if (st.stunS > 0.001) st.stunT += dt; else st.stunT = 0;
     if (st.landT >= 0) { st.landT += dt; if (st.landT > 0.6) st.landT = -1; }
     st.airS += (st.air - st.airS) * (1 - Math.exp(-dt * (st.air ? 16 : 13)));
     const airArm = st.jumpY > 0 || st.extAir ? 1 : 0;
@@ -369,9 +496,22 @@ export function createAnimator(root: THREE.Object3D) {
     setSlide(on: boolean) { st.slide = on ? 1 : 0; },
     setHang(dir: THREE.Vector3 | null) { if (dir) { st.hang = 1; st.hangDir.copy(dir).normalize(); } else st.hang = 0; },
     resetSprings() { for (const sp of springs) sp.init = false; st.hasPrev = false; },
+    // snowball hooks (call before update; all off = the plain locomotion above)
+    /** wind-up of the right arm, 0..1 (hold the ball back further as the throw charges) */
+    setCharge(k: number) { st.charge = clamp(k, 0, 1); },
+    /** release swing (~0.1 s to the front, ~0.65 s total); starts from the current wind-up, or winds up quickly first */
+    throw() { st.throwFrom = st.throwT >= 0 ? 1 : st.chargeS; st.throwT = 0; st.charge = 0; },
+    get throwing() { return st.throwT >= 0; },
+    /** crouch and scoop snow with both hands */
+    setScoop(on: boolean) { st.scoop = on ? 1 : 0; },
+    /** dizzy wobble */
+    setStun(on: boolean) { st.stun = on ? 1 : 0; },
+    /** re-read the TUNE throw targets after editing them */
+    retune() { buildThrowPoses(); },
     reset() {
       Object.assign(st, { time: 0, phase: 0, speed: 0, turn: 0, tpose: 0, tposeTarget: 0, wave: 0, waveT: -1, waveHold: false, blinkT: 2.2, blink: 0, hasPrev: false, jumpY: 0,
-        jumpT: -1, landT: -1, crouch: 0, air: 0, airS: 0, airA: 0, vy: 0, vyS: 0, split: 1, extAir: 0, extVy: 0, landK: 1, slide: 0, slideS: 0, hang: 0, hangS: 0 });
+        jumpT: -1, landT: -1, crouch: 0, air: 0, airS: 0, airA: 0, vy: 0, vyS: 0, split: 1, extAir: 0, extVy: 0, landK: 1, slide: 0, slideS: 0, hang: 0, hangS: 0,
+        charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0 });
       rig.body.position.y = 0;
       st.sway.set(0, 0, 0);
       for (const sp of springs) { sp.init = false; sp.bone.quaternion.identity(); }

@@ -54,7 +54,7 @@ export class Raid implements Session {
         case 'wave': h.msg(e.boss ? `${e.n}파<small>크람푸스가 온다. 등 뒤 자루를 노리세요</small>` : `${e.n}파`, 2.6); a.bell(e.boss ? 220 : 520, 0.6); if (e.boss) a.laugh(); break;
         case 'cleared': h.msg(`${e.n}파 막음`, 1.8); a.jingle(); break;
         case 'impHit': fx.burst([e.x, e.y, e.z], e.kill ? 30 : 14, [[0.95, 0.97, 1], [0.5, 0.3, 0.6]], 4, 0.6, 8, 0.12); if (e.by === this.meId) { h.hitMark(e.kill); a.ring(e.kill ? 2 : 1); } else a.splat(); if (e.kill) a.imp(); break;
-        case 'giftBack': h.feed('선물을 되찾음'); fx.burst([e.x, 0.6, e.z], 20, [[1.8, 1.3, 0.5]], 3, 0.7, 4, 0.1); break;
+        case 'giftBack': h.feed('선물을 되찾음'); a.pickup(); fx.burst([e.x, 0.6, e.z], 20, [[1.8, 1.3, 0.5]], 3, 0.7, 4, 0.1); break;
         case 'giftLost': h.feed('<span class="r">선물을 빼앗김</span>'); break;
         case 'grab': a.bell(300, 0.25); break;
         case 'kHit': fx.burst([e.x, e.y, e.z], e.weak ? 34 : 12, e.weak ? [[2, 1.5, 0.5], [1.8, 1.8, 1.8]] : [[0.95, 0.97, 1]], 5, 0.6, 8, 0.12); if (e.weak) { h.hitMark(true); a.ring(4); } else a.hit(); break;

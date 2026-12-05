@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Match, idleInput } from '../src/sim/match.ts';
 import type { PlayerInput } from '../src/sim/match.ts';
-import { MAPS } from '../src/sim/map.ts';
+import { MAPS, squareMap } from '../src/sim/arenas.ts';
 import { Nav } from '../src/sim/nav.ts';
 import { makeBots } from '../src/sim/bot.ts';
 import type { Skill } from '../src/sim/bot.ts';
@@ -46,7 +46,7 @@ test('launch hits the aimed point', () => {
 });
 
 test('charged hit does 2, quick hit 1, then knock-out, respawn and regen', () => {
-  const m = new Match({ map: MAPS.plaza() });
+  const m = new Match({ map: squareMap() });
   const a = m.addPlayer('a', 'A', 0), b = m.addPlayer('b', 'B', 1);
   m.phase = 'play';
   a.x = 0; a.z = -8; b.x = 0; b.z = -2; b.shieldUntil = 0;
@@ -68,7 +68,7 @@ test('charged hit does 2, quick hit 1, then knock-out, respawn and regen', () =>
 });
 
 test('snow walls block snowballs and break after 4 hits', () => {
-  const m = new Match({ map: MAPS.plaza() });
+  const m = new Match({ map: squareMap() });
   const a = m.addPlayer('a', 'A', 0), b = m.addPlayer('b', 'B', 1);
   m.phase = 'play';
   a.x = 0; a.z = -9; b.x = 0; b.z = -3; b.shieldUntil = 0; b.face = Math.PI; b.snow = 10;
@@ -85,8 +85,8 @@ test('snow walls block snowballs and break after 4 hits', () => {
   assert.equal(m.walls.length, 0, 'wall broke');
 });
 
-test('carrying the enemy sack home scores and the dropped sack returns', () => {
-  const m = new Match({ map: MAPS.plaza() });
+for (const mapId of ['plaza', 'lake']) test(`carrying the enemy sack home scores and the dropped sack returns (${mapId})`, () => {
+  const m = new Match({ map: MAPS[mapId]() });
   const a = m.addPlayer('a', 'A', 0); m.phase = 'play';
   const foe = m.map.home[1], home = m.map.home[0];
   a.x = foe.x - 0.5; a.z = foe.z; m.step(DT, new Map());
@@ -97,7 +97,7 @@ test('carrying the enemy sack home scores and the dropped sack returns', () => {
   a.x = foe.x - 0.5; a.z = foe.z; m.step(DT, new Map());
   m.step(DT, new Map([['a', { ...idleInput(), drop: true }]]));
   assert.equal(m.sacks[1].state, 'dropped');
-  a.x = 0; a.z = 0;
+  a.x = home.x; a.z = home.z + 3;
   for (let i = 0; i < (R.sackReturn + 0.5) / DT; i++) m.step(DT, new Map());
   assert.equal(m.sacks[1].state, 'home');
 });

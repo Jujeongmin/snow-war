@@ -1,0 +1,236 @@
+// Character preview: ?scene=teams|hats|sweaters|scarves|poses|plates|perf  (screenshots via Playwright, window.__ready)
+import * as THREE from 'three';
+import { scene, camera, env, renderer, loadMeshData } from './chars_base.ts';
+import { buildPlushSanta } from '../src/santa/santa2.ts';
+import { sdfBone, CUP, HEAD_DROP } from '../src/santa/sdfSanta.ts';
+import { createAnimator, GROUND_Y } from '../src/santa/anim.ts';
+import type { Animator } from '../src/santa/anim.ts';
+import { attachCosmetics, makeNameplate, makeHeldSnowball, attachToHand, makeSackOnBack, setTeam, optimizeSanta, furLod, makeStunStars, COSMETICS, CHAR_SCALE } from '../src/render/characters.ts';
+
+const q = new URLSearchParams(location.search);
+const SCENE = q.get('scene') || 'teams', STEP = +(q.get('step') || 0.02), SHELLS = +(q.get('shells') || 14);
+const out: any = {};
+const W = innerWidth, H = innerHeight;
+
+function tiles(n: number, cols: number, draw: (i: number, cam: THREE.PerspectiveCamera) => void) {
+  const rows = Math.ceil(n / cols), tw = Math.floor(W / cols), th = Math.floor(H / rows);
+  const cam = new THREE.PerspectiveCamera(32, tw / th, 0.05, 200);
+  renderer.setScissorTest(true); renderer.autoClear = true;
+  for (let i = 0; i < n; i++) {
+    const c = i % cols, r = Math.floor(i / cols);
+    renderer.setViewport(c * tw, H - (r + 1) * th, tw, th); renderer.setScissor(c * tw, H - (r + 1) * th, tw, th);
+    draw(i, cam);
+    renderer.render(scene, cam);
+  }
+  renderer.setScissorTest(false);
+}
+function label(texts: string[], cols: number) {
+  const rows = Math.ceil(texts.length / cols);
+  texts.forEach((t, i) => {
+    const d = document.createElement('div');
+    d.textContent = t;
+    Object.assign(d.style, { position: 'fixed', left: (i % cols) * (W / cols) + 8 + 'px', top: Math.floor(i / cols) * (H / rows) + 6 + 'px', color: '#fff', font: '14px sans-serif', textShadow: '0 1px 2px #000' });
+    document.body.appendChild(d);
+  });
+}
+function mk(data, team: 0 | 1 = 0, opt = true) {
+  const s = buildPlushSanta(STEP, env, 'rest', data);
+  if (opt) optimizeSanta(s);
+  s.scale.setScalar(CHAR_SCALE); s.position.y = -GROUND_Y * CHAR_SCALE;
+  s.userData.rig.base.castShadow = true;
+  s.userData.rig.setShells(SHELLS);
+  setTeam(s, team);
+  scene.add(s);
+  return s;
+}
+const frame = (cam: THREE.PerspectiveCamera, yaw: number, dist = 3.2, y = 0.75, ty = 0.68, cx = 0) => {
+  cam.position.set(cx + Math.sin(yaw) * dist, y, Math.cos(yaw) * dist); cam.lookAt(cx, ty, 0);
+};
+function run(a: Animator, secs: number, dt = 1 / 60) { for (let t = 0; t < secs; t += dt) a.update(dt); }
+
+(async () => {
+  const t0 = performance.now();
+  const data = await loadMeshData(STEP, 'rest');
+  out.worker = Math.round(performance.now() - t0); out.stats = data.stats;
+
+  if (SCENE === 'teams') {
+    const a = mk(data, 0), b = mk(data, 1);
+    a.position.x = -0.45; b.position.x = 0.45;
+    const aa = createAnimator(a), ab = createAnimator(b); run(aa, 1); run(ab, 1);
+    tiles(2, 2, (i, cam) => { frame(cam, i ? Math.PI : 0, 3.6, 0.9, 0.62); });
+    label(['front: team 0 (red) / team 1 (green)', 'back'], 2);
+  }
+  if (SCENE === 'hats' || SCENE === 'sweaters' || SCENE === 'scarves') {
+    const s = mk(data, (+(q.get('team') || 0)) as 0 | 1), a = createAnimator(s); run(a, 1);
+    const kind = SCENE === 'hats' ? 'hat' : SCENE === 'sweaters' ? 'sweater' : 'scarf';
+    const list = COSMETICS[kind], views = SCENE === 'scarves' || SCENE === 'hats' ? 2 : 1;
+    const n = list.length * views, cols = views === 2 ? 4 : 3;
+    const yaw = +(q.get('yaw') || 0.5);
+    tiles(n, cols, (i, cam) => {
+      const ci = Math.floor(i / views), v = i % views;
+      attachCosmetics(s, { [kind]: ci });
+      run(a, 0.05);
+      frame(cam, v ? Math.PI + 0.6 : yaw, SCENE === 'hats' ? 2.4 : 2.6, 0.85, SCENE === 'hats' ? 0.85 : 0.62);
+    });
+    label(Array.from({ length: n }, (_, i) => `${Math.floor(i / views)} ${list[Math.floor(i / views)].name}${views === 2 ? (i % 2 ? ' (back)' : '') : ''}`), cols);
+  }
+  if (SCENE === 'poses') {
+    const s = mk(data, +(q.get('team') || 0) as 0 | 1), a = createAnimator(s);
+    const ball = makeHeldSnowball(); attachToHand(s, ball);
+    const stars = makeStunStars(s);
+    const view = q.get('view') || 'front';
+    const yaw = view === 'front' ? 0.35 : view === 'side' ? -Math.PI / 2 : view === 'back' ? Math.PI - 0.5 : +view;
+    type Shot = [string, () => void];
+    const shots: Shot[] = [
+      ['idle', () => run(a, 1)],
+      ['charge 0.5', () => { a.setCharge(0.5); run(a, 1); }],
+      ['charge 1', () => { a.setCharge(1); run(a, 1); }],
+      ['throw +0.05', () => { a.setCharge(1); run(a, 1); a.setCharge(0); a.throw(); run(a, 0.05); }],
+      ['throw +0.1', () => { a.setCharge(1); run(a, 1); a.setCharge(0); a.throw(); run(a, 0.1); }],
+      ['throw +0.18', () => { a.setCharge(1); run(a, 1); a.setCharge(0); a.throw(); run(a, 0.18); }],
+      ['throw +0.35', () => { a.setCharge(1); run(a, 1); a.setCharge(0); a.throw(); run(a, 0.35); }],
+      ['quick throw +0.1', () => { run(a, 0.5); a.throw(); run(a, 0.1); }],
+      ['charge 1 + run', () => { a.setSpeed(2.2); a.setCharge(1); run(a, 1.13); }],
+      ['scoop', () => { a.setScoop(true); run(a, 1); }],
+      ['scoop +0.4', () => { a.setScoop(true); run(a, 1.4); }],
+      ['stun', () => { a.setStun(true); run(a, 1.2); }],
+      ['stun +0.4', () => { a.setStun(true); run(a, 1.6); }],
+      ['wave', () => { a.wave(true); run(a, 1.1); }],
+      ['walk', () => { a.setSpeed(1); run(a, 1.2); }],
+      ['run', () => { a.setSpeed(2.7); run(a, 1.2); }],
+    ];
+    const cols = 4;
+    tiles(shots.length, cols, (i, cam) => {
+      a.reset(); a.setSpeed(0); a.setCharge(0); a.setScoop(false); a.setStun(false); a.stopWave(); run(a, 0.01);
+      a.reset();
+      shots[i][1]();
+      stars.update(0.016, a.state.stunS > 0.5);
+      ball.visible = a.state.chargeS > 0.05 || (a.state.throwT >= 0 && a.state.throwT < 0.1);
+      frame(cam, yaw, +(q.get('dist') || 2.3), 0.75, 0.55);
+    });
+    label(shots.map((s) => s[0] + ' / ' + view), cols);
+  }
+  if (SCENE === 'plates') {
+    const dist = +(q.get('dist') || 20);
+    const names = ['눈사람킬러', 'RudolphFan', '산타클로스123', '호호호'];
+    const hp = [3, 2, 1, 0];
+    for (let i = 0; i < 4; i++) {
+      const root = new THREE.Group(); root.position.set((i - 1.5) * 2.2, 0, -dist + (i % 2) * 1.5); scene.add(root);
+      const s = mk(data, (i % 2) as 0 | 1); s.position.y = -GROUND_Y * CHAR_SCALE; root.add(s);
+      attachCosmetics(s, { hat: i + 1, scarf: i % 5 });
+      const a = createAnimator(s); run(a, 0.5);
+      const p = makeNameplate(); p.obj.position.y = 1.85; root.add(p.obj); p.set(names[i], (i % 2) as 0 | 1, hp[i], 3);
+      furLod(s, dist);
+    }
+    camera.fov = 60; camera.aspect = W / H; camera.updateProjectionMatrix();
+    camera.position.set(0, 2.2, 3); camera.lookAt(0, 1.2, -dist);
+    renderer.render(scene, camera);
+  }
+  if (SCENE === 'carry') {
+    const s1 = mk(data, 0), s2 = mk(data, 1);
+    s1.position.x = -0.5; s2.position.x = 0.5;
+    const sk1 = makeSackOnBack(1), sk2 = makeSackOnBack(0); s1.add(sk1); s2.add(sk2);
+    const b2 = makeHeldSnowball(); attachToHand(s2, b2);
+    const a1 = createAnimator(s1), a2 = createAnimator(s2);
+    a1.setSpeed(2.2); a2.setCharge(1);
+    run(a1, 1.1); run(a2, 1.1);
+    tiles(3, 3, (i, cam) => { frame(cam, [0.5, Math.PI - 0.4, -Math.PI / 2][i], 3.6, 1.0, 0.62); });
+    label(['carrying (red, run) / green charging', 'back', 'side'], 3);
+  }
+  if (SCENE === 'perf') {
+    const opt = q.get('opt') !== '0';
+    const list: THREE.Group[] = [], anims: Animator[] = [];
+    const tb = performance.now();
+    for (let i = 0; i < 6; i++) {
+      const s = mk(data, (i % 2) as 0 | 1, opt);
+      s.position.set((i % 3 - 1) * 1.2, -GROUND_Y * CHAR_SCALE, Math.floor(i / 3) * -1.5);
+      attachCosmetics(s, { hat: i, sweater: i, scarf: i % 5 });
+      list.push(s); anims.push(createAnimator(s));
+    }
+    out.build6 = Math.round(performance.now() - tb);
+    for (const a of anims) run(a, 0.3);
+    camera.fov = 50; camera.aspect = W / H; camera.updateProjectionMatrix();
+    camera.position.set(0, 1.6, 5); camera.lookAt(0, 0.6, -0.7);
+    renderer.info.autoReset = false; renderer.info.reset();
+    renderer.render(scene, camera);
+    out.calls = renderer.info.render.calls; out.tris = renderer.info.render.triangles;
+    // one Santa alone, no shadows: own draw calls
+    const solo = list[0]; for (const s of list) s.visible = s === solo;
+    renderer.shadowMap.enabled = false; scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && !list.some((s) => s === o || s.getObjectById(o.id))) o.visible = false; });
+    renderer.info.reset(); renderer.render(scene, camera);
+    out.soloCalls = renderer.info.render.calls; out.soloTris = renderer.info.render.triangles;
+    const geos = new Set(), mats = new Set();
+    for (const s of list) s.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { geos.add(m.geometry); mats.add(m.material); } });
+    out.uniqueGeos = geos.size; out.uniqueMats = mats.size;
+    out.gpuGeos = renderer.info.memory.geometries;
+    for (const s of list) s.visible = true;
+    renderer.shadowMap.enabled = true;
+  }
+  if (SCENE === 'clear') {
+    // arm clearance against the head (incl. hat, beard), the ear cups and the torso over the new poses
+    const s = buildPlushSanta(STEP, env, 'rest', data); scene.add(s);
+    const rig = s.userData.rig, B = rig.bones, Rp = rig.restPos, a = createAnimator(s);
+    const V = (v: number[]) => new THREE.Vector3(v[0], v[1], v[2]);
+    const samples: [string, THREE.Vector3, number][] = []; // [bone, bind point, radius]
+    for (const sd of ['R', 'L']) {
+      const sg = sd === 'L' ? 1 : -1;
+      const sh = V(Rp['upperArm' + sd]), el = V(Rp['foreArm' + sd]), wr = V(Rp['hand' + sd]);
+      for (let i = 0; i <= 3; i++) samples.push(['upperArm' + sd, sh.clone().lerp(el, 0.55 + i * 0.15), 0.245]);
+      for (let i = 0; i <= 4; i++) samples.push(['foreArm' + sd, el.clone().lerp(wr, i / 4), 0.235]);
+      for (let k = 0; k < 8; k++) { const an = k / 8 * Math.PI * 2; samples.push(['foreArm' + sd, wr.clone().add(new THREE.Vector3(0, Math.cos(an) * 0.2, Math.sin(an) * 0.2)), 0.12]); }
+      samples.push(['hand' + sd, wr.clone().add(new THREE.Vector3(sg * 0.1, 0.03, 0.02)), 0.13]);
+      samples.push(['hand' + sd, wr.clone().add(new THREE.Vector3(sg * 0.27, 0.0, 0.05)), 0.08]);
+      if (sd === 'R') samples.push(['handR', wr.clone().add(new THREE.Vector3(-0.17, -0.2, 0.16)), 0.33]); // held snowball
+    }
+    const inv = new THREE.Matrix4(), w = new THREE.Vector3(), p = new THREE.Vector3();
+    const CS = CUP.scale, CUPX = CUP.inner + 0.108 * CS;
+    function check(tag: string) {
+      s.updateMatrixWorld(true);
+      const best: Record<string, { d: number; what: string }> = {};
+      for (const [bone, bp, r] of samples) {
+        if (tag.startsWith('wave') && bone.endsWith('L')) continue;
+        w.copy(bp).sub(V(Rp[bone])).applyMatrix4(B[bone].matrixWorld);
+        const isBall = r > 0.3;
+        if (isBall && !tag.startsWith('charge')) continue;
+        // head
+        p.copy(w).applyMatrix4(inv.copy(B.head.matrixWorld).invert()).add(V(Rp.head));
+        const dh = sdfBone('head', p.x, p.y, p.z) - r;
+        // cups (neutral head frame)
+        const nx = p.x, ny = p.y + HEAD_DROP, nz = p.z;
+        let dc = 1e9;
+        for (const sg of [-1, 1]) {
+          const ax = sg * nx - (CUPX + 0.015), rad = Math.hypot(ny - CUP.y, nz - CUP.z);
+          dc = Math.min(dc, Math.max(Math.abs(ax) - 0.16, rad - 0.345) - r);
+        }
+        // torso (spine frame) and hem (hips frame)
+        p.copy(w).applyMatrix4(inv.copy(B.spine.matrixWorld).invert()).add(V(Rp.spine));
+        const dt_ = sdfBone('torso', p.x, p.y, p.z) - r;
+        p.copy(w).applyMatrix4(inv.copy(B.hips.matrixWorld).invert()).add(V(Rp.hips));
+        const dhm = sdfBone('hips', p.x, p.y, p.z) - r;
+        const shoulder = bone.startsWith('upperArm') && bp.distanceTo(V(Rp[bone])) < 0.12; // the sleeve root is part of the body
+        for (const [d, what] of [[dh, 'head'], [dc, 'cup'], [shoulder ? 1e9 : dt_, 'torso'], [dhm, 'hem']] as [number, string][])
+          if (!best[what] || d < best[what].d) best[what] = { d, what: `${bone}${isBall ? '(ball)' : ''}` };
+      }
+      return best;
+    }
+    const res: Record<string, string> = {};
+    const worst = (tag: string, setup: () => void, dur: number, from = 0) => {
+      a.reset(); setup(); run(a, from);
+      const m: Record<string, { d: number; what: string; t: number }> = {};
+      for (let t = 0; t <= dur; t += 1 / 60) { a.update(1 / 60); const c = check(tag); for (const k in c) if (!m[k] || c[k].d < m[k].d) m[k] = { ...c[k], t }; }
+      res[tag] = Object.entries(m).map(([k, v]) => `${k} ${v.d.toFixed(3)} ${v.what}@${v.t.toFixed(2)}`).join(' | ');
+    };
+    worst('idle', () => {}, 1);
+    worst('charge', () => a.setCharge(1), 1.2);
+    worst('throw', () => { a.setCharge(1); run(a, 1); a.setCharge(0); a.throw(); }, 0.8);
+    worst('quick throw', () => { a.throw(); }, 0.8);
+    worst('charge+run', () => { a.setCharge(1); a.setSpeed(2.7); }, 2);
+    worst('throw+run', () => { a.setSpeed(2.7); a.setCharge(1); run(a, 1); a.setCharge(0); a.throw(); }, 0.8);
+    worst('scoop', () => a.setScoop(true), 2.5);
+    worst('stun', () => a.setStun(true), 3);
+    worst('wave (ref)', () => a.wave(true), 2);
+    worst('run (ref)', () => a.setSpeed(2.7), 2);
+    out.clearance = res;
+  }
+  (window as any).__out = out; (window as any).__ready = true;
+})();

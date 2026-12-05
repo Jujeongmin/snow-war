@@ -2,24 +2,40 @@
 // cylinders), snow piles, bases and spawns, plus the collision and ray queries the rest of the game uses.
 // Units are metres; y is up. Team 0 (red) defends the -x end, team 1 (green) the +x end.
 
-export interface Box { kind: 'box'; x: number; z: number; hw: number; hd: number; h: number; yaw: number; tag: string; c: number; s: number }
-export interface Cyl { kind: 'cyl'; x: number; z: number; r: number; h: number; tag: string }
+// y0..h is the vertical extent: most things stand on the ground (y0 = 0); floors, roofs, bridges and the upper part
+// of a wall above a window or door float (y0 > 0) and can be walked under.
+export interface Box { kind: 'box'; x: number; z: number; hw: number; hd: number; h: number; y0: number; yaw: number; tag: string; c: number; s: number; grp?: string }
+export interface Cyl { kind: 'cyl'; x: number; z: number; r: number; h: number; y0: number; tag: string }
 export type Obstacle = Box | Cyl;
 export interface Pile { x: number; z: number; r: number }
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
+/**
+ * a smooth mound of snow: an ellipse (radii rx, rz, turned by yaw) rising to h, flat on top inside `flat` (0..1 of
+ * the radius). Overlapping hills take the higher one. Slopes stay walkable: keep r * (1 - flat) >= 2.2 * h.
+ */
+export interface Hill { x: number; z: number; rx: number; rz: number; h: number; yaw?: number; flat?: number }
 export interface MapDef {
   id: string; name: string;
+  /** waypoints on the routes between the bases (bots pick one when they attack) */
+  lanes: [number, number][];
+  /** raised spots worth standing on: [x, y, z] (snipers use them) */
+  perches: [number, number, number][];
   hx: number; hz: number;              // half size of the playable area
   obstacles: Obstacle[];
   piles: Pile[];
   ice: Rect[];                         // slippery ground
+  /** raised ground (the rest is flat at y = 0) */
+  hills: Hill[];
   home: [{ x: number; z: number }, { x: number; z: number }];
   spawns: [[number, number][], [number, number][]];
 }
 
-export const box = (x: number, z: number, w: number, d: number, h: number, tag = 'crate', yaw = 0): Box =>
-  ({ kind: 'box', x, z, hw: w / 2, hd: d / 2, h, yaw, tag, c: Math.cos(yaw), s: Math.sin(yaw) });
-export const cyl = (x: number, z: number, r: number, h: number, tag = 'post'): Cyl => ({ kind: 'cyl', x, z, r, h, tag });
+export const box = (x: number, z: number, w: number, d: number, h: number, tag = 'crate', yaw = 0, y0 = 0): Box =>
+  ({ kind: 'box', x, z, hw: w / 2, hd: d / 2, h, y0, yaw, tag, c: Math.cos(yaw), s: Math.sin(yaw) });
+export const cyl = (x: number, z: number, r: number, h: number, tag = 'post', y0 = 0): Cyl => ({ kind: 'cyl', x, z, r, h, y0, tag });
+
+/** how high a step can be walked up without jumping */
+export const STEP = 0.36;
 
 // mirror the +x half to the -x half (the arena is symmetric about x = 0)
 function mirrored(list: Obstacle[]): Obstacle[] {
@@ -27,19 +43,20 @@ function mirrored(list: Obstacle[]): Obstacle[] {
   for (const o of list) {
     out.push(o);
     if (Math.abs(o.x) < 0.01) continue;
-    out.push(o.kind === 'box' ? box(-o.x, o.z, o.hw * 2, o.hd * 2, o.h, o.tag, -o.yaw) : cyl(-o.x, o.z, o.r, o.h, o.tag));
+    out.push(o.kind === 'box' ? box(-o.x, o.z, o.hw * 2, o.hd * 2, o.h, o.tag, -o.yaw, o.y0) : cyl(-o.x, o.z, o.r, o.h, o.tag, o.y0));
   }
   return out;
 }
 const mirrorPts = <T extends { x: number }>(l: T[]): T[] => l.flatMap((p) => [p, { ...p, x: -p.x }]);
 
-export function plazaMap(): MapDef {
+/** the small mirrored square: the Krampus raid and the target range use it */
+export function squareMap(): MapDef {
   const hx = 26, hz = 18;
   const half: Obstacle[] = [
     // market stalls either side of the middle lane
     box(7, -6, 3.2, 1.6, 2.1, 'stall'), box(7, 6, 3.2, 1.6, 2.1, 'stall'),
     // houses that split off the side lanes
-    box(11.5, -12.2, 5, 3, 3.6, 'house'), box(11.5, 12.2, 5, 3, 3.6, 'house'),
+    box(11.5, -12.2, 5, 3, 5.1, 'house'), box(11.5, 12.2, 5, 3, 5.1, 'house'),
     // crates you can hide behind or jump onto
     box(11, 0, 1.2, 1.2, 1.0, 'crate'), box(4, -11.5, 1.1, 1.1, 0.9, 'crate'), box(4, 11.5, 1.1, 1.1, 0.9, 'crate'),
     box(16.5, -8.5, 1.4, 1.0, 1.0, 'crate'), box(16.5, 8.5, 1.4, 1.0, 1.0, 'crate'),
@@ -52,7 +69,7 @@ export function plazaMap(): MapDef {
     cyl(0, 0, 1.7, 7, 'tree'),
   ];
   return {
-    id: 'plaza', name: '트리 광장', hx, hz,
+    id: 'square', name: '작은 광장', hx, hz, lanes: [], perches: [], hills: [],
     obstacles: mirrored(half),
     piles: mirrorPts([{ x: 21.5, z: -9.5, r: 1.8 }, { x: 21.5, z: 9.5, r: 1.8 }, { x: 15.5, z: 0, r: 1.6 }]),
     ice: [],
@@ -64,31 +81,6 @@ export function plazaMap(): MapDef {
   };
 }
 
-export function lakeMap(): MapDef {
-  const hx = 27, hz = 18;
-  const half: Obstacle[] = [
-    // reeds and rocks at the lake shore, pine woods along the sides
-    box(9, -9.5, 2.2, 1.4, 1.1, 'rock', 0.4), box(9, 9.5, 2.2, 1.4, 1.1, 'rock', -0.4),
-    cyl(13, -14, 1.1, 5, 'pine'), cyl(16.5, -12.5, 1.1, 5, 'pine'), cyl(13, 14, 1.1, 5, 'pine'), cyl(16.5, 12.5, 1.1, 5, 'pine'),
-    cyl(6, -15.5, 1.0, 5, 'pine'), cyl(6, 15.5, 1.0, 5, 'pine'),
-    box(12.5, 0, 1.2, 2.4, 1.0, 'crate'), box(17, -5, 1.2, 1.2, 1.0, 'crate'), box(17, 5, 1.2, 1.2, 1.0, 'crate'),
-    box(20, -3.6, 0.8, 3.0, 1.0, 'fort'), box(20, 3.6, 0.8, 3.0, 1.0, 'fort'),
-    box(2.5, -2.5, 1.1, 1.1, 0.6, 'ice'), box(2.5, 2.5, 1.1, 1.1, 0.6, 'ice'),
-  ];
-  return {
-    id: 'lake', name: '얼음 호수', hx, hz,
-    obstacles: mirrored(half),
-    piles: mirrorPts([{ x: 22, z: -9.5, r: 1.8 }, { x: 22, z: 9.5, r: 1.8 }, { x: 15, z: -10, r: 1.5 }]),
-    ice: [{ x0: -9, z0: -9, x1: 9, z1: 9 }],
-    home: [{ x: -24, z: 0 }, { x: 24, z: 0 }],
-    spawns: [
-      [[-25, -12], [-25, 12], [-23, -14.5], [-23, 14.5], [-25.5, -15.5], [-25.5, 15.5]],
-      [[25, -12], [25, 12], [23, -14.5], [23, 14.5], [25.5, -15.5], [25.5, 15.5]],
-    ],
-  };
-}
-
-export const MAPS: Record<string, () => MapDef> = { plaza: plazaMap, lake: lakeMap };
 
 // ---------------- geometry queries ----------------
 
@@ -102,10 +94,11 @@ function toWorldDir(b: Box, lx: number, lz: number): [number, number] {
 }
 
 /** push a vertical circle (feet at y, body height bh) out of every obstacle it overlaps; returns true if it touched */
-export function pushOut(obs: Obstacle[], p: { x: number; y: number; z: number }, r: number, bh = 1.3): boolean {
+export function pushOut(obs: Obstacle[], p: { x: number; y: number; z: number }, r: number, bh = 1.3, step = 0): boolean {
   let touched = false;
   for (const o of obs) {
-    if (p.y >= o.h - 0.02 || p.y + bh <= 0) continue; // standing on top of it, or far above
+    // on top of it (or low enough to step onto), or wholly below it
+    if (p.y >= o.h - 0.02 - step || p.y + bh <= o.y0) continue;
     if (o.kind === 'cyl') {
       const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), m = o.r + r;
       if (d < m) { const k = d > 1e-6 ? (m - d) / d : 1; p.x += (d > 1e-6 ? dx : 1) * k; p.z += dz * k; touched = true; }
@@ -129,21 +122,32 @@ export function pushOut(obs: Obstacle[], p: { x: number; y: number; z: number },
 export function floorAt(obs: Obstacle[], x: number, z: number, y: number, r = 0.2): number {
   let f = 0;
   for (const o of obs) {
-    if (o.h <= f || o.h > y + 0.3) continue;
+    if (o.h <= f || o.h > y + STEP) continue;
     if (o.kind === 'cyl') { if (Math.hypot(x - o.x, z - o.z) < o.r + r * 0.5) f = o.h; }
     else { const [lx, lz] = toLocal(o, x, z); if (Math.abs(lx) < o.hw + r * 0.5 && Math.abs(lz) < o.hd + r * 0.5) f = o.h; }
   }
   return f;
 }
 
+/** the lowest underside above a body whose head was below it: a ceiling to bump into (Infinity if none) */
+export function ceilingAt(obs: Obstacle[], x: number, z: number, headWas: number, r = 0.2): number {
+  let c = Infinity;
+  for (const o of obs) {
+    if (o.y0 <= 0 || o.y0 < headWas - 0.05 || o.y0 >= c) continue;
+    if (o.kind === 'cyl') { if (Math.hypot(x - o.x, z - o.z) < o.r + r * 0.7) c = o.y0; }
+    else { const [lx, lz] = toLocal(o, x, z); if (Math.abs(lx) < o.hw + r * 0.7 && Math.abs(lz) < o.hd + r * 0.7) c = o.y0; }
+  }
+  return c;
+}
+
 /** does a sphere overlap an obstacle? returns it */
 export function sphereHit(obs: Obstacle[], x: number, y: number, z: number, r: number): Obstacle | null {
   for (const o of obs) {
-    if (y - r > o.h) continue;
+    if (y - r > o.h || y + r < o.y0) continue;
     if (o.kind === 'cyl') { if (Math.hypot(x - o.x, z - o.z) < o.r + r) return o; }
     else {
       const [lx, lz] = toLocal(o, x, z);
-      const dx = Math.max(Math.abs(lx) - o.hw, 0), dz = Math.max(Math.abs(lz) - o.hd, 0), dy = Math.max(y - o.h, 0);
+      const dx = Math.max(Math.abs(lx) - o.hw, 0), dz = Math.max(Math.abs(lz) - o.hd, 0), dy = Math.max(y - o.h, o.y0 - y, 0);
       if (dx * dx + dz * dz + dy * dy < r * r) return o;
     }
   }
@@ -155,34 +159,35 @@ export function segment(obs: Obstacle[], ax: number, ay: number, az: number, bx:
   let best = 1;
   const dx = bx - ax, dy = by - ay, dz = bz - az;
   for (const o of obs) {
+    // the part of the segment inside the obstacle's height band
+    let t0 = 0, t1 = 1;
+    const lo = o.y0 - pad, hi = o.h + pad;
+    if (Math.abs(dy) < 1e-9) { if (ay < lo || ay > hi) continue; }
+    else { let u0 = (lo - ay) / dy, u1 = (hi - ay) / dy; if (u0 > u1) { const q = u0; u0 = u1; u1 = q; } t0 = Math.max(t0, u0); t1 = Math.min(t1, u1); if (t0 > t1) continue; }
+    if (t0 >= best) continue;
     let t: number;
-    if (o.kind === 'cyl') t = rayCyl(ax, az, dx, dz, o.x, o.z, o.r + pad);
+    if (o.kind === 'cyl') t = rayCyl(ax, az, dx, dz, o.x, o.z, o.r + pad, t0, t1);
     else {
       const [lax, laz] = toLocal(o, ax, az);
-      const ldx = dx * o.c - dz * o.s, ldz = dx * o.s + dz * o.c;
-      t = raySlab2(lax, laz, ldx, ldz, o.hw + pad, o.hd + pad);
+      t = raySlab2(lax, laz, dx * o.c - dz * o.s, dx * o.s + dz * o.c, o.hw + pad, o.hd + pad, t0, t1);
     }
-    if (t >= best) continue;
-    // check the height where the ray enters (and leaves sideways: approximate by the entry point)
-    const y = ay + dy * t;
-    if (y <= o.h + pad && y >= -pad) best = t;
-    else if (ay <= o.h && t <= 0) best = 0;
+    if (t < best) best = t;
   }
   return best;
 }
-function rayCyl(ax: number, az: number, dx: number, dz: number, cx: number, cz: number, r: number): number {
+/** first t in [t0, t1] where the line is inside the circle, or 2 */
+function rayCyl(ax: number, az: number, dx: number, dz: number, cx: number, cz: number, r: number, t0: number, t1: number): number {
   const fx = ax - cx, fz = az - cz, a = dx * dx + dz * dz, b = 2 * (fx * dx + fz * dz), c = fx * fx + fz * fz - r * r;
-  if (c <= 0) return 0;
-  if (a < 1e-9) return 2;
+  if (a < 1e-12) return c <= 0 ? t0 : 2;
   const disc = b * b - 4 * a * c; if (disc < 0) return 2;
-  const t = (-b - Math.sqrt(disc)) / (2 * a);
-  return t >= 0 && t <= 1 ? t : 2;
+  const sq = Math.sqrt(disc), e0 = (-b - sq) / (2 * a), e1 = (-b + sq) / (2 * a);
+  const s0 = Math.max(t0, e0), s1 = Math.min(t1, e1);
+  return s0 <= s1 ? s0 : 2;
 }
-function raySlab2(ax: number, az: number, dx: number, dz: number, hw: number, hd: number): number {
-  let t0 = 0, t1 = 1;
+function raySlab2(ax: number, az: number, dx: number, dz: number, hw: number, hd: number, t0: number, t1: number): number {
   for (const [p, d, h] of [[ax, dx, hw], [az, dz, hd]]) {
-    if (Math.abs(d) < 1e-9) { if (p < -h || p > h) return 2; continue; }
-    let u0 = (-h - p) / d, u1 = (h - p) / d; if (u0 > u1) { const s = u0; u0 = u1; u1 = s; }
+    if (Math.abs(d) < 1e-12) { if (p < -h || p > h) return 2; continue; }
+    let u0 = (-h - p) / d, u1 = (h - p) / d; if (u0 > u1) { const q = u0; u0 = u1; u1 = q; }
     t0 = Math.max(t0, u0); t1 = Math.min(t1, u1); if (t0 > t1) return 2;
   }
   return t0;
@@ -190,3 +195,37 @@ function raySlab2(ax: number, az: number, dx: number, dz: number, hw: number, hd
 
 export const onIce = (m: MapDef, x: number, z: number) => m.ice.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1);
 export const pileAt = (m: MapDef, x: number, z: number) => m.piles.some((p) => Math.hypot(x - p.x, z - p.z) < p.r);
+
+/** height of the ground at (x, z) */
+export function groundAt(m: { hills: Hill[] }, x: number, z: number): number {
+  let g = 0;
+  for (const h of m.hills) {
+    const c = Math.cos(h.yaw ?? 0), s = Math.sin(h.yaw ?? 0), dx = x - h.x, dz = z - h.z;
+    const lx = (dx * c - dz * s) / h.rx, lz = (dx * s + dz * c) / h.rz, d = Math.hypot(lx, lz);
+    if (d >= 1) continue;
+    const f = h.flat ?? 0, t = Math.min(1, (1 - d) / (1 - f)), y = h.h * t * t * (3 - 2 * t);
+    if (y > g) g = y;
+  }
+  return g;
+}
+/** first point where the segment a -> b dips under the ground (fraction 0..1), or 1 */
+export function groundHit(m: { hills: Hill[] }, ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
+  if (!m.hills.length) return 1;
+  const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+  for (let i = 1; i <= n; i++) { const t = i / n; if (ay + (by - ay) * t < groundAt(m, ax + (bx - ax) * t, az + (bz - az) * t)) return (i - 1) / n; }
+  return 1;
+}
+/**
+ * stand things on the hills: anything resting on the ground (y0 = 0) whose footprint is raised gets taller by the
+ * lowest ground under it, so it still sticks out by its own height (it stays solid down to 0, under the snow)
+ */
+export function settle(m: MapDef): MapDef {
+  for (const o of m.obstacles) {
+    if (o.y0 > 0) continue;
+    const pts: [number, number][] = o.kind === 'cyl' ? [[o.x, o.z], [o.x + o.r, o.z], [o.x - o.r, o.z], [o.x, o.z + o.r], [o.x, o.z - o.r]]
+      : [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => [o.x + a * o.hw * o.c + b * o.hd * o.s, o.z - a * o.hw * o.s + b * o.hd * o.c]);
+    const g = Math.min(...pts.map(([x, z]) => groundAt(m, x, z)));
+    if (g > 0.01) { o.h += g; (o as Obstacle & { base?: number }).base = g; }
+  }
+  return m;
+}

@@ -3,7 +3,7 @@
 // steals gifts himself; his sack (on his back) is his weak point. Ten waves; lose when the pile is empty.
 import { Match } from './match.ts';
 import type { Ball, Player, PlayerInput } from './match.ts';
-import { plazaMap } from './map.ts';
+import { squareMap } from './map.ts';
 import { Nav } from './nav.ts';
 import { R, BALLS, flightTime, launch } from './rules.ts';
 import { segment } from './map.ts';
@@ -11,7 +11,7 @@ import type { BallType } from './rules.ts';
 import type { Skill } from './bot.ts';
 import { SKILLS } from './bot.ts';
 
-export interface Imp { id: number; x: number; z: number; vx: number; vz: number; hp: number; big: boolean; state: 'in' | 'grab' | 'out' | 'dead'; t: number; gift: boolean; face: number; hurtT: number; tx: number; tz: number; path: [number, number][]; repath: number }
+export interface Imp { id: number; x: number; z: number; vx: number; vz: number; hp: number; big: boolean; state: 'in' | 'grab' | 'out' | 'dead'; t: number; gift: boolean; face: number; hurtT: number; tx: number; tz: number; path: number[][]; repath: number }
 export interface Krampus { x: number; z: number; face: number; hp: number; max: number; state: 'walk' | 'throw' | 'steal' | 'down'; t: number; throwT: number; stealT: number; hurtT: number; moving: number }
 export interface Coal { x: number; y: number; z: number; vx: number; vy: number; vz: number }
 export type RaidEvent =
@@ -33,10 +33,10 @@ export class RaidSim {
   constructor(skill: Skill, seed = 1) {
     this.skill = skill;
     let s = seed >>> 0 || 1; this.rand = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; };
-    const map = plazaMap();
+    const map = squareMap();
     map.spawns = [[[-4.5, -3], [4.5, -3], [-4.5, 3], [4.5, 3], [0, -4.8], [0, 4.8]], [[30, 30]]];
     this.match = new Match({ map, free: true, hitExtra: (b) => this.hitBall(b), splashExtra: (b, r) => this.splash(b, r) });
-    this.nav = new Nav(map);
+    this.nav = new Nav(map, { jump: false });
   }
   addPlayer(id: string, name: string, ball: BallType, bot: boolean): Player {
     const p = this.match.addPlayer(id, name, 0, bot, ball);
@@ -227,7 +227,7 @@ export class RaidSim {
   }
 
   // ---------------- allies ----------------
-  private allyState = new Map<string, { goal: [number, number]; path: [number, number][]; at: number; aimT: number; hold: number }>();
+  private allyState = new Map<string, { goal: [number, number]; path: number[][]; at: number; aimT: number; hold: number }>();
   private ally(me: Player, dt: number): PlayerInput {
     const m = this.match, sk = SKILLS[this.skill];
     const inp: PlayerInput = { mx: 0, mz: 0, yaw: me.yaw, aim: null, fire: false, scoop: false, wall: false, dash: false, jump: false, drop: false };

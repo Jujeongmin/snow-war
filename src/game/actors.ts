@@ -7,13 +7,12 @@ import type { SantaRig } from '../santa/santa2.ts';
 import { createAnimator, GROUND_Y } from '../santa/anim.ts';
 import type { Animator } from '../santa/anim.ts';
 import type { SantaMeshData } from '../santa/sdfSanta.ts';
-import { attachCosmetics, makeNameplate, makeHeldSnowball, attachToHand, makeSackOnBack } from '../render/characters.ts';
+import { attachCosmetics, makeNameplate, makeHeldSnowball, attachToHand, makeSackOnBack, optimizeSanta, setTeam, furLod, makeStunStars } from '../render/characters.ts';
 import type { Looks } from './profile.ts';
 import { R } from '../sim/rules.ts';
 import type { Player } from '../sim/match.ts';
 
 export const S = 0.4; // model scale: about 1.34 m tall
-const TEAM_CLOTH = [new THREE.Color(0xb3121a), new THREE.Color(0x17703c)];
 // world speed (m/s) -> the rig's locomotion speed (1 = walk, 2.7 = run)
 const gait = (sp: number) => (sp <= 2.4 ? sp / 2.4 : 1 + (sp - 2.4) / (R.run - 2.4) * 1.5);
 
@@ -24,7 +23,7 @@ export function loadSantaData(step: number): Promise<SantaMeshData | null> {
     try { w = new Worker(new URL('../santa/santaWorker.ts', import.meta.url), { type: 'module' }); } catch { resolve(null); return; }
     w.onmessage = (e) => { w.terminate(); resolve(e.data); };
     w.onerror = () => { w.terminate(); resolve(null); };
-    w.postMessage({ step, pose: 'stand' });
+    w.postMessage({ step, pose: 'rest' });
   });
   return meshData;
 }
@@ -33,16 +32,19 @@ export class Actor {
   root = new THREE.Group(); body: THREE.Group; anim: Animator; rig: SantaRig;
   plate: ReturnType<typeof makeNameplate>; held: THREE.Object3D; sack: [THREE.Object3D, THREE.Object3D];
   private wasAlive = true; private fall = 0; private wasCharge = false; private face = 0;
-  private plateKey = '';
-  constructor(scene: THREE.Scene, data: SantaMeshData | null, step: number, env: THREE.Texture, team: 0 | 1, looks: Looks, shells: number) {
-    this.body = buildPlushSanta(step, env, 'stand', data);
+  private plateKey = ''; private mobile: boolean; private stars: ReturnType<typeof makeStunStars>;
+  constructor(scene: THREE.Scene, data: SantaMeshData | null, step: number, env: THREE.Texture, team: 0 | 1, looks: Looks, mobile: boolean) {
+    this.mobile = mobile;
+    this.body = buildPlushSanta(step, env, 'rest', data);
     this.rig = this.body.userData.rig;
-    this.rig.setShells(shells);
-    this.rig.setCloth?.(TEAM_CLOTH[team]);
+    optimizeSanta(this.body);
     this.body.scale.setScalar(S);
     this.body.position.y = -GROUND_Y * S;
-    this.body.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    setTeam(this.body, team);
+    // only the body casts a shadow: fur shells in the shadow pass cost a lot
+    this.rig.base.castShadow = true;
     attachCosmetics(this.body, looks);
+    this.stars = makeStunStars(this.body);
     this.anim = createAnimator(this.body);
     this.root.add(this.body);
     this.plate = makeNameplate(); this.plate.obj.position.y = 1.85; this.root.add(this.plate.obj);
@@ -53,7 +55,7 @@ export class Actor {
   }
 
   /** follow a player; `alpha` blends from the previous to the current sim state */
-  update(p: Player, dt: number, t: number, me: boolean, showPlate: boolean) {
+  update(p: Player, dt: number, t: number, me: boolean, showPlate: boolean, camDist = 8) {
     this.root.position.set(p.x, p.y, p.z);
     let d = p.face - this.face; d = Math.atan2(Math.sin(d), Math.cos(d)); this.face += d * Math.min(1, dt * 18);
     this.root.rotation.y = this.face;
@@ -82,6 +84,8 @@ export class Actor {
     a.setScoop?.(p.scooping);
     a.setStun?.(stunned);
     this.anim.update(dt);
+    this.stars.update(dt, stunned && p.alive);
+    furLod(this.body, camDist, this.mobile);
     this.held.visible = charging;
     this.sack[0].visible = p.carrying === 0; this.sack[1].visible = p.carrying === 1;
     // nameplate (not over your own head)

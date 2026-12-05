@@ -34,7 +34,7 @@ export interface Band {
 
 // ---------- materials ----------
 export const MAT = { RED: 0, WOOL: 1, SKIN: 2, CHEEK: 3, NOSE: 4, BOOT: 5, BELT: 6, MOUTH: 7, TONGUE: 8, HAIR: 9, HAT: 10 };
-const COLOR = [
+export const COLOR = [
   [0.5, 0.022, 0.035], // RED suit (boucle)
   [1.0, 1.0, 0.99], // WOOL
   [0.86, 0.42, 0.31], // SKIN felted peach

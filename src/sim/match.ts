@@ -3,7 +3,7 @@
 // each client for its own player and the server owns health, sacks and score (see net/).
 import { R, BALLS, PTS, launch } from './rules.ts';
 import type { BallType } from './rules.ts';
-import { pushOut, floorAt, sphereHit, onIce, pileAt, box } from './map.ts';
+import { pushOut, floorAt, ceilingAt, sphereHit, onIce, pileAt, box, STEP } from './map.ts';
 import type { MapDef, Obstacle, Box } from './map.ts';
 
 export type Team = 0 | 1;
@@ -32,7 +32,7 @@ export interface Player {
 }
 export interface Ball { id: number; owner: string; team: Team; type: BallType; x: number; y: number; z: number; vx: number; vy: number; vz: number; dmg: number; r: number; born: number; full: boolean }
 export interface Wall { id: number; team: Team; owner: string; x: number; z: number; yaw: number; hp: number; until: number; born: number; o: Box }
-export interface Sack { team: Team; state: 'home' | 'carried' | 'dropped'; x: number; z: number; carrier: string | null; droppedAt: number }
+export interface Sack { team: Team; state: 'home' | 'carried' | 'dropped'; x: number; y: number; z: number; carrier: string | null; droppedAt: number }
 export type Phase = 'countdown' | 'play' | 'over';
 
 export type GameEvent =
@@ -78,7 +78,7 @@ export class Match {
   constructor(opts: MatchOptions) {
     this.opts = opts; this.map = opts.map;
     this.timeLeft = opts.matchTime ?? R.matchTime; this.toWin = opts.toWin ?? R.toWin;
-    this.sacks = [0, 1].map((t) => ({ team: t as Team, state: 'home', x: this.map.home[t].x, z: this.map.home[t].z, carrier: null, droppedAt: 0 })) as [Sack, Sack];
+    this.sacks = [0, 1].map((t) => ({ team: t as Team, state: 'home', x: this.map.home[t].x, y: 0, z: this.map.home[t].z, carrier: null, droppedAt: 0 })) as [Sack, Sack];
     this.solid = this.map.obstacles;
   }
 
@@ -244,9 +244,13 @@ export class Match {
     // jump and gravity
     if (!idle && inp.jump && p.ground && !dashing) { p.vy = R.jumpV; p.ground = false; this.events.push({ e: 'jump', id: p.id }); }
     p.vy -= R.g * dt;
-    p.x += p.vx * dt; p.z += p.vz * dt; p.y += p.vy * dt;
     const obs = this.obstacles();
-    pushOut(obs, p, R.radius, R.height);
+    const headWas = p.y + R.height;
+    p.x += p.vx * dt; p.z += p.vz * dt; p.y += p.vy * dt;
+    // bump the head on a floor above
+    if (p.vy > 0) { const c = ceilingAt(obs, p.x, p.z, headWas, R.radius); if (p.y + R.height > c) { p.y = c - R.height; p.vy = 0; } }
+    // walking steps up; falling onto a top lands on it even if the feet dipped a little below it this frame
+    pushOut(obs, p, R.radius, R.height, p.ground ? STEP : p.vy < 0 ? 0.3 : 0);
     p.x = Math.max(-this.map.hx + R.radius, Math.min(this.map.hx - R.radius, p.x));
     p.z = Math.max(-this.map.hz + R.radius, Math.min(this.map.hz - R.radius, p.z));
     const floor = floorAt(obs, p.x, p.z, p.y, R.radius);
@@ -419,7 +423,7 @@ export class Match {
     if (this.opts.onHit || this.opts.free) return; // online: the server rules on sacks
     for (const s of this.sacks) {
       if (s.state === 'carried') continue;
-      if (Math.hypot(p.x - s.x, p.z - s.z) > R.pickR) continue;
+      if (Math.hypot(p.x - s.x, p.z - s.z) > R.pickR || Math.abs(p.y - s.y) > 1.2) continue;
       if (s.team !== p.team && p.carrying === -1 && this.t >= p.dropLockUntil) {
         s.state = 'carried'; s.carrier = p.id; p.carrying = s.team;
         p.score += PTS.pickup; p.stats.pickups++;
@@ -433,7 +437,7 @@ export class Match {
       const home = this.map.home[p.team], own = this.sacks[p.team];
       if (own.state === 'home' && Math.hypot(p.x - home.x, p.z - home.z) < R.captureR) {
         const s = this.sacks[p.carrying];
-        p.carrying = -1; s.state = 'home'; s.carrier = null; s.x = this.map.home[s.team].x; s.z = this.map.home[s.team].z;
+        p.carrying = -1; s.state = 'home'; s.carrier = null; s.x = this.map.home[s.team].x; s.y = 0; s.z = this.map.home[s.team].z;
         this.score[p.team]++; p.score += PTS.capture; p.stats.captures++;
         this.events.push({ e: 'capture', id: p.id, team: p.team });
         if (this.score[p.team] >= this.toWin || this.overtime) this.end(p.team);
@@ -443,20 +447,21 @@ export class Match {
   dropSack(p: Player, pass: boolean) {
     const s = this.sacks[p.carrying as Team]; if (!s) return;
     p.carrying = -1; s.state = 'dropped'; s.carrier = null; s.x = p.x; s.z = p.z; s.droppedAt = this.t;
-    // a dropped sack lands clear of walls
-    const q = { x: s.x, y: 0, z: s.z }; pushOut(this.obstacles(), q, 0.4, 1); s.x = q.x; s.z = q.z;
+    // a dropped sack lands clear of walls, on whatever floor is under the carrier
+    const obs = this.obstacles(), q = { x: s.x, y: floorAt(obs, s.x, s.z, p.y + 0.1, 0.3), z: s.z };
+    pushOut(obs, q, 0.4, 1, STEP); s.x = q.x; s.z = q.z; s.y = floorAt(obs, q.x, q.z, q.y + 0.1, 0.3);
     this.events.push({ e: 'drop', id: p.id, team: s.team });
     void pass;
   }
   private returnSack(s: Sack, by: Player | null) {
-    s.state = 'home'; s.carrier = null; s.x = this.map.home[s.team].x; s.z = this.map.home[s.team].z;
+    s.state = 'home'; s.carrier = null; s.x = this.map.home[s.team].x; s.y = 0; s.z = this.map.home[s.team].z;
     if (by) { by.score += PTS.ret; by.stats.returns++; }
     this.events.push({ e: 'return', id: by ? by.id : null, team: s.team });
   }
   private stepSacks() {
     if (this.opts.onHit) return;
     for (const s of this.sacks) {
-      if (s.state === 'carried') { const c = this.get(s.carrier); if (c) { s.x = c.x; s.z = c.z; } else this.returnSack(s, null); }
+      if (s.state === 'carried') { const c = this.get(s.carrier); if (c) { s.x = c.x; s.y = c.y; s.z = c.z; } else this.returnSack(s, null); }
       else if (s.state === 'dropped' && this.t - s.droppedAt > R.sackReturn) this.returnSack(s, null);
     }
   }
