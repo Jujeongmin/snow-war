@@ -3,9 +3,8 @@
 // Every client moves its own player and sends its movement; throws are sent to everyone so the ball flies on every
 // screen, but only the host's copy can hurt anyone. If the host leaves, the server names another player, whose
 // client turns its mirror of the match into the real thing and takes over the bots.
-import { Match } from '../sim/match.ts';
+import { Match, wallBox } from '../sim/match.ts';
 import type { PlayerInput, Player, Team, Wall, GameEvent, Phase, MatchOptions } from '../sim/match.ts';
-import { box } from '../sim/map.ts';
 import { MAPS } from '../sim/arenas.ts';
 import { R, BALLS } from '../sim/rules.ts';
 import type { BallType } from '../sim/rules.ts';
@@ -195,7 +194,7 @@ export class Online implements Session {
       const key = id + 1e6; live.add(key);
       let w = this.wallIds.get(key);
       if (!w) {
-        w = { id: key, team, owner, x, z, yaw, hp, until: t + left, born: t, o: box(x, z, R.wallW, R.wallD, R.wallH, 'wall', yaw) };
+        w = { id: key, team, owner, x, z, yaw, hp, until: t + left, born: t, ...wallBox(m.map, x, z, yaw) };
         this.wallIds.set(key, w);
         // my own wall just arrived from the host: the local stand-in goes
         const mine = this.pending.findIndex((q) => owner === this.meId && Math.hypot(q.x - x, q.z - z) < 0.6);

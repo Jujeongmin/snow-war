@@ -1,8 +1,9 @@
 // Over-the-shoulder camera: orbits the player with yaw / pitch from the mouse or stick, sits right of the head,
-// pulls in while packing a snowball, and never goes through walls. Also finds what the crosshair points at.
+// pulls in while packing a snowball, and never goes through walls or under the snow. Also finds what the crosshair
+// points at.
 import * as THREE from 'three';
-import { segment } from '../sim/map.ts';
-import type { Obstacle } from '../sim/map.ts';
+import { segment, groundAt, groundHit } from '../sim/map.ts';
+import type { Obstacle, Hill } from '../sim/map.ts';
 import { R } from '../sim/rules.ts';
 import type { Player } from '../sim/match.ts';
 
@@ -14,6 +15,8 @@ export class ShoulderCam {
   readonly cam: THREE.PerspectiveCamera;
   private pos = new THREE.Vector3(); private pivot = new THREE.Vector3(); private ready = false;
   sens = 0.0024;
+  /** the hills of the arena in play (the camera stays above them and the aim stops at them) */
+  land: { hills: Hill[] } = { hills: [] };
   constructor(cam: THREE.PerspectiveCamera) { this.cam = cam; }
 
   look(dx: number, dy: number) {
@@ -39,10 +42,11 @@ export class ShoulderCam {
     const f = this.fwd(new THREE.Vector3());
     const rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw);
     const want = new THREE.Vector3(this.pivot.x - f.x * dist + rx * side, this.pivot.y - f.y * dist + 0.15, this.pivot.z - f.z * dist + rz * side);
-    if (want.y < 0.35) want.y = 0.35;
-    // pull in if a wall is between the head and the camera
-    const t = segment(obs, this.pivot.x, this.pivot.y, this.pivot.z, want.x, want.y, want.z, 0.25);
+    // pull in if a wall or a hill is between the head and the camera
+    const t = Math.min(segment(obs, this.pivot.x, this.pivot.y, this.pivot.z, want.x, want.y, want.z, 0.25),
+      groundHit(this.land, this.pivot.x, this.pivot.y - 0.3, this.pivot.z, want.x, want.y - 0.3, want.z));
     if (t < 1) want.lerpVectors(this.pivot, want, Math.max(0.15, t - 0.05));
+    want.y = Math.max(want.y, groundAt(this.land, want.x, want.z) + 0.35);
     if (!this.ready) { this.pos.copy(want); this.ready = true; }
     else this.pos.lerp(want, Math.min(1, dt * 22));
     this.cam.position.copy(this.pos);
@@ -60,8 +64,8 @@ export class ShoulderCam {
   aim(obs: Obstacle[], players: Player[], me: Player): AimHit {
     const o = this.cam.position, f = this.fwd(new THREE.Vector3());
     const L = 70;
-    let t = segment(obs, o.x, o.y, o.z, o.x + f.x * L, o.y + f.y * L, o.z + f.z * L) * L;
-    if (f.y < -0.001) t = Math.min(t, o.y / -f.y);
+    const ex = o.x + f.x * L, ey = o.y + f.y * L, ez = o.z + f.z * L;
+    let t = Math.min(segment(obs, o.x, o.y, o.z, ex, ey, ez), groundHit(this.land, o.x, o.y, o.z, ex, ey, ez)) * L;
     let hitP: Player | null = null;
     for (const q of players) {
       if (q === me || !q.alive || q.team === me.team) continue;

@@ -175,13 +175,16 @@ export function segment(obs: Obstacle[], ax: number, ay: number, az: number, bx:
   }
   return best;
 }
+/** where the last rayCyl / raySlab2 hit leaves the shape again */
+let tOut = 1;
 /** first t in [t0, t1] where the line is inside the circle, or 2 */
 function rayCyl(ax: number, az: number, dx: number, dz: number, cx: number, cz: number, r: number, t0: number, t1: number): number {
   const fx = ax - cx, fz = az - cz, a = dx * dx + dz * dz, b = 2 * (fx * dx + fz * dz), c = fx * fx + fz * fz - r * r;
-  if (a < 1e-12) return c <= 0 ? t0 : 2;
+  if (a < 1e-12) { tOut = t1; return c <= 0 ? t0 : 2; }
   const disc = b * b - 4 * a * c; if (disc < 0) return 2;
   const sq = Math.sqrt(disc), e0 = (-b - sq) / (2 * a), e1 = (-b + sq) / (2 * a);
   const s0 = Math.max(t0, e0), s1 = Math.min(t1, e1);
+  tOut = s1;
   return s0 <= s1 ? s0 : 2;
 }
 function raySlab2(ax: number, az: number, dx: number, dz: number, hw: number, hd: number, t0: number, t1: number): number {
@@ -190,6 +193,7 @@ function raySlab2(ax: number, az: number, dx: number, dz: number, hw: number, hd
     let u0 = (-h - p) / d, u1 = (h - p) / d; if (u0 > u1) { const q = u0; u0 = u1; u1 = q; }
     t0 = Math.max(t0, u0); t1 = Math.min(t1, u1); if (t0 > t1) return 2;
   }
+  tOut = t1;
   return t0;
 }
 
@@ -208,12 +212,48 @@ export function groundAt(m: { hills: Hill[] }, x: number, z: number): number {
   }
   return g;
 }
-/** first point where the segment a -> b dips under the ground (fraction 0..1), or 1 */
+/**
+ * first point where the segment a -> b dips under the ground (fraction 0..1), or 1. The ground is sampled every
+ * half metre and the crossing is then narrowed down, so the point lies on the surface.
+ */
 export function groundHit(m: { hills: Hill[] }, ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
-  if (!m.hills.length) return 1;
+  if (!m.hills.length) return by < 0 && ay > by ? Math.max(0, ay / (ay - by)) : 1;
+  const under = (t: number) => ay + (by - ay) * t < groundAt(m, ax + (bx - ax) * t, az + (bz - az) * t);
   const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
-  for (let i = 1; i <= n; i++) { const t = i / n; if (ay + (by - ay) * t < groundAt(m, ax + (bx - ax) * t, az + (bz - az) * t)) return (i - 1) / n; }
+  for (let i = 1; i <= n; i++) {
+    if (!under(i / n)) continue;
+    let lo = (i - 1) / n, hi = i / n;
+    for (let k = 0; k < 7; k++) { const mid = (lo + hi) / 2; if (under(mid)) hi = mid; else lo = mid; }
+    return lo;
+  }
   return 1;
+}
+/** the height something stands at: the ground or the highest top it can stand on (feet at y) */
+export function standAt(m: MapDef, obs: Obstacle[], x: number, z: number, y: number, r = 0.2): number {
+  return Math.max(floorAt(obs, x, z, y, r), groundAt(m, x, z));
+}
+/** nothing between two points: no obstacle and no hill */
+export function sees(m: MapDef, obs: Obstacle[], ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+  return segment(obs, ax, ay, az, bx, by, bz) >= 1 && groundHit(m, ax, ay, az, bx, by, bz) >= 1;
+}
+/**
+ * can a body walk straight from a to b along the ground? Nothing (grown by pad) may stand in the band between knee
+ * and head height above the ground where the line passes it. On flat ground this is two segment tests.
+ */
+export function groundClear(m: MapDef, obs: Obstacle[], ax: number, az: number, bx: number, bz: number, pad: number, lo = 0.5, hi = 1.15): boolean {
+  const dx = bx - ax, dz = bz - az;
+  for (const o of obs) {
+    let t: number;
+    if (o.kind === 'cyl') t = rayCyl(ax, az, dx, dz, o.x, o.z, o.r + pad, 0, 1);
+    else { const [lax, laz] = toLocal(o, ax, az); t = raySlab2(lax, laz, dx * o.c - dz * o.s, dx * o.s + dz * o.c, o.hw + pad, o.hd + pad, 0, 1); }
+    if (t > 1) continue;
+    const y0 = o.y0 - pad, y1 = o.h + pad;
+    for (const u of [t, (t + tOut) / 2, tOut]) {
+      const g = groundAt(m, ax + dx * u, az + dz * u);
+      if ((g + lo >= y0 && g + lo <= y1) || (g + hi >= y0 && g + hi <= y1)) return false;
+    }
+  }
+  return true;
 }
 /**
  * stand things on the hills: anything resting on the ground (y0 = 0) whose footprint is raised gets taller by the

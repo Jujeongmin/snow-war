@@ -63,16 +63,48 @@ function run(a: Animator, secs: number, dt = 1 / 60) { for (let t = 0; t < secs;
   if (SCENE === 'hats' || SCENE === 'sweaters' || SCENE === 'scarves') {
     const s = mk(data, (+(q.get('team') || 0)) as 0 | 1), a = createAnimator(s); run(a, 1);
     const kind = SCENE === 'hats' ? 'hat' : SCENE === 'sweaters' ? 'sweater' : 'scarf';
-    const list = COSMETICS[kind], views = SCENE === 'scarves' || SCENE === 'hats' ? 2 : 1;
-    const n = list.length * views, cols = views === 2 ? 4 : 3;
+    const list = COSMETICS[kind], views = SCENE === 'hats' ? 3 : SCENE === 'scarves' ? 2 : 1;
+    const n = list.length * views, cols = views === 3 ? 6 : views === 2 ? 4 : 3;
     const yaw = +(q.get('yaw') || 0.5);
     tiles(n, cols, (i, cam) => {
       const ci = Math.floor(i / views), v = i % views;
       attachCosmetics(s, { [kind]: ci });
       run(a, 0.05);
-      frame(cam, v ? Math.PI + 0.6 : yaw, SCENE === 'hats' ? 2.4 : 2.6, 0.85, SCENE === 'hats' ? 0.85 : 0.62);
+      frame(cam, v === 2 ? Math.PI / 2 : v ? Math.PI + 0.6 : yaw, +(q.get('dist') || (SCENE === 'hats' ? 2.5 : 2.6)), +(q.get('cy') || 0.9), +(q.get('ty') || (SCENE === 'hats' ? 0.86 : 0.62)));
     });
-    label(Array.from({ length: n }, (_, i) => `${Math.floor(i / views)} ${list[Math.floor(i / views)].name}${views === 2 ? (i % 2 ? ' (back)' : '') : ''}`), cols);
+    label(Array.from({ length: n }, (_, i) => `${Math.floor(i / views)} ${list[Math.floor(i / views)].name}${views > 1 ? ['', ' (back)', ' (side)'][i % views] : ''}`), cols);
+  }
+  if (SCENE === 'hatsmotion') {
+    // hats in motion: run / throw / jump (front 3/4 and side), to check they follow the head without clipping
+    const s = mk(data, 0), a = createAnimator(s);
+    const hats = [1, 2, 3, 4, 5], poses: [string, () => void][] = [
+      ['run', () => { a.setSpeed(2.7); run(a, 1.2); }],
+      ['throw', () => { a.setCharge(1); run(a, 1); a.setCharge(0); a.throw(); run(a, 0.1); }],
+      ['jump', () => { a.setSpeed(2.2); run(a, 0.6); a.jump(); run(a, 0.32); }],
+      ['run (side)', () => { a.setSpeed(2.7); run(a, 1.35); }],
+    ];
+    tiles(hats.length * poses.length, hats.length, (i, cam) => {
+      const h = hats[i % hats.length], pi = Math.floor(i / hats.length);
+      attachCosmetics(s, { hat: h });
+      a.reset(); a.setSpeed(0); a.setCharge(0); run(a, 0.01); a.reset();
+      poses[pi][1]();
+      frame(cam, pi === 3 ? Math.PI / 2 : pi === 1 ? -0.5 : 0.5, 2.6, 0.95, 0.72 + (pi === 2 ? 0.12 : 0));
+    });
+    label(Array.from({ length: hats.length * poses.length }, (_, i) => `${COSMETICS.hat[hats[i % hats.length]].name} / ${poses[Math.floor(i / hats.length)][0]}`), hats.length);
+  }
+  if (SCENE === 'sweatersdist') {
+    // every sweater on both teams as seen in play: camera 2.1 m up, ?dist= metres away (default 10), ?back=1 from behind
+    const dist = +(q.get('dist') || 10), back = q.get('back') === '1', n = COSMETICS.sweater.length;
+    for (let i = 0; i < n * 2; i++) {
+      const team = (i < n ? 0 : 1) as 0 | 1, s = mk(data, team);
+      s.position.x = (i - (2 * n - 1) / 2) * 1.15 + (i < n ? -0.5 : 0.5); s.rotation.y = back ? Math.PI : 0;
+      attachCosmetics(s, { sweater: i % n });
+      const a = createAnimator(s); run(a, 0.6 + (i % 3) * 0.2);
+      furLod(s, dist);
+    }
+    camera.fov = 60; camera.aspect = W / H; camera.updateProjectionMatrix();
+    camera.position.set(0, 2.1, dist); camera.lookAt(0, 0.7, 0);
+    renderer.render(scene, camera);
   }
   if (SCENE === 'poses') {
     const s = mk(data, +(q.get('team') || 0) as 0 | 1), a = createAnimator(s);

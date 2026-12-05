@@ -1,9 +1,10 @@
-// One match of the snowball war: players, snowballs, snow walls, the two gift sacks and the rules around them.
+// One match of the snowball war: players, snowballs, snow walls, and the two rule sets: the gift sacks (capture the
+// other team's sack) and team deathmatch (every knock-out is a point).
 // Pure logic (no rendering), stepped at a fixed rate. Offline every rule runs here; online the same code runs on
 // each client for its own player and the server owns health, sacks and score (see net/).
-import { R, BALLS, PTS, launch } from './rules.ts';
-import type { BallType } from './rules.ts';
-import { pushOut, floorAt, ceilingAt, sphereHit, onIce, pileAt, box, STEP } from './map.ts';
+import { R, RULES, BALLS, PTS, launch } from './rules.ts';
+import type { BallType, Rule } from './rules.ts';
+import { pushOut, ceilingAt, sphereHit, onIce, pileAt, box, groundAt, standAt, STEP } from './map.ts';
 import type { MapDef, Obstacle, Box } from './map.ts';
 
 export type Team = 0 | 1;
@@ -31,7 +32,7 @@ export interface Player {
   score: number; stats: Stats; skin: number; looks?: number[];
 }
 export interface Ball { id: number; owner: string; team: Team; type: BallType; x: number; y: number; z: number; vx: number; vy: number; vz: number; dmg: number; r: number; born: number; full: boolean }
-export interface Wall { id: number; team: Team; owner: string; x: number; z: number; yaw: number; hp: number; until: number; born: number; o: Box }
+export interface Wall { id: number; team: Team; owner: string; x: number; y: number; z: number; yaw: number; hp: number; until: number; born: number; o: Box }
 export interface Sack { team: Team; state: 'home' | 'carried' | 'dropped'; x: number; y: number; z: number; carrier: string | null; droppedAt: number }
 export type Phase = 'countdown' | 'play' | 'over';
 
@@ -48,6 +49,8 @@ export type GameEvent =
 
 export interface MatchOptions {
   map: MapDef;
+  /** 'sack' (default): capture the gift sacks; 'tdm': no sacks, every knock-out is a point */
+  rule?: Rule;
   matchTime?: number; toWin?: number;
   /** online: hits are reported instead of applied (the server decides) */
   onHit?: (ball: Ball, victim: Player) => boolean;
@@ -68,8 +71,9 @@ export interface MatchOptions {
 const newStats = (): Stats => ({ hits: 0, kos: 0, downs: 0, captures: 0, returns: 0, pickups: 0, throws: 0, walls: 0, tackles: 0, charged: 0 });
 
 export class Match {
-  map: MapDef; t = 0; phase: Phase = 'countdown'; phaseT = R.countdown;
-  timeLeft: number; overtime = false; toWin: number; score: [number, number] = [0, 0]; winner: Team | -1 | null = null;
+  map: MapDef; rule: Rule; t = 0; phase: Phase = 'countdown'; phaseT = R.countdown;
+  /** length of the match, and what is left of it */
+  matchTime: number; timeLeft: number; overtime = false; toWin: number; score: [number, number] = [0, 0]; winner: Team | -1 | null = null;
   players: Player[] = []; balls: Ball[] = []; walls: Wall[] = []; sacks: [Sack, Sack];
   events: GameEvent[] = [];
   opts: MatchOptions;
@@ -77,11 +81,14 @@ export class Match {
 
   constructor(opts: MatchOptions) {
     this.opts = opts; this.map = opts.map;
-    this.timeLeft = opts.matchTime ?? R.matchTime; this.toWin = opts.toWin ?? R.toWin;
-    this.sacks = [0, 1].map((t) => ({ team: t as Team, state: 'home', x: this.map.home[t].x, y: 0, z: this.map.home[t].z, carrier: null, droppedAt: 0 })) as [Sack, Sack];
+    this.rule = opts.rule ?? 'sack';
+    this.timeLeft = this.matchTime = opts.matchTime ?? RULES[this.rule].time; this.toWin = opts.toWin ?? RULES[this.rule].toWin;
+    this.sacks = [0, 1].map((t) => ({ team: t as Team, state: 'home', ...this.homeSpot(t as Team), carrier: null, droppedAt: 0 })) as [Sack, Sack];
     this.solid = this.map.obstacles;
   }
 
+  /** where a team's sack rests at home */
+  private homeSpot(t: Team) { const h = this.map.home[t]; return { x: h.x, y: groundAt(this.map, h.x, h.z), z: h.z }; }
   /** static obstacles plus the snow walls standing right now */
   obstacles(): Obstacle[] { return this.walls.length ? this.solid.concat(this.walls.map((w) => w.o)) : this.solid; }
 
@@ -106,7 +113,7 @@ export class Match {
   spawn(p: Player, shield = true) {
     const list = this.map.spawns[p.team], mates = this.teamOf(p.team);
     const [x, z] = list[Math.max(0, mates.indexOf(p)) % list.length];
-    p.x = x; p.z = z; p.y = 0; p.vx = p.vy = p.vz = 0;
+    p.x = x; p.z = z; p.y = groundAt(this.map, x, z); p.vx = p.vy = p.vz = 0; p.ground = true;
     p.yaw = p.face = p.team === 0 ? Math.PI / 2 : -Math.PI / 2;
     p.hp = R.hp; p.snow = Math.max(p.snow, R.snowStart); p.alive = true; p.charge = -1; p.stunUntil = 0; p.dashUntil = 0;
     p.shieldUntil = shield ? this.t + R.spawnShield : 0;
@@ -136,7 +143,7 @@ export class Match {
     this.stepBalls(dt);
     this.stepWalls();
     if (this.opts.free) return;
-    this.stepSacks();
+    if (this.rule === 'sack') this.stepSacks();
     if (this.timeLeft <= 0 && this.phase === 'play') {
       if (this.score[0] !== this.score[1]) this.end(this.score[0] > this.score[1] ? 0 : 1);
       else if (!this.overtime) { this.overtime = true; this.timeLeft = R.overtime; this.events.push({ e: 'overtime' }); }
@@ -245,7 +252,7 @@ export class Match {
     if (!idle && inp.jump && p.ground && !dashing) { p.vy = R.jumpV; p.ground = false; this.events.push({ e: 'jump', id: p.id }); }
     p.vy -= R.g * dt;
     const obs = this.obstacles();
-    const headWas = p.y + R.height;
+    const headWas = p.y + R.height, walking = p.ground && p.vy <= 0;
     p.x += p.vx * dt; p.z += p.vz * dt; p.y += p.vy * dt;
     // bump the head on a floor above
     if (p.vy > 0) { const c = ceilingAt(obs, p.x, p.z, headWas, R.radius); if (p.y + R.height > c) { p.y = c - R.height; p.vy = 0; } }
@@ -253,8 +260,9 @@ export class Match {
     pushOut(obs, p, R.radius, R.height, p.ground ? STEP : p.vy < 0 ? 0.3 : 0);
     p.x = Math.max(-this.map.hx + R.radius, Math.min(this.map.hx - R.radius, p.x));
     p.z = Math.max(-this.map.hz + R.radius, Math.min(this.map.hz - R.radius, p.z));
-    const floor = floorAt(obs, p.x, p.z, p.y, R.radius);
-    if (p.y <= floor) {
+    const floor = standAt(this.map, obs, p.x, p.z, p.y, R.radius);
+    // walking down a slope the feet stay on it (a drop no slope explains is a fall)
+    if (p.y <= floor || (walking && p.y - floor < Math.hypot(p.vx, p.vz) * dt * 0.8 + 0.03)) {
       if (!p.ground && p.vy < -3) this.events.push({ e: 'land', id: p.id, v: -p.vy });
       p.y = floor; p.vy = 0; p.ground = true;
     } else if (p.y > floor + 0.05) p.ground = false;
@@ -340,7 +348,8 @@ export class Match {
         return true;
       }
     }
-    if (b.y <= 0 || Math.abs(b.x) > this.map.hx + 4 || Math.abs(b.z) > this.map.hz + 4) { b.y = Math.max(b.y, 0); this.splat(b, null); return true; }
+    const g = groundAt(this.map, b.x, b.z);
+    if (b.y <= g || Math.abs(b.x) > this.map.hx + 4 || Math.abs(b.z) > this.map.hz + 4) { b.y = Math.max(b.y, g); this.splat(b, null); return true; }
     const o = sphereHit(obs, b.x, b.y, b.z, b.r);
     if (o) {
       const w = this.walls.find((w) => w.o === o);
@@ -384,6 +393,11 @@ export class Match {
     const src = this.get(by); if (src) { src.score += PTS.ko; src.stats.kos++; }
     if (p.carrying !== -1) this.dropSack(p, false);
     this.events.push({ e: 'ko', id: p.id, by });
+    // team deathmatch: a point for the other team; in overtime the first knock-out decides
+    if (this.rule === 'tdm' && !this.opts.free && this.phase === 'play') {
+      const t = (1 - p.team) as Team;
+      if (++this.score[t] >= this.toWin || this.overtime) this.end(t);
+    }
   }
 
   // ---------------- snow walls ----------------
@@ -395,15 +409,14 @@ export class Match {
   }
   /** a wall at a spot (also the host placing a guest's wall); false when the spot is blocked */
   placeWall(p: Player, x: number, z: number, yaw: number): Wall | null {
-    // the wall runs across the facing direction
-    const o = box(x, z, R.wallW, R.wallD, R.wallH, 'wall', yaw);
+    const { o, y } = wallBox(this.map, x, z, yaw);
     // not inside something else or out of the arena
     if (Math.abs(x) > this.map.hx - 1 || Math.abs(z) > this.map.hz - 1) return null;
-    if (sphereHit(this.map.obstacles, x, 0.5, z, 0.5)) return null;
+    if (sphereHit(this.map.obstacles, x, groundAt(this.map, x, z) + 0.5, z, 0.5)) return null;
     p.stats.walls++;
     const mine = this.walls.filter((w) => w.owner === p.id);
     if (mine.length >= R.wallMax) this.breakWall(mine[0]);
-    const w: Wall = { id: this.nextId++, team: p.team, owner: p.id, x, z, yaw, hp: R.wallHp, until: this.t + R.wallLife, born: this.t, o };
+    const w: Wall = { id: this.nextId++, team: p.team, owner: p.id, x, y, z, yaw, hp: R.wallHp, until: this.t + R.wallLife, born: this.t, o };
     this.walls.push(w);
     // anyone standing in it is nudged out
     for (const q of this.players) pushOut([o], q, R.radius, R.height);
@@ -420,7 +433,7 @@ export class Match {
 
   // ---------------- sacks ----------------
   private touchSacks(p: Player) {
-    if (this.opts.onHit || this.opts.free) return; // online: the server rules on sacks
+    if (this.opts.onHit || this.opts.free || this.rule !== 'sack') return; // online: the server rules on sacks
     for (const s of this.sacks) {
       if (s.state === 'carried') continue;
       if (Math.hypot(p.x - s.x, p.z - s.z) > R.pickR || Math.abs(p.y - s.y) > 1.2) continue;
@@ -437,7 +450,7 @@ export class Match {
       const home = this.map.home[p.team], own = this.sacks[p.team];
       if (own.state === 'home' && Math.hypot(p.x - home.x, p.z - home.z) < R.captureR) {
         const s = this.sacks[p.carrying];
-        p.carrying = -1; s.state = 'home'; s.carrier = null; s.x = this.map.home[s.team].x; s.y = 0; s.z = this.map.home[s.team].z;
+        p.carrying = -1; s.state = 'home'; s.carrier = null; Object.assign(s, this.homeSpot(s.team));
         this.score[p.team]++; p.score += PTS.capture; p.stats.captures++;
         this.events.push({ e: 'capture', id: p.id, team: p.team });
         if (this.score[p.team] >= this.toWin || this.overtime) this.end(p.team);
@@ -448,13 +461,13 @@ export class Match {
     const s = this.sacks[p.carrying as Team]; if (!s) return;
     p.carrying = -1; s.state = 'dropped'; s.carrier = null; s.x = p.x; s.z = p.z; s.droppedAt = this.t;
     // a dropped sack lands clear of walls, on whatever floor is under the carrier
-    const obs = this.obstacles(), q = { x: s.x, y: floorAt(obs, s.x, s.z, p.y + 0.1, 0.3), z: s.z };
-    pushOut(obs, q, 0.4, 1, STEP); s.x = q.x; s.z = q.z; s.y = floorAt(obs, q.x, q.z, q.y + 0.1, 0.3);
+    const obs = this.obstacles(), q = { x: s.x, y: standAt(this.map, obs, s.x, s.z, p.y + 0.1, 0.3), z: s.z };
+    pushOut(obs, q, 0.4, 1, STEP); s.x = q.x; s.z = q.z; s.y = standAt(this.map, obs, q.x, q.z, q.y + 0.1, 0.3);
     this.events.push({ e: 'drop', id: p.id, team: s.team });
     void pass;
   }
   private returnSack(s: Sack, by: Player | null) {
-    s.state = 'home'; s.carrier = null; s.x = this.map.home[s.team].x; s.y = 0; s.z = this.map.home[s.team].z;
+    s.state = 'home'; s.carrier = null; Object.assign(s, this.homeSpot(s.team));
     if (by) { by.score += PTS.ret; by.stats.returns++; }
     this.events.push({ e: 'return', id: by ? by.id : null, team: s.team });
   }
@@ -471,4 +484,15 @@ export class Match {
     return [...this.players].sort((a, b) => b.score - a.score || b.stats.captures - a.stats.captures || b.stats.hits - a.stats.hits)[0] || null;
   }
   drain(): GameEvent[] { const e = this.events; this.events = []; return e; }
+}
+
+/**
+ * the solid box of a snow wall at a spot, and the height its foot is at. The wall runs across `yaw`; on a slope it
+ * stands on the lowest ground under it and reaches its full height above the ground at its middle.
+ */
+export function wallBox(map: MapDef, x: number, z: number, yaw: number): { o: Box; y: number } {
+  const o = box(x, z, R.wallW, R.wallD, R.wallH, 'wall', yaw), ex = o.hw * o.c, ez = -o.hw * o.s;
+  const mid = groundAt(map, x, z), y = Math.min(mid, groundAt(map, x + ex, z + ez), groundAt(map, x - ex, z - ez));
+  o.h = mid + R.wallH;
+  return { o, y };
 }

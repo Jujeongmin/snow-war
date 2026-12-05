@@ -125,7 +125,7 @@ export function plazaMap(): MapDef {
   add(stairs(25.1, 7.4, 'n', 1.0, 0, 2.5));
   add(box(27.2, -11.4, 0.8, 2.6, 1.0, 'fort'), box(27.2, -6.6, 0.8, 2.6, 1.0, 'fort'));
   add(box(23.5, -15, 5, 0.8, 1.1, 'hedge'), box(33.5, 1.5, 5, 0.8, 1.1, 'hedge'), box(24.5, -2.5, 3.2, 1.6, 1.2, 'sleigh', 0.4));
-  add(cyl(28, 12.5, 1.0, 5, 'pine'), cyl(34, 9, 1.0, 5, 'pine'), cyl(36.5, 13.5, 1.1, 5.5, 'pine'), cyl(31, 6, 0.9, 4.5, 'pine'));
+  add(cyl(28, 12.5, 1.0, 5, 'pine'), cyl(35.6, 7.2, 1.0, 5, 'pine'), cyl(36.5, 13.5, 1.1, 5.5, 'pine'), cyl(31, 6, 0.9, 4.5, 'pine'));
   add(cyl(22, -12, 0.18, 3.2, 'lamp'), cyl(29.5, -15.5, 0.18, 3.2, 'lamp'));
 
   return settle({

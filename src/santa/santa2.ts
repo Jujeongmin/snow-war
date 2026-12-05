@@ -22,7 +22,8 @@ export interface SantaRig {
   setShells(n: number): number;
   /** recolour the red cloth (suit + hat; the hat gets `hat` or a slightly brighter shade). Default = classic red */
   setCloth(color: THREE.Color, hat?: THREE.Color): void;
-  /** knitted pattern over the suit cloth: 0 none, 1 stripes, 2 nordic band, 3 tartan, 4 snow dots; a/b = accent colours */
+  /** knitted pattern over the suit cloth: 0 none, 1 broad stripes, 2 nordic chest band, 3 buffalo check, 4 big snow dots,
+   *  5 yoke; a/b = accent colours */
   setPattern(type: number, a?: THREE.Color, b?: THREE.Color, scale?: number): void;
   /** the headset's head band group (hidden by cover hats) */
   headBand: THREE.Object3D;
@@ -120,35 +121,57 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
         float gBump = 0.0;
         // sweater patterns on the suit, in bind-pose coordinates: returns (accent A, accent B) coverage
         vec2 knitPattern(vec3 p, vec3 n, float type, float sc){
+          // The patterns are big colour blocks on purpose: in play a Santa is seen from 5-25 m, where anything
+          // finer than a hand's width disappears. Each sweater has its own layout (bands / chest band / checks /
+          // dots / yoke), so they can be told apart by silhouette of colour alone; at least half the cloth keeps
+          // the team colour.
           // wrap-around coordinate: arc length round the body, the arms (bind pose: out along x) use their own ring
-          float u = abs(p.x) > 0.62 ? atan(p.y - 1.1, p.z) * 0.22 + sign(p.x) * 3.0 : atan(p.x, p.z) * 0.7;
-          float y = abs(p.x) > 0.62 ? abs(p.x) : p.y;
-          u *= sc; y *= sc;
-          if (type < 1.5) { // stripes: wide cream bands with a thin gold line
-            float f = fract(y * 4.2);
-            return vec2(smoothstep(0.02, 0.05, f) * smoothstep(0.44, 0.41, f), smoothstep(0.03, 0.0, abs(f - 0.72)));
+          bool arm = abs(p.x) > 0.62;
+          float ax = abs(p.x);
+          float u = (arm ? atan(p.y - 1.1, p.z) * 0.22 + sign(p.x) * 3.0 : atan(p.x, p.z) * 0.7) * sc;
+          float yv = (arm ? ax : p.y) * sc;
+          if (type < 1.5) { // stripes: broad accent hoops round the body and sleeves, a thin line between them
+            float f = fract(((arm ? ax - 0.6 : p.y - 0.7) / 0.25) * sc);
+            return vec2(smoothstep(0.0, 0.04, f) * smoothstep(0.5, 0.46, f), smoothstep(0.045, 0.02, abs(f - 0.75)));
           }
-          if (type < 2.5) { // nordic: a diamond band across the chest + sleeves, zigzag rims, small dots elsewhere
-            float b = abs(p.x) > 0.62 ? abs(abs(p.x) - 0.98) : abs(p.y - 1.02);
-            vec2 q = vec2(u * 7.0, (abs(p.x) > 0.62 ? abs(p.x) - 0.98 : p.y - 1.02) * 7.0);
-            vec2 c = abs(fract(q + 0.5) - 0.5);
-            float dia = step(c.x + c.y, 0.36) * step(0.1, c.x + c.y) + step(c.x + c.y, 0.05);
-            float band = step(b, 0.115);
-            float zig = abs(b - 0.15 - 0.025 * abs(fract(u * 14.0) - 0.5) * 4.0);
-            vec2 g = fract(vec2(u, y) * 9.0) - 0.5;
-            float dots = step(length(g), 0.12) * step(0.19, b);
-            return vec2(band * dia + dots, step(zig, 0.016));
+          if (type < 2.5) { // nordic: one broad band across the chest, back and sleeves, cut by big diamonds, zigzag rims
+            float v = arm ? (ax - 0.86) / 0.11 : (p.y - 0.98) / 0.14; // -1..1 across the band
+            float dd = abs(fract(u * 3.2 + 0.5) - 0.5) * 2.0 + abs(v) * 1.15;
+            float zig = step(abs(abs(v) - 1.24 - 0.1 * (abs(fract(u * 6.4) - 0.5) * 4.0 - 1.0)), 0.085);
+            return vec2(step(abs(v), 1.0) * (1.0 - step(dd, 0.72)) + step(dd, 0.28), zig);
           }
-          if (type < 3.5) { // tartan: broad cream checks with gold pin lines
-            vec2 f = fract(vec2(u, y) * 2.6);
-            float a = smoothstep(0.03, 0.0, abs(f.x - 0.25) - 0.11), bb = smoothstep(0.03, 0.0, abs(f.y - 0.25) - 0.11);
-            float pin = max(step(abs(f.x - 0.72), 0.012), step(abs(f.y - 0.72), 0.012));
-            return vec2(0.55 * max(a, bb) + 0.45 * a * bb, pin);
+          if (type < 3.5) { // buffalo check: big squares in three tones (cloth, half, accent)
+            float sx = step(0.5, fract(u * 1.9)), sy = step(0.5, fract(yv * 2.4));
+            return vec2(0.46 * (sx + sy), 0.0);
           }
-          // snow dots: staggered rows of big and small dots
-          vec2 q = vec2(u, y) * 6.0; q.x += 0.5 * mod(floor(q.y), 2.0);
-          vec2 g = fract(q) - 0.5;
-          return vec2(step(length(g), 0.2), step(length(g - vec2(0.5, 0.5)), 0.07) + step(length(g + vec2(0.5, 0.5)), 0.07));
+          if (type < 4.5) { // snowballs: staggered rows of big dots with small ones between
+            vec2 q = vec2(u, yv) * 3.4; q.x += 0.5 * mod(floor(q.y), 2.0);
+            vec2 g = fract(q) - 0.5;
+            float big = smoothstep(0.33, 0.29, length(g));
+            return vec2(big, smoothstep(0.11, 0.08, length(abs(g) - 0.5)));
+          }
+          // yoke: the shoulders, upper sleeves and a hem band in the accent colour, a zigzag line under the yoke
+          float zz = 0.05 * (abs(fract(u * 3.0) - 0.5) * 4.0 - 1.0);
+          float yoke = arm ? step(ax, 0.84 + zz) : step(1.0 + zz, p.y);
+          float hem = arm ? 0.0 : step(abs(p.y - 0.74), 0.045);
+          float line = arm ? step(abs(ax - 0.905 - zz), 0.022) : step(abs(p.y - 0.93 - zz), 0.022);
+          return vec2(max(yoke, hem), line);
+        }
+        // the same sweater carried onto the knitted Santa hat (the biggest patch of cloth seen from behind):
+        // L = length along the hat from the brim to the tip, a = angle round it
+        vec2 hatPattern(float type){
+          float L = vKnit.z * 0.038, a = atan(vKnit.y, vKnit.x) / 6.2832;
+          if (type < 1.5) { float f = fract(L / 0.34 + 0.2); return vec2(smoothstep(0.0, 0.05, f) * smoothstep(0.5, 0.45, f), 0.0); }
+          if (type < 2.5) { // one band above the brim, cut by diamonds
+            float v = (L - 0.3) / 0.13, dd = abs(fract(a * 7.0 + 0.5) - 0.5) * 2.0 + abs(v) * 1.15;
+            return vec2(step(abs(v), 1.0) * (1.0 - step(dd, 0.72)) + step(dd, 0.28), 0.0);
+          }
+          if (type < 3.5) return vec2(0.46 * (step(0.5, fract(a * 4.0)) + step(0.5, fract(L / 0.36))), 0.0);
+          if (type < 4.5) {
+            vec2 q = vec2(a * 6.0, L / 0.24); q.x += 0.5 * mod(floor(q.y), 2.0);
+            return vec2(smoothstep(0.33, 0.29, length(fract(q) - 0.5)), 0.0);
+          }
+          return vec2(step(0.78, L), step(abs(L - 0.68), 0.03)); // yoke: the tail of the hat in the accent colour
         }
         float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -235,6 +258,10 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
           vec2 pm = clamp(knitPattern(vBase, normalize(vBaseN), uPattern.x, uPattern.y), 0.0, 1.0) * vKind.x;
           diffuseColor.rgb = mix(mix(diffuseColor.rgb, uPatA, pm.x), uPatB, pm.y);
         }
+        if (uPattern.x > 0.5 && vKind.y > 0.01) {
+          vec2 hm = clamp(hatPattern(uPattern.x), 0.0, 1.0) * vKind.y;
+          diffuseColor.rgb = mix(mix(diffuseColor.rgb, uPatA, hm.x), uPatB, hm.y);
+        }
         float deep = clamp(vFur.x * 7.0, 0.0, 0.22);
         diffuseColor.rgb *= mix(1.0 - deep, 1.12, vShell);
         if (kK || kB) {
@@ -284,7 +311,7 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
   };
   material.userData.uShells = { value: SHELLS };
   material.userData.uFurSway = { value: new THREE.Vector3() };
-  material.customProgramCacheKey = () => (isShell ? 'fur-shell-v6' : 'fur-base-v6');
+  material.customProgramCacheKey = () => (isShell ? 'fur-shell-v8' : 'fur-base-v8');
   return material;
 }
 

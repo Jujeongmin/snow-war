@@ -19,7 +19,7 @@ import { Hud, scoreTable } from './ui/hud.ts';
 import { createTips } from './game/tips.ts';
 import { R, BALLS, launch } from './sim/rules.ts';
 import type { BallType } from './sim/rules.ts';
-import { segment } from './sim/map.ts';
+import { segment, groundAt } from './sim/map.ts';
 import { ALL_MAPS } from './sim/arenas.ts';
 import { idleInput } from './sim/match.ts';
 import type { GameEvent, Player, PlayerInput, Wall } from './sim/match.ts';
@@ -90,7 +90,8 @@ const arcGeo = new THREE.BufferGeometry(); arcGeo.setAttribute('position', new T
 const arc = new THREE.Points(arcGeo, new THREE.PointsMaterial({ color: 0xf2ede4, size: 0.07, transparent: true, opacity: 0.75, depthWrite: false }));
 arc.frustumCulled = false; arc.visible = false; scene.add(arc);
 const landRing = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.45, 32), new THREE.MeshBasicMaterial({ color: 0xf2ede4, transparent: true, opacity: 0.7, depthWrite: false }));
-landRing.rotation.x = -Math.PI / 2; landRing.visible = false; scene.add(landRing);
+landRing.visible = false; scene.add(landRing);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 // ---------------- characters ----------------
 const STEP = MOBILE ? 0.026 : 0.02;
@@ -116,7 +117,7 @@ async function startSession(make: () => Session, kind: ModeKind, mapId: string) 
   const data = await santaData;
   for (const p of session.match.players) addActor(p, data);
   const me = session.match.get(session.meId)!;
-  cam.snap(me, me.yaw);
+  cam.land = session.match.map; cam.snap(me, me.yaw);
   tally = { hitsFull: 0, returns: 0, captures: 0, kos: 0, walls: 0, tackles: 0, win: false, raidWave: 0, target: 0, score: 0 };
   mode = 'play'; paused = false; acc = 0; tips.reset();
   showScreen(null); document.body.classList.add('playing');
@@ -175,10 +176,10 @@ function onEvents(evs: GameEvent[]) {
         if (e.id === me.id) audio.fail();
         break;
       }
-      case 'splat': if (near(e, 25)) { fx.burst([e.x, Math.max(0.05, e.y), e.z], e.type === 'glitter' ? 50 : 10, e.type === 'glitter' ? [[2, 1.6, 0.6], [1.6, 0.6, 1.4], [0.8, 1.6, 2]] : SNOW, e.type === 'glitter' ? 6 : 2.5, 0.5, 8, 0.09); if (near(e, 12)) audio.splat(); } break;
-      case 'wall': audio.wallUp(dist01(e.wall, 22)); fx.burst([e.wall.x, 0.4, e.wall.z], 30, SNOW, 3, 0.6, 6, 0.14); break;
+      case 'splat': if (near(e, 25)) { fx.burst([e.x, e.y + 0.05, e.z], e.type === 'glitter' ? 50 : 10, e.type === 'glitter' ? [[2, 1.6, 0.6], [1.6, 0.6, 1.4], [0.8, 1.6, 2]] : SNOW, e.type === 'glitter' ? 6 : 2.5, 0.5, 8, 0.09); if (near(e, 12)) audio.splat(); } break;
+      case 'wall': audio.wallUp(dist01(e.wall, 22)); fx.burst([e.wall.x, e.wall.y + 0.4, e.wall.z], 30, SNOW, 3, 0.6, 6, 0.14); break;
       case 'wallHit': break;
-      case 'wallBreak': fx.burst([e.wall.x, 0.6, e.wall.z], 50, SNOW, 4, 0.9, 8, 0.15); audio.wallBreak(dist01(e.wall, 24)); break;
+      case 'wallBreak': fx.burst([e.wall.x, e.wall.y + 0.6, e.wall.z], 50, SNOW, 4, 0.9, 8, 0.15); audio.wallBreak(dist01(e.wall, 24)); break;
       case 'pickup': {
         const p = m.get(e.id); hud.feed(`${hud.name(p)} <span style="opacity:.6">자루를 집음</span>`);
         if (e.team === me.team) { hud.msg('우리 자루를 빼앗겼어요<small>되찾으세요</small>', 2); audio.bell(330, 0.4); }
@@ -194,11 +195,11 @@ function onEvents(evs: GameEvent[]) {
         hud.feed(`${hud.name(m.get(e.id))} <span style="opacity:.6">득점</span>`);
         break;
       }
-      case 'tackle': if (e.id === me.id || e.by === me.id) { cam.shake = 0.7; audio.boom(0.3); } fx.burst([m.get(e.id)!.x, 0.6, m.get(e.id)!.z], 25, SNOW, 4, 0.6, 8, 0.12); break;
+      case 'tackle': if (e.id === me.id || e.by === me.id) { cam.shake = 0.7; audio.boom(0.3); } { const v = m.get(e.id)!; fx.burst([v.x, v.y + 0.6, v.z], 25, SNOW, 4, 0.6, 8, 0.12); } break;
       case 'dash': if (e.id === me.id) audio.dash(); break;
       case 'jump': if (e.id === me.id) audio.jump(); break;
       case 'land': if (e.id === me.id) audio.land(e.v); break;
-      case 'scoop': if (e.id === me.id) { audio.scoop(); const p = me; fx.burst([p.x + Math.sin(p.face) * 0.4, 0.1, p.z + Math.cos(p.face) * 0.4], 4, SNOW, 1.2, 0.4, 5, 0.08); } break;
+      case 'scoop': if (e.id === me.id) { audio.scoop(); const p = me; fx.burst([p.x + Math.sin(p.face) * 0.4, p.y + 0.1, p.z + Math.cos(p.face) * 0.4], 4, SNOW, 1.2, 0.4, 5, 0.08); } break;
       case 'respawn': if (e.id === me.id) { const p = me; cam.snap(p, p.yaw); } break;
       case 'empty': if (e.id === me.id) hud.noSnow(); break;
       case 'overtime': hud.msg('연장전<small>먼저 득점하는 팀이 이겨요</small>', 2.5); audio.bell(520, 0.5); break;
@@ -296,10 +297,10 @@ function syncWalls(list: Wall[], t: number) {
   for (const w of list) {
     live.add(w.id);
     let o = walls.get(w.id);
-    if (!o && arena) { o = arena.makeWall(); o.position.set(w.x, 0, w.z); o.rotation.y = w.yaw; scene.add(o); walls.set(w.id, o); }
+    if (!o && arena) { o = arena.makeWall(); o.position.set(w.x, w.y, w.z); o.rotation.y = w.yaw; scene.add(o); walls.set(w.id, o); }
     if (!o || !arena) continue;
     const grow = Math.min(1, (t - w.born) / 0.18), melt = Math.min(1, Math.max(0, (w.until - t) / 2));
-    o.scale.set(1, Math.max(0.05, grow * melt), 1);
+    o.scale.set(1, Math.max(0.05, grow * melt) * (w.o.h - w.y) / R.wallH, 1); // on a slope the wall is taller at its low end
     arena.setWallDamage(o, w.hp / R.wallHp);
   }
   for (const [id, o] of walls) if (!live.has(id)) { scene.remove(o); walls.delete(id); }
@@ -319,12 +320,17 @@ function drawArc(me: Player, m: typeof session.match) {
   for (let i = 0; i < ARC_N; i++) {
     pos.setXYZ(i, x, y, z); last = i;
     const h = 0.035; const nx = x + vx * h, ny = y + vy * h, nz = z + vz * h; vy -= def.g * h;
-    if (ny <= 0 || segment(obs, x, y, z, nx, ny, nz) < 1) { x = nx; y = Math.max(0, ny); z = nz; break; }
+    const g = groundAt(m.map, nx, nz);
+    if (ny <= g || segment(obs, x, y, z, nx, ny, nz) < 1) { x = nx; y = Math.max(g, ny); z = nz; break; }
     x = nx; y = ny; z = nz;
   }
   for (let i = last + 1; i < ARC_N; i++) pos.setXYZ(i, x, y, z);
   pos.needsUpdate = true; arc.visible = true;
-  landRing.position.set(x, Math.max(0.03, y + 0.03), z); landRing.visible = true;
+  // the ring lies on whatever the ball lands on: flat on a top, tilted with the slope on a hill
+  const e = 0.3, g0 = groundAt(m.map, x, z), onHill = y - g0 < 0.02;
+  v3.set(onHill ? groundAt(m.map, x - e, z) - groundAt(m.map, x + e, z) : 0, 2 * e, onHill ? groundAt(m.map, x, z - e) - groundAt(m.map, x, z + e) : 0).normalize();
+  landRing.quaternion.setFromUnitVectors(Z_AXIS, v3);
+  landRing.position.set(x, y, z).addScaledVector(v3, 0.03); landRing.visible = true;
   (landRing.material as THREE.MeshBasicMaterial).color.set(c >= 1 ? 0xe0b44a : 0xf2ede4);
 }
 

@@ -1,8 +1,8 @@
 // Bot players. Each bot has a personality (rusher, guard, sniper) and a difficulty, and produces the same
 // PlayerInput a person would, so bots and people follow exactly the same rules.
 import { R, BALLS, flightTime } from './rules.ts';
-import { segment, pileAt, floorAt } from './map.ts';
-import type { Obstacle } from './map.ts';
+import { sees, pileAt, floorAt, groundAt } from './map.ts';
+import type { MapDef, Obstacle } from './map.ts';
 import { Nav } from './nav.ts';
 import type { WP } from './nav.ts';
 import { STEP } from './map.ts';
@@ -66,7 +66,7 @@ export class Bot {
     if (!this.goal || Math.hypot(goal[0] - this.goal[0], goal[1] - this.goal[1]) > 1.5 || m.t > this.repathAt || !this.path.length) {
       this.goal = goal; this.path = this.nav.path(me.x, me.z, goal[0], goal[1], me.y, goal[2] ?? -1); this.repathAt = m.t + 0.7 + this.rand() * 0.3;
     }
-    while (this.path.length > 1 && Math.hypot(this.path[0][0] - me.x, this.path[0][1] - me.z) < 0.8 && Math.abs(this.path[0][2] - me.y) < STEP) this.path.shift();
+    while (this.path.length > 1 && reached(m.map, me, this.path[0])) this.path.shift();
     let mx = 0, mz = 0;
     const wp = this.path[0];
     if (wp) {
@@ -176,7 +176,7 @@ export class Bot {
     for (const q of m.players) {
       if (q.team === me.team || !q.alive || m.t < q.shieldUntil) continue;
       const d = dist(me, q); if (d > this.sk.sight) continue;
-      if (segment(obs, me.x, me.y + R.eye, me.z, q.x, q.y + 0.9, q.z) < 1) continue;
+      if (!sees(m.map, obs, me.x, me.y + R.eye, me.z, q.x, q.y + 0.9, q.z)) continue;
       const s = d - (q.carrying === me.team ? 15 : 0) - (q.id === this.target ? 3 : 0);
       if (s < bs) { bs = s; best = q; }
     }
@@ -222,6 +222,12 @@ export function makeBots(m: Match, nav: Nav, skill: Skill, seed = 7): Bot[] {
   const roles: Role[] = ['rush', 'guard', 'snipe'];
   const count = [0, 0];
   return m.players.filter((p) => p.bot).map((p, i) => new Bot(p.id, roles[count[p.team]++ % 3], skill, nav, seed + i * 101));
+}
+
+/** a waypoint is done with: close by and on the same surface (same floor, or both on the ground, which may slope) */
+export function reached(map: MapDef, me: { x: number; y: number; z: number }, wp: WP): boolean {
+  if (Math.hypot(wp[0] - me.x, wp[1] - me.z) >= 0.8) return false;
+  return Math.abs(wp[2] - me.y) < STEP || (Math.abs(me.y - groundAt(map, me.x, me.z)) < 0.05 && Math.abs(wp[2] - groundAt(map, wp[0], wp[1])) < 0.05);
 }
 
 /**

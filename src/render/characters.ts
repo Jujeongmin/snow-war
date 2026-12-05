@@ -106,35 +106,48 @@ function knitMat(rows: string[], repeat: [number, number], stitches = 8) {
 const felt = (color: number, sheen = 0.9) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.95, sheen, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.45, 0.42, 0.4) });
 
 // ---------------------------------------------------------------------------------------------------------------
-// hats (neutral head frame). With a cover hat on, rig.hideHat squashes the Santa hat's knitted dome flat onto the fur
-// brim, folds the floppy tail away and hides the headset band; the hat then only has to swallow the brim ring
-// (outer radius ~0.82 at the sides, local y -0.05..0.55) and the flattened dome (top at local y ~0.7). Its rim
-// follows a plane a little higher at the front (just over the eyebrows) than at the back.
+// hats (neutral head frame). With a cosmetic hat on, rig.hideHat wraps the Santa hat (knitted dome + fur brim) down
+// onto the skull, where it reads as a cap of white hair (the knit ends up on the crown of the head, inside a circle
+// of radius ~0.31 above hat-local y ~0.17), folds the floppy tail away and hides the headset band: the hat is worn
+// over the band, the ear cups sit over the hat's rim. Hats are modelled in the hat frame: origin at the centre of
+// the rim plane (HAT_BASE), y up the hat, pitched so the rim is higher at the front (just over the eyebrows) than at
+// the back. In that frame the scalp is the ellipsoid centred (0, -0.215, 0) with radii (0.63, 0.44, 0.54) (+ 0.035 of
+// hair) and the ear cups reach up to y ~0.14 at |x| > 0.62.
 // ---------------------------------------------------------------------------------------------------------------
-const HAT_BASE = V3(-0.03, 2.0, -0.05), HAT_TILT = -0.12; // rim centre and pitch (front up)
-/** dome profile that contains the Santa hat's dome + brim: r(y) for y in [y0, y0 + h] */
-function domeProfile(r0: number, y0: number, h: number, n = 18, p = 2.5): THREE.Vector2[] {
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, r = r0 * Math.cos((t * Math.PI) / 2) ** (2 / p), y = y0 + h * Math.sin((t * Math.PI) / 2) ** (2 / p);
-    pts.push(new THREE.Vector2(Math.max(r, 1e-3), y));
-  }
-  return pts;
+const HAT_BASE = V3(0, 2.1, -0.02), HAT_TILT = -0.12; // rim centre and pitch (front up)
+const RIM = 0.645, ZS = 0.88; // rim radius at the sides; hats are shallower front to back, like the head
+function lathe(pts: THREE.Vector2[] | number[][], seg = 40) { return new THREE.LatheGeometry((pts as any[]).map((p) => (Array.isArray(p) ? new THREE.Vector2(p[0], p[1]) : p)), seg); }
+/** smooth lathe profile through control points */
+function profile(pts: number[][], n = 24) { return new THREE.SplineCurve(pts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(n).map((p) => new THREE.Vector2(Math.max(p.x, 1e-3), p.y)); }
+/** soft slouch: lean the top of a hat geometry back / sideways (shear by height) */
+function slouch(geo: THREE.BufferGeometry, y0: number, y1: number, dx: number, dz: number) {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const t = Math.min(Math.max((p.getY(i) - y0) / (y1 - y0), 0), 1), k = t * t; p.setXYZ(i, p.getX(i) + dx * k, p.getY(i), p.getZ(i) + dz * k); }
+  geo.computeVertexNormals();
+  return geo;
 }
-function lathe(pts: THREE.Vector2[], seg = 40) { return new THREE.LatheGeometry(pts, seg); }
-function roll(r: number, tube: number, seg = 40) { const g = new THREE.TorusGeometry(r, tube, 12, seg); g.rotateX(Math.PI / 2); return g; }
-function pompom(r: number, mat: THREE.Material) { return new THREE.Mesh(lumpy(new THREE.IcosahedronGeometry(r, 4), r * 0.12, 22 / r * 0.1), mat); }
-const ZS = 0.95; // hats are a little shallower front to back
+/** fluffy yarn pom-pom: a ball of short tufts */
+function pompom(r: number, mat: THREE.Material) {
+  const g = mergeVertices(new THREE.IcosahedronGeometry(r, 5).deleteAttribute('uv').deleteAttribute('normal')); g.computeVertexNormals();
+  const p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) / r, y = p.getY(i) / r, z = p.getZ(i) / r;
+    const d = r * (0.2 * Math.abs(Math.sin(x * 9 + 1.3) * Math.sin(y * 9.7 + 0.7) * Math.sin(z * 8.3 + 2.1)) + 0.1 * Math.sin(x * 21 + y * 17 + z * 23) + 0.06 * (hash(i) - 0.5));
+    p.setXYZ(i, p.getX(i) + n.getX(i) * d, p.getY(i) + n.getY(i) * d, p.getZ(i) + n.getZ(i) * d);
+  }
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, mat);
+}
 
-function beanie(rows: string[], cuffRows: string[], pomColor: number | null) {
+/** soft knit beanie: a slouchy dome with a thick folded cuff and (optionally) a fluffy pom-pom */
+function beanie(rows: string[], cuffRows: string[], pomColor: number | null, stripes: [number, number] = [9, 2.5]) {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(lathe(domeProfile(0.88, 0.2, 0.72)), knitMat(rows, [5, 1.6]));
-  body.scale.z = ZS; g.add(body);
-  // folded cuff: a thick ribbed roll round the rim
-  const cuffMat = knitMat(cuffRows, [7, 1]);
-  const cuff = new THREE.Mesh(lathe([[0.84, -0.04], [0.92, 0.0], [0.95, 0.1], [0.94, 0.22], [0.88, 0.29], [0.82, 0.3]].map(([r, y]) => new THREE.Vector2(r, y))), cuffMat);
-  cuff.scale.z = ZS; g.add(cuff);
-  if (pomColor !== null) { const p = pompom(0.25, felt(pomColor, 1)); p.position.y = 1.08; g.add(p); }
+  const dome = slouch(lumpy(lathe(profile([[RIM + 0.005, 0.1], [RIM + 0.022, 0.22], [0.635, 0.36], [0.56, 0.5], [0.41, 0.585], [0.21, 0.625], [0.001, 0.635]], 22), 44), 0.012, 7), 0.2, 0.64, -0.02, -0.08);
+  const body = new THREE.Mesh(dome, knitMat(rows, stripes)); body.scale.z = ZS; g.add(body);
+  // folded cuff: a thick ribbed band round the rim, pulled down to the eyebrows
+  const cuffG = lumpy(lathe(profile([[RIM - 0.02, -0.035], [RIM + 0.045, -0.045], [RIM + 0.078, 0.03], [RIM + 0.08, 0.15], [RIM + 0.062, 0.23], [RIM + 0.02, 0.255], [RIM - 0.01, 0.24]], 16), 44), 0.008, 9);
+  const cuff = new THREE.Mesh(cuffG, knitMat(cuffRows, [14, 1])); cuff.scale.z = ZS; g.add(cuff);
+  if (pomColor !== null) { const p = pompom(0.2, felt(pomColor, 1)); p.position.set(-0.02, 0.77, -0.08 * ZS); g.add(p); }
   return g;
 }
 
@@ -151,32 +164,34 @@ function antler(s: number, mat: THREE.Material) {
     tube.computeVertexNormals(); parts.push(tube);
     const tip = new THREE.SphereGeometry(r1, 8, 6); tip.translate(pts[pts.length - 1].x, pts[pts.length - 1].y, pts[pts.length - 1].z); parts.push(tip);
   };
-  const R = (x: number, y: number, z: number) => V3(0.56 * s + x * s, 0.62 + y, -0.02 + z);
-  branch([R(0, 0, 0), R(0.2, 0.4, -0.05), R(0.3, 0.75, -0.1), R(0.32, 1.02, -0.05)], 0.085, 0.05);
-  branch([R(0.2, 0.4, -0.05), R(0.42, 0.48, 0.08), R(0.58, 0.62, 0.12)], 0.06, 0.045);
-  branch([R(0.3, 0.75, -0.1), R(0.48, 0.85, -0.02), R(0.6, 1.0, 0.02)], 0.055, 0.04);
-  branch([R(0.08, 0.22, 0), R(-0.02, 0.45, 0.12), R(-0.04, 0.6, 0.16)], 0.055, 0.04);
+  // rooted on the dome beside the crown, rising up and a little out
+  const K = 0.62, R = (x: number, y: number, z: number) => V3((0.27 + x * K) * s, 0.5 + y * K, -0.08 + z * K);
+  branch([R(-0.04, -0.1, 0), R(0.06, 0.4, -0.03), R(0.2, 0.75, -0.08), R(0.24, 1.02, -0.04)], 0.062, 0.036);
+  branch([R(0.07, 0.42, -0.03), R(0.34, 0.5, 0.08), R(0.5, 0.68, 0.1)], 0.045, 0.032);
+  branch([R(0.2, 0.75, -0.08), R(0.4, 0.86, -0.02), R(0.52, 1.02, 0.02)], 0.04, 0.03);
+  branch([R(0.03, 0.22, 0), R(-0.1, 0.46, 0.1), R(-0.13, 0.62, 0.14)], 0.04, 0.03);
   return new THREE.Mesh(mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g).map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g; })), mat);
 }
 
+/** small gentleman's top hat, perched on the crown of the head */
 function topHat(env: THREE.Texture | null) {
   const g = new THREE.Group();
   const black = new THREE.MeshPhysicalMaterial({ color: 0x17161b, roughness: 0.75, sheen: 1, sheenRoughness: 0.35, sheenColor: new THREE.Color(0.35, 0.33, 0.42) });
-  const crown = new THREE.Mesh(lathe([[0.86, 0.02], [0.84, 0.5], [0.86, 0.92], [0.9, 1.08], [0.87, 1.14], [0.6, 1.16], [0.001, 1.16]].map(([r, y]) => new THREE.Vector2(r, y)), 48), black);
+  const crown = new THREE.Mesh(lathe([[0.465, 0.12], [0.455, 0.45], [0.47, 0.72], [0.5, 0.84], [0.485, 0.885], [0.36, 0.905], [0.001, 0.905]], 48), black);
   crown.scale.z = ZS; g.add(crown);
-  // brim, curled up at the sides
-  const brimG = lathe([[0.8, 0.02], [1.08, -0.02], [1.24, 0.04], [1.28, 0.1], [1.22, 0.08], [1.06, 0.03], [0.8, 0.08]].map(([r, y]) => new THREE.Vector2(r, y)), 48);
+  // brim, curled up at the sides (clear of the ear cups)
+  const brimG = lathe([[0.44, 0.13], [0.62, 0.115], [0.72, 0.15], [0.745, 0.195], [0.715, 0.19], [0.6, 0.155], [0.44, 0.17]], 48);
   const p = brimG.attributes.position;
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), a = Math.atan2(z, x); p.setY(i, p.getY(i) + 0.1 * Math.cos(a) ** 2 * Math.max(0, Math.hypot(x, z) - 0.85)); }
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), a = Math.atan2(z, x); p.setY(i, p.getY(i) + 0.32 * Math.cos(a) ** 2 * Math.max(0, Math.hypot(x, z) - 0.47)); }
   brimG.computeVertexNormals();
   const brim = new THREE.Mesh(brimG, black); brim.scale.z = ZS; g.add(brim);
   const satin = new THREE.MeshPhysicalMaterial({ color: 0xc89a3c, metalness: 0.5, roughness: 0.35, sheen: 0.6, sheenColor: new THREE.Color(1, 0.8, 0.45), envMap: env, envMapIntensity: 0.6 });
-  const band = new THREE.Mesh(lathe([[0.875, 0.1], [0.885, 0.12], [0.895, 0.36], [0.885, 0.38]].map(([r, y]) => new THREE.Vector2(r, y)), 48), satin);
+  const band = new THREE.Mesh(lathe([[0.472, 0.18], [0.478, 0.19], [0.47, 0.36], [0.462, 0.37]], 48), satin);
   band.scale.z = ZS; g.add(band);
   // holly sprig on the band
   const leafMat = new THREE.MeshPhysicalMaterial({ color: 0x1f5a2a, roughness: 0.5, clearcoat: 0.6, sheen: 0.3 });
   const berryMat = new THREE.MeshPhysicalMaterial({ color: 0xb01020, roughness: 0.3, clearcoat: 1 });
-  const holly = new THREE.Group(); holly.position.set(0.55, 0.26, 0.68 * ZS); holly.rotation.y = 0.65; g.add(holly);
+  const holly = new THREE.Group(); holly.position.set(0.3, 0.28, 0.375 * ZS); holly.rotation.y = 0.65; holly.scale.setScalar(0.62); g.add(holly);
   const leafShape = new THREE.Shape();
   leafShape.moveTo(0, 0);
   for (let i = 0; i <= 6; i++) { const t = i / 6, w = Math.sin(Math.PI * t) * 0.11 + (i % 2 ? 0.035 : 0); leafShape.lineTo(t * 0.42, w); }
@@ -184,20 +199,22 @@ function topHat(env: THREE.Texture | null) {
   const leafG = new THREE.ExtrudeGeometry(leafShape, { depth: 0.015, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 1 });
   for (const [a, tilt] of [[0.5, 0.2], [2.5, -0.2], [-1.0, 0.1]]) { const l = new THREE.Mesh(leafG, leafMat); l.rotation.set(tilt, 0, a); holly.add(l); }
   for (const [x, y] of [[0, 0.04], [0.07, -0.05], [-0.07, -0.04]]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 8), berryMat); b.position.set(x, y, 0.07); holly.add(b); }
+  g.rotation.z = -0.06; // worn at a slightly jaunty angle
   return g;
 }
 
+/** royal crown: gold circlet with a velvet cap and an ermine band, resting on the crown of the head */
 function crown(env: THREE.Texture | null) {
   const g = new THREE.Group();
   const velvet = new THREE.MeshPhysicalMaterial({ color: 0x4a1468, roughness: 0.8, sheen: 1, sheenRoughness: 0.3, sheenColor: new THREE.Color(0.9, 0.5, 1) });
-  const cap = new THREE.Mesh(lathe(domeProfile(0.86, 0.15, 0.8)), velvet); cap.scale.z = ZS; g.add(cap);
+  const cap = new THREE.Mesh(lathe(profile([[0.45, 0.14], [0.455, 0.36], [0.4, 0.52], [0.26, 0.61], [0.001, 0.64]], 16)), velvet); cap.scale.z = ZS; g.add(cap);
   const gold = new THREE.MeshPhysicalMaterial({ color: 0xe0a83a, metalness: 0.9, roughness: 0.28, envMap: env, envMapIntensity: 1.1, emissive: 0x2a1600 });
   // circlet with eight rounded points
-  const N = 8, seg = 96, ring: number[] = [], idx: number[] = [], H0 = 0.34, H1 = 0.72, R0 = 0.93;
+  const N = 8, seg = 96, ring: number[] = [], idx: number[] = [], YB = 0.1, H0 = 0.37, H1 = 0.6, R0 = 0.5;
   for (let i = 0; i <= seg; i++) {
-    const a = (i / seg) * Math.PI * 2, ph = (i / seg) * N, f = Math.pow(Math.abs(Math.cos(Math.PI * ph)), 3), top = H0 + (H1 - H0) * f;
-    const x = Math.cos(a) * R0, z = Math.sin(a) * R0 * ZS, nx = Math.cos(a) * 0.07, nz = Math.sin(a) * 0.07 * ZS;
-    ring.push(x, -0.02, z, x, top, z, x - nx, top, z - nz, x - nx, -0.02, z - nz);
+    const a = (i / seg) * Math.PI * 2, ph = (i / seg) * N, f = Math.pow(Math.abs(Math.cos(Math.PI * ph)), 1.6), top = H0 + (H1 - H0) * f;
+    const x = Math.cos(a) * R0, z = Math.sin(a) * R0 * ZS, nx = Math.cos(a) * 0.045, nz = Math.sin(a) * 0.045 * ZS;
+    ring.push(x, YB, z, x, top, z, x - nx, top, z - nz, x - nx, YB, z - nz);
   }
   for (let i = 0; i < seg; i++) for (let k = 0; k < 4; k++) {
     const a = i * 4 + k, b = i * 4 + ((k + 1) % 4), c = a + 4, d = b + 4;
@@ -205,69 +222,73 @@ function crown(env: THREE.Texture | null) {
   }
   const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(ring, 3)); cg.setIndex(idx); cg.computeVertexNormals();
   g.add(new THREE.Mesh(cg, gold));
-  // jewels and a cross of beads on top
+  // jewels, a bead on each point, orb and cross on top
   const jewels = [new THREE.MeshPhysicalMaterial({ color: 0x1a4cff, roughness: 0.1, clearcoat: 1, emissive: 0x050f40, transmission: 0 }),
     new THREE.MeshPhysicalMaterial({ color: 0xff2040, roughness: 0.1, clearcoat: 1, emissive: 0x300008 })];
   for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2, x = Math.cos(a) * (R0 + 0.035), z = Math.sin(a) * (R0 + 0.035) * ZS;
-    const j = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 10), jewels[i % 2]); j.position.set(x, 0.2, z); j.scale.set(1, 1.2, 0.6); j.lookAt(x * 2, 0.2, z * 2); g.add(j);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), gold); ball.position.set(Math.cos(a) * (R0 - 0.03), H1 + 0.03, Math.sin(a) * (R0 - 0.03) * ZS); g.add(ball);
+    const a = (i / N) * Math.PI * 2, x = Math.cos(a) * (R0 + 0.02), z = Math.sin(a) * (R0 + 0.02) * ZS;
+    const j = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), jewels[i % 2]); j.position.set(x, 0.31, z); j.scale.set(1, 1.2, 0.6); j.lookAt(x * 2, 0.31, z * 2); g.add(j);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 8), gold); ball.position.set(Math.cos(a) * (R0 - 0.02), H1 + 0.02, Math.sin(a) * (R0 - 0.02) * ZS); g.add(ball);
   }
-  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 14), gold); orb.position.y = 1.06; g.add(orb);
-  const cr1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.26, 0.06), gold); cr1.position.y = 1.26; g.add(cr1);
-  const cr2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.06), gold); cr2.position.y = 1.29; g.add(cr2);
-  // ermine trim
-  const ermine = new THREE.Mesh(lumpy(new THREE.TorusGeometry(0.93, 0.11, 14, 64).rotateX(Math.PI / 2), 0.015, 30), felt(0xf4f1ea, 1));
-  ermine.scale.z = ZS; ermine.position.y = 0.02; g.add(ermine);
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), gold); orb.position.y = 0.7; g.add(orb);
+  const cr1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.17, 0.04), gold); cr1.position.y = 0.83; g.add(cr1);
+  const cr2 = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.04, 0.04), gold); cr2.position.y = 0.85; g.add(cr2);
+  // ermine band
+  const ermine = new THREE.Mesh(lumpy(new THREE.TorusGeometry(0.5, 0.085, 14, 64).rotateX(Math.PI / 2), 0.012, 30), felt(0xf4f1ea, 1));
+  ermine.scale.z = ZS; ermine.position.y = 0.14; g.add(ermine);
   const spotMat = felt(0x141414, 0.3);
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + 0.3, s = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), spotMat);
-    s.position.set(Math.cos(a) * 1.035, 0.03 + 0.04 * Math.sin(i * 2.7), Math.sin(a) * 1.035 * ZS); s.scale.set(1, 1.6, 1); g.add(s);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + 0.3, sp = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), spotMat);
+    sp.position.set(Math.cos(a) * 0.58, 0.15 + 0.03 * Math.sin(i * 2.7), Math.sin(a) * 0.58 * ZS); sp.scale.set(1, 1.6, 1); g.add(sp);
   }
   return g;
 }
 
+/** a little knitted Christmas tree worn like a party hat: three tiers, fairy lights, a star, a fur trim */
 function treeHat(env: THREE.Texture | null) {
   const g = new THREE.Group();
-  const pine = knitMat(['#2f7d3a', '#2a7334', '#2f7d3a', '#276a31'], [6, 3]);
-  // three tiers; the bottom cone alone already contains the brim + squashed dome
-  const tiers: [number, number, number][] = [[1.08, 0.0, 1.6], [0.85, 0.45, 1.3], [0.6, 0.9, 0.95]];
+  const pine = knitMat(['#2f7d3a', '#2a7334', '#2f7d3a', '#276a31'], [7, 2.2]);
+  const tiers: [number, number, number][] = [[0.56, 0.16, 0.52], [0.44, 0.44, 0.44], [0.31, 0.7, 0.4]];
   for (const [r, y, h] of tiers) {
-    const cone = new THREE.Mesh(lathe([[r * 0.8, y + 0.04], [r, y], [r * 1.0, y + 0.05], [r * 0.5, y + h * 0.5], [0.02, y + h]].map(([a, b]) => new THREE.Vector2(a, b))), pine);
+    const cone = new THREE.Mesh(lathe(profile([[r * 0.7, y + 0.05], [r * 0.98, y - 0.005], [r, y + 0.03], [r * 0.8, y + h * 0.3], [r * 0.42, y + h * 0.68], [0.015, y + h]], 14)), pine);
     cone.scale.z = ZS; g.add(cone);
   }
   const gold = new THREE.MeshPhysicalMaterial({ color: 0xffc23a, metalness: 0.8, roughness: 0.3, envMap: env, envMapIntensity: 1, emissive: 0xff9a10, emissiveIntensity: 0.6 });
   const star = new THREE.Shape();
-  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.1 : 0.24; if (i) star.lineTo(Math.cos(a) * r, Math.sin(a) * r); else star.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-  const sg = new THREE.ExtrudeGeometry(star, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.02, bevelSegments: 2 }); sg.center();
-  const st = new THREE.Mesh(sg, gold); st.position.y = 1.95; g.add(st);
-  // garland of fairy lights spiralling round
+  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.065 : 0.155; if (i) star.lineTo(Math.cos(a) * r, Math.sin(a) * r); else star.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+  const sg = new THREE.ExtrudeGeometry(star, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 2 }); sg.center();
+  const st = new THREE.Mesh(sg, gold); st.position.y = 1.2; g.add(st);
+  // fairy lights along the edge of each tier
   const bulbMats = [0xff4040, 0xffd040, 0x40a0ff, 0xff60e0].map((c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.6), toneMapped: false }));
-  for (let i = 0; i < 22; i++) {
-    const t = i / 22, y = 0.12 + t * 1.3, a = t * Math.PI * 5.2;
-    const tier = y > 0.9 + 0.3 ? 2 : y > 0.45 + 0.3 ? 1 : 0, [tr, ty, th] = tiers[tier];
-    const r = tr * (1 - (y - ty) / th) + 0.035;
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), bulbMats[i % 4]); b.position.set(Math.cos(a) * r, y, Math.sin(a) * r * ZS); g.add(b);
-  }
-  const trim = new THREE.Mesh(lumpy(new THREE.TorusGeometry(0.93, 0.1, 12, 56).rotateX(Math.PI / 2), 0.015, 30), felt(0xf4f1ea, 1));
-  trim.scale.z = ZS; trim.position.y = 0.02; g.add(trim);
+  tiers.forEach(([r, y], ti) => {
+    const n = [9, 7, 5][ti];
+    for (let i = 0; i < n; i++) {
+      const a = ((i + ti * 0.5) / n) * Math.PI * 2, b = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), bulbMats[(i + ti) % 4]);
+      b.position.set(Math.cos(a) * (r + 0.01), y + 0.02, Math.sin(a) * (r + 0.01) * ZS); g.add(b);
+    }
+  });
+  const trim = new THREE.Mesh(lumpy(new THREE.TorusGeometry(0.48, 0.085, 12, 56).rotateX(Math.PI / 2), 0.012, 30), felt(0xf4f1ea, 1));
+  trim.scale.z = ZS; trim.position.y = 0.14; g.add(trim);
   return g;
 }
 
+/** reindeer beanie: brown knit with a cream cuff, felt antlers and ears, and a little face (bead eyes, red nose) */
 function reindeerHat(env: THREE.Texture | null) {
   void env;
   const g = beanie(['#7a4a2a', '#71431f'], ['#e9e2d4', '#dcd3c2'], null);
-  const tan = felt(0xc9a06a, 0.8);
+  const tan = felt(0xc9a06a, 0.8), brown = felt(0x7a4a2a, 1), pink = felt(0xe8b0a0, 0.6);
   for (const s of [-1, 1]) {
     g.add(antler(s, tan));
-    // floppy felt ears
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 10), felt(0x7a4a2a, 1));
-    ear.scale.set(1, 0.45, 0.6); ear.position.set(0.9 * s, 0.48, -0.05); ear.rotation.z = s * -0.5; g.add(ear);
-    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8), felt(0xe8b0a0, 0.6));
-    inner.scale.set(1, 0.3, 0.45); inner.position.set(0.94 * s, 0.46, 0.02); inner.rotation.z = s * -0.5; g.add(inner);
+    // felt ears sticking out above the ear cups
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 10), brown);
+    ear.scale.set(1.15, 0.42, 0.62); ear.position.set(0.66 * s, 0.4, -0.04); ear.rotation.set(0, 0.25 * s, s * 0.45); g.add(ear);
+    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), pink);
+    inner.scale.set(1.1, 0.3, 0.5); inner.position.set(0.675 * s, 0.405, 0.01); inner.rotation.copy(ear.rotation); g.add(inner);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 8), new THREE.MeshPhysicalMaterial({ color: 0x0a0a0c, roughness: 0.25, clearcoat: 1 }));
+    eye.position.set(0.15 * s, 0.43, 0.49); g.add(eye);
   }
-  const nose = pompom(0.17, new THREE.MeshPhysicalMaterial({ color: 0xe0202a, roughness: 0.6, sheen: 1, sheenColor: new THREE.Color(1, 0.4, 0.4), emissive: 0x400000 }));
-  nose.position.set(0, 0.16, 0.95 * ZS); g.add(nose);
+  const nose = pompom(0.085, new THREE.MeshPhysicalMaterial({ color: 0xe0202a, roughness: 0.6, sheen: 1, sheenColor: new THREE.Color(1, 0.4, 0.4), emissive: 0x400000 }));
+  nose.position.set(0, 0.33, 0.585); g.add(nose);
   return g;
 }
 
@@ -287,11 +308,11 @@ export const COSMETICS: { hat: HatDef[]; sweater: SweaterDef[]; scarf: ScarfDef[
   ],
   sweater: [
     { name: '기본 산타복', pattern: 0 },
-    { name: '줄무늬 니트', pattern: 1, a: 0xf2ece0, b: 0xd9a640 },
+    { name: '줄무늬 니트', pattern: 1, a: 0xf2ece0, b: 0xe2b44a },
     { name: '노르딕 눈꽃', pattern: 2, a: 0xf4efe6, b: 0xf4efe6 },
-    { name: '타탄 체크', pattern: 3, a: 0xe8e0cc, b: 0xe2b44a, scale: 1 },
+    { name: '버팔로 체크', pattern: 3, a: 0x121218, b: 0x121218 },
     { name: '눈송이 물방울', pattern: 4, a: 0xffffff, b: 0xcfe4ff },
-    { name: '황금 노르딕', pattern: 2, a: 0xe8b84e, b: 0xf6f1e6 },
+    { name: '황금 요크 니트', pattern: 5, a: 0xe8b040, b: 0xf6f1e6 },
   ],
   scarf: [
     { name: '목도리 없음' },
@@ -344,12 +365,15 @@ function ribbon(pts: THREE.Vector3[], ups: THREE.Vector3[], w: number[], th: num
   g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
+const SCARF_DIP = 0.27;
 function buildScarfGeo() {
   if (scarfGeo) return scarfGeo;
   const Y = 1.27, C = V3(0, Y, -0.04), ringPts: THREE.Vector3[] = [], ringUp: THREE.Vector3[] = [], N = 40;
   for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2, dir = V3(Math.sin(a), 0.18, Math.cos(a)).normalize(); // a = 0: front
-    const s = torsoSurface(C.clone(), dir, 0.07);
+    // a = 0: front. The band lies on the shoulders and dips onto the chest in front, so it passes UNDER the beard
+    // (never through the head, where it used to show inside the open mouth)
+    const a = (i / N) * Math.PI * 2, f = Math.max(0, Math.cos(a)) ** 1.5, dir = V3(Math.sin(a), 0.18 * (1 - f), Math.cos(a)).normalize();
+    const s = torsoSurface(V3(0, Y - SCARF_DIP * f, -0.04), dir, 0.07);
     ringPts.push(s); ringUp.push(V3(0, 1, 0).addScaledVector(dir, -0.35).normalize());
   }
   const ring = ribbon(ringPts, ringUp, new Array(N).fill(0.14), 0.065, true, 12);
@@ -364,7 +388,7 @@ function buildScarfGeo() {
     }
     return { g: ribbon(pts, ups, w, 0.045, false, 10), end: pts[steps], dir: pts[steps].clone().sub(pts[steps - 1]).normalize() };
   };
-  const tA = tail(0.38, true, 1.2, 0.74, 14), tB = tail(-0.36, false, 1.25, 0.72, 14);
+  const tA = tail(0.38, true, 1.08, 0.7, 14), tB = tail(-0.36, false, 1.25, 0.72, 14);
   const fr: THREE.BufferGeometry[] = [];
   for (const t of [tA, tB]) for (let k = -2; k <= 2; k++) {
     const c = new THREE.CylinderGeometry(0.018, 0.012, 0.13, 5);

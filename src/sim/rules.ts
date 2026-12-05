@@ -38,7 +38,15 @@ export const R = {
   // sacks
   pickR: 1.25, captureR: 2.6, sackReturn: 15, dropLock: 1.0,
   // match
-  matchTime: 300, overtime: 60, toWin: 3, countdown: 3,
+  overtime: 60, countdown: 3,
+};
+
+/** the two ways to win a match: carry the enemy's gift sack home, or knock the other team out more often */
+export type Rule = 'sack' | 'tdm';
+export interface RuleDef { name: string; goal: string; time: number; toWin: number }
+export const RULES: Record<Rule, RuleDef> = {
+  sack: { name: '선물 쟁탈', goal: '상대 자루를 우리 진영으로', time: 300, toWin: 3 },
+  tdm: { name: '팀 데스매치', goal: '먼저 25번 쓰러뜨리기', time: 360, toWin: 25 },
 };
 
 /** points for the personal score that picks the MVP and feeds experience */
