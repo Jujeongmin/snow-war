@@ -39,3 +39,52 @@ describe('Weekly boards', () => {
     expect(threw).toBe(4);
   });
 });
+
+describe('Rooms', () => {
+  test('first in is host, seats alternate teams', async (server) => {
+    await server.simulateJoin('test-room', 'h');
+    server.connect({ account: 'h' });
+    const a = await server.hello('Host', 'ice', [1, 2, 3]);
+    expect(a.host).toBe('h');
+    expect(a.team).toBe(0);
+    await server.simulateJoin('test-room', 'g');
+    server.connect({ account: 'g' });
+    const b = await server.hello('Guest', 'nope', [0, 0, 0]);
+    expect(b.team).toBe(1);
+    expect(b.host).toBe('h');
+    await server.simulateJoin('test-room', 'k');
+    server.connect({ account: 'k' });
+    const c = await server.hello('Kay', 'normal', []);
+    expect(c.team).toBe(0);
+  });
+
+  test('host moves on when the host leaves', async (server) => {
+    await server.simulateJoin('test-room', 'h');
+    server.connect({ account: 'h' }); await server.hello('Host', 'normal', [0, 0, 0]);
+    await server.simulateJoin('test-room', 'g');
+    server.connect({ account: 'g' }); await server.hello('Guest', 'normal', [0, 0, 0]);
+    await server.simulateLeave('test-room', 'h');
+    server.connect({ account: 'g' });
+    const again = await server.hello('Guest', 'normal', [0, 0, 0]);
+    expect(again.host).toBe('g');
+  });
+
+  test('only seated players claim host, full room refuses', async (server) => {
+    for (let i = 0; i < 6; i++) { await server.simulateJoin('test-room', 'p' + i); server.connect({ account: 'p' + i }); await server.hello('P' + i, 'normal', [0, 0, 0]); }
+    await server.simulateJoin('test-room', 'late');
+    server.connect({ account: 'late' });
+    let threw = 0;
+    try { await server.hello('Late', 'normal', [0, 0, 0]); } catch (e) { threw++; }
+    try { await server.claimHost(); } catch (e) { threw++; }
+    expect(threw).toBe(2);
+    server.connect({ account: 'p3' });
+    expect(await server.claimHost()).toBe('p3');
+  });
+
+  test('find match returns a room id', async (server) => {
+    server.connect({ account: 'x' });
+    const id = await server.findMatch();
+    expect(typeof id).toBe('string');
+    expect(id.length > 4).toBe(true);
+  });
+});

@@ -19,6 +19,7 @@ import { Hud, scoreTable } from './ui/hud.ts';
 import { R, BALLS, launch } from './sim/rules.ts';
 import type { BallType } from './sim/rules.ts';
 import { segment, MAPS } from './sim/map.ts';
+import { idleInput } from './sim/match.ts';
 import type { GameEvent, Player, PlayerInput, Wall } from './sim/match.ts';
 import type { Session, ModeKind } from './modes/session.ts';
 import { Versus } from './modes/versus.ts';
@@ -125,7 +126,7 @@ async function startSession(make: () => Session, kind: ModeKind, mapId: string) 
 }
 function addActor(p: Player, data: Awaited<typeof santaData>) {
   if (actors.has(p.id)) return;
-  const looks = p.id === session?.meId ? profile.looks : { hat: p.skin % 4, sweater: 0, scarf: (p.skin * 3) % 4 };
+  const looks = p.id === session?.meId ? profile.looks : p.looks ? { hat: p.looks[0], sweater: p.looks[1], scarf: p.looks[2] } : { hat: p.skin % 4, sweater: 0, scarf: (p.skin * 3) % 4 };
   actors.set(p.id, new Actor(scene, data, STEP, env, p.team, looks, SHELLS));
 }
 function endSession() {
@@ -215,11 +216,13 @@ function frame(now?: number) {
   const realDt = Math.min(0.1, ((now ?? performance.now()) - lastT) / 1000); lastT = now ?? performance.now();
   tSec += realDt;
   if (!CAP) requestAnimationFrame(frame);
-  if (session && mode === 'play' && !paused) {
+  // an online match keeps going behind the pause menu
+  if (session && mode === 'play' && (!paused || session.kind === 'quick')) {
     acc += realDt;
     let steps = 0;
     while (acc >= DT && steps < 6) {
-      const inp = myInput();
+      const me = session.match.get(session.meId)!;
+      const inp = paused ? { ...idleInput(), yaw: me.yaw } : myInput();
       session.step(DT, inp);
       pendingEdges = { wall: false, dash: false, jump: false, drop: false };
       onEvents(session.match.drain());
@@ -235,7 +238,7 @@ function draw(dt: number) {
   if (session) {
     const m = session.match, me = m.get(session.meId)!;
     // countdown
-    if (m.phase === 'countdown') { const n = Math.ceil(m.phaseT); if (n !== lastCount) { lastCount = n; hud.msg(String(n), 1.1); audio.bell(440, 0.3); } } else lastCount = -1;
+    if (m.phase === 'countdown' && m.phaseT <= R.countdown) { const n = Math.ceil(m.phaseT); if (n !== lastCount) { lastCount = n; hud.msg(String(n), 1.1); audio.bell(440, 0.3); } } else lastCount = -1;
     for (const p of m.players) {
       let a = actors.get(p.id);
       if (!a) { santaData.then((d) => addActor(p, d)); continue; }
@@ -345,7 +348,8 @@ function openSetup(kind: ModeKind) {
   $('setupTitle').textContent = { bots: '봇 대전', quick: '빠른 대전', raid: '크람푸스 습격', target: '사격 도전' }[kind];
   $<HTMLInputElement>('nameIn').value = profile.name;
   $('setupSkill').style.display = kind === 'bots' || kind === 'raid' ? '' : 'none';
-  $('setupMap').style.display = kind === 'bots' || kind === 'quick' ? '' : 'none';
+  $('setupMap').style.display = kind === 'bots' ? '' : 'none';
+  $('goStart').textContent = kind === 'quick' ? '상대 찾기' : '시작';
   const draw = () => {
     opts($('optSkill'), SKILLS, lastSetup.skill, (v) => { lastSetup.skill = v as Skill; draw(); });
     opts($('optMap'), MAP_LIST, lastSetup.map, (v) => { lastSetup.map = v; draw(); });
@@ -362,10 +366,24 @@ function launchSetup() {
   lastSetup.kind = setupKind;
   runMode(setupKind);
 }
+let joining = false;
 function runMode(kind: ModeKind) {
   const { map, skill } = lastSetup;
-  if (kind === 'bots' || kind === 'quick') {
-    startSession(() => new Versus({ map, skill: kind === 'quick' ? 'normal' : skill, name: profile.name, ball: profile.ball }), kind, map);
+  if (kind === 'quick') {
+    if (joining) return;
+    joining = true; const btn = $<HTMLButtonElement>('goStart'), was = btn.textContent;
+    btn.textContent = '방 찾는 중'; btn.disabled = true;
+    const l = profile.looks;
+    import('./net/room.ts').then(({ joinQuick }) => joinQuick(profile.name, profile.ball, [l.hat, l.sweater, l.scarf])).catch(() => null).then((got) => {
+      joining = false; btn.textContent = was; btn.disabled = false;
+      if (got) startSession(() => got.session, 'quick', got.mapId);
+      else {
+        startSession(() => new Versus({ map, skill: 'normal', name: profile.name, ball: profile.ball }), 'bots', map);
+        hud.msg('서버에 연결하지 못했어요<small>봇과 대전합니다</small>', 3);
+      }
+    });
+  } else if (kind === 'bots') {
+    startSession(() => new Versus({ map, skill, name: profile.name, ball: profile.ball }), kind, map);
   } else if (kind === 'raid') {
     import('./modes/raid.ts').then(({ Raid }) => startSession(() => new Raid({ skill, name: profile.name, ball: profile.ball, scene, fx, audio, hud }), 'raid', 'plaza'));
   } else if (kind === 'target') {
@@ -440,7 +458,7 @@ function openStyle() {
     $('styleBody').innerHTML = kinds.map(([k, t]) => `<div class="lab">${t}</div><div class="row" id="st_${k}"></div>`).join('') + `<div class="note">레벨이 오르면 하나씩 열려요. 지금 레벨 ${lv}</div>`;
     for (const [k] of kinds) {
       const open = unlockedLooks(lv, k);
-      opts($('st_' + k), COSMETICS[k].map((c, i) => [String(i), open.includes(i) ? c.name : '잠김', !open.includes(i)]), String(profile.looks[k]), (v) => { profile.looks[k] = +v; saveProfile(profile); draw(); });
+      opts($('st_' + k), COSMETICS[k].map((c: { name: string }, i: number): [string, string, boolean] => [String(i), open.includes(i) ? c.name : '잠김', !open.includes(i)]), String(profile.looks[k]), (v) => { profile.looks[k] = +v; saveProfile(profile); draw(); });
     }
   };
   draw(); showScreen('scrStyle');

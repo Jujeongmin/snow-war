@@ -28,7 +28,7 @@ export interface Player {
   throwReady: number; throwAt: number; scoopT: number; scooping: boolean;
   lastHurt: number; regenT: number; ground: boolean;
   carrying: Team | -1; dropLockUntil: number; wallReady: number;
-  score: number; stats: Stats; skin: number;
+  score: number; stats: Stats; skin: number; looks?: number[];
 }
 export interface Ball { id: number; owner: string; team: Team; type: BallType; x: number; y: number; z: number; vx: number; vy: number; vz: number; dmg: number; r: number; born: number; full: boolean }
 export interface Wall { id: number; team: Team; owner: string; x: number; z: number; yaw: number; hp: number; until: number; born: number; o: Box }
@@ -57,6 +57,12 @@ export interface MatchOptions {
   splashExtra?: (ball: Ball, radius: number) => void;
   /** no gift sacks and no clock (raid and target modes run their own rules) */
   free?: boolean;
+  /** online host: also rules on remote players (respawn, regen, sacks) */
+  host?: boolean;
+  /** online guest: the host rules on everything; phase, clock, health and sacks arrive in snapshots */
+  mirror?: boolean;
+  /** online guest: a dash that would tackle someone is reported instead */
+  onTackle?: (victim: Player, by: Player) => void;
 }
 
 const newStats = (): Stats => ({ hits: 0, kos: 0, downs: 0, captures: 0, returns: 0, pickups: 0, throws: 0, walls: 0, tackles: 0, charged: 0 });
@@ -67,7 +73,7 @@ export class Match {
   players: Player[] = []; balls: Ball[] = []; walls: Wall[] = []; sacks: [Sack, Sack];
   events: GameEvent[] = [];
   opts: MatchOptions;
-  private nextId = 1; private solid: Obstacle[];
+  nextId = 1; private solid: Obstacle[];
 
   constructor(opts: MatchOptions) {
     this.opts = opts; this.map = opts.map;
@@ -109,6 +115,7 @@ export class Match {
   // ---------------- stepping ----------------
   step(dt: number, inputs: Map<string, PlayerInput>) {
     this.t += dt;
+    if (this.opts.mirror) { this.stepMirror(dt, inputs); return; }
     if (this.phase === 'countdown') {
       this.phaseT -= dt;
       for (const p of this.players) if (!p.remote) this.move(p, idleInput(), dt, true);
@@ -122,7 +129,7 @@ export class Match {
     }
     if (!this.opts.free) this.timeLeft -= dt;
     for (const p of this.players) {
-      if (p.remote) continue;
+      if (p.remote) { if (this.opts.host) this.ruleRemote(p, dt); continue; }
       if (!p.alive) { if (this.t >= p.respawnAt) { this.spawn(p); this.events.push({ e: 'respawn', id: p.id }); } continue; }
       this.act(p, inputs.get(p.id) || idleInput(), dt);
     }
@@ -137,6 +144,27 @@ export class Match {
     }
   }
 
+  /** guest step: only this client's own player acts; everything ruled on arrives from the host */
+  private stepMirror(dt: number, inputs: Map<string, PlayerInput>) {
+    if (this.phase === 'play') this.timeLeft = Math.max(0, this.timeLeft - dt);
+    if (this.phase === 'countdown') this.phaseT = Math.max(0, this.phaseT - dt);
+    for (const p of this.players) {
+      if (p.remote || !p.alive) continue;
+      if (this.phase === 'play') this.act(p, inputs.get(p.id) || idleInput(), dt);
+      else this.move(p, idleInput(), dt, true);
+    }
+    this.stepBalls(dt);
+  }
+  /** host: the rules a remote player's own client does not run */
+  private ruleRemote(p: Player, dt: number) {
+    if (!p.alive) {
+      if (this.t >= p.respawnAt) { this.spawn(p); this.events.push({ e: 'respawn', id: p.id }); }
+      return;
+    }
+    if (p.hp < R.hp && this.t - p.lastHurt > R.regenDelay) { p.regenT += dt; if (p.regenT >= R.regenEvery) { p.regenT = 0; p.hp++; } } else p.regenT = 0;
+    this.touchSacks(p);
+  }
+
   setPhase(ph: Phase) { this.phase = ph; this.events.push({ e: 'phase', phase: ph }); }
   end(w: Team | -1) { this.winner = w; this.timeLeft = Math.max(0, this.timeLeft); this.setPhase('over'); }
 
@@ -148,7 +176,7 @@ export class Match {
     if (stunned) { p.charge = -1; p.scooping = false; this.move(p, idleInput(), dt, true); return; }
 
     // sack drop (pass)
-    if (inp.drop && p.carrying !== -1) { this.dropSack(p, true); p.dropLockUntil = this.t + R.dropLock; }
+    if (inp.drop && p.carrying !== -1 && !this.opts.mirror) { this.dropSack(p, true); p.dropLockUntil = this.t + R.dropLock; }
 
     // scoop snow: hold, walking slowly
     p.scooping = inp.scoop && p.snow < R.snowMax && p.ground && this.t >= p.dashUntil && p.charge < 0;
@@ -234,10 +262,18 @@ export class Match {
     }
   }
 
+  /** a tackle the host rules on (a guest's dash) */
+  tackle(q: Player, p: Player) {
+    if (q.team === p.team || !q.alive || this.t < q.stunUntil || this.t < q.shieldUntil) return;
+    q.stunUntil = this.t + R.stunTime; q.charge = -1;
+    p.score += PTS.tackle; p.stats.tackles++;
+    this.events.push({ e: 'tackle', id: q.id, by: p.id });
+  }
   private tackles(p: Player) {
     for (const q of this.players) {
       if (q.team === p.team || !q.alive || this.t < q.stunUntil || this.t < q.shieldUntil) continue;
       if (Math.hypot(q.x - p.x, q.z - p.z) > R.dashHitR || Math.abs(q.y - p.y) > 1) continue;
+      if (this.opts.onTackle) { this.opts.onTackle(q, p); q.stunUntil = this.t + R.stunTime; continue; }
       q.stunUntil = this.t + R.stunTime; q.charge = -1;
       q.vx = p.dashDir[0] * 6; q.vz = p.dashDir[1] * 6;
       p.score += PTS.tackle; p.stats.tackles++;
@@ -350,26 +386,32 @@ export class Match {
   private buildWall(p: Player) {
     const fx = Math.sin(p.face), fz = Math.cos(p.face);
     const x = p.x + fx * R.wallDist, z = p.z + fz * R.wallDist;
+    if (!this.placeWall(p, x, z, p.face)) return;
+    p.snow -= R.wallCost; p.wallReady = this.t + R.wallCool;
+  }
+  /** a wall at a spot (also the host placing a guest's wall); false when the spot is blocked */
+  placeWall(p: Player, x: number, z: number, yaw: number): Wall | null {
     // the wall runs across the facing direction
-    const o = box(x, z, R.wallW, R.wallD, R.wallH, 'wall', p.face);
+    const o = box(x, z, R.wallW, R.wallD, R.wallH, 'wall', yaw);
     // not inside something else or out of the arena
-    if (Math.abs(x) > this.map.hx - 1 || Math.abs(z) > this.map.hz - 1) return;
-    if (sphereHit(this.map.obstacles, x, 0.5, z, 0.5)) return;
-    p.snow -= R.wallCost; p.wallReady = this.t + R.wallCool; p.stats.walls++;
+    if (Math.abs(x) > this.map.hx - 1 || Math.abs(z) > this.map.hz - 1) return null;
+    if (sphereHit(this.map.obstacles, x, 0.5, z, 0.5)) return null;
+    p.stats.walls++;
     const mine = this.walls.filter((w) => w.owner === p.id);
     if (mine.length >= R.wallMax) this.breakWall(mine[0]);
-    const w: Wall = { id: this.nextId++, team: p.team, owner: p.id, x, z, yaw: p.face, hp: R.wallHp, until: this.t + R.wallLife, born: this.t, o };
+    const w: Wall = { id: this.nextId++, team: p.team, owner: p.id, x, z, yaw, hp: R.wallHp, until: this.t + R.wallLife, born: this.t, o };
     this.walls.push(w);
     // anyone standing in it is nudged out
     for (const q of this.players) pushOut([o], q, R.radius, R.height);
     this.events.push({ e: 'wall', id: p.id, wall: w });
+    return w;
   }
   private hitWall(w: Wall, b: Ball) {
     w.hp -= BALLS[b.type].breaksWall ? w.hp : 1;
     if (b.team !== w.team) { const owner = this.get(w.owner); if (owner) owner.score += PTS.wallBlock; }
     if (w.hp <= 0) this.breakWall(w); else this.events.push({ e: 'wallHit', wall: w });
   }
-  private breakWall(w: Wall) { this.walls = this.walls.filter((x) => x !== w); this.events.push({ e: 'wallBreak', wall: w }); }
+  breakWall(w: Wall) { this.walls = this.walls.filter((x) => x !== w); this.events.push({ e: 'wallBreak', wall: w }); }
   private stepWalls() { for (const w of this.walls) if (this.t >= w.until) this.breakWall(w); }
 
   // ---------------- sacks ----------------

@@ -5,6 +5,12 @@
  *   wins   - match points added up over the week (win in an online match 3, bot match 1..2)
  *   target - best target challenge score of the week
  *   raid   - best Krampus raid wave of the week
+ *
+ * Online 3 v 3 rooms (max 6 people). One player's client is the host: it runs the match rules and the bots and
+ * sends snapshots; the others send their own movement and actions. The server seats players, picks the host
+ * (and a new one when the host leaves), relays messages and keeps a lobby list so quick match finds open rooms.
+ *   room state:  { host, seats: { [account]: Seat }, open }
+ *   messages:    'st' (movement), 'act' (throw, wall, drop, tackle), 'snap' (host snapshot), 'host' (new host)
  */
 
 type BoardId = 'wins' | 'target' | 'raid';
@@ -34,7 +40,129 @@ function checkName(nickname: unknown): string {
   return name;
 }
 
+export interface Seat { team: 0 | 1; name: string; ball: string; looks: number[]; at: number }
+const ROOM_MAX = 6;
+const BALL_TYPES = ['normal', 'ice', 'big', 'glitter'];
+const lobbyKey = (roomId: string) => `lobby_${roomId}`;
+
+function inRoom(): string {
+  if ($sender.roomId === '__no_room__') throw new Error('Not in a room.');
+  return $sender.roomId;
+}
+async function roomInfo(): Promise<{ host: string | null; seats: Record<string, Seat>; users: string[]; open: boolean }> {
+  const s: any = await $room.getRoomState();
+  return { host: s.host ?? null, seats: s.seats ?? {}, users: s.$users ?? [], open: s.open !== false };
+}
+
 export class Server {
+  // ---------------- quick match ----------------
+  /** an open room with a free seat, or a new room id */
+  async findMatch(): Promise<string> {
+    const ids = await $global.getAllRoomIds();
+    if (ids.length) {
+      const g: any = await $global.getGlobalState(ids.map(lobbyKey));
+      for (const id of ids) {
+        const l = g[lobbyKey(id)];
+        if (!l || !l.open) continue;
+        if ((await $global.countRoomUsers(id)) < ROOM_MAX) return id;
+      }
+    }
+    return 'snow' + Math.random().toString(36).slice(2, 10);
+  }
+
+  async onRoomCreate(roomId: string) {
+    await $room.updateRoomState({ host: null, seats: {}, open: true, createdAt: Date.now() });
+    await $global.updateGlobalState({ [lobbyKey(roomId)]: { open: true, at: Date.now() } });
+  }
+  async onRoomJoin(_roomId: string, account: string) {
+    await $lock(`room:${_roomId}`, async () => {
+      const r = await roomInfo();
+      if (!r.host || !r.users.includes(r.host)) await $room.updateRoomState({ host: account });
+    });
+  }
+  async onRoomLeave(roomId: string, account: string) { await this.unseat(roomId, account); }
+  async onRoomDestroy(roomId: string) { await $global.clearGlobalState([lobbyKey(roomId)]); }
+
+  /** take a seat: the team with fewer people (the host's bots fill the rest) */
+  async hello(name: string, ball: string, looks: number[]): Promise<{ team: 0 | 1; host: string | null }> {
+    const roomId = inRoom(), nick = checkName(name);
+    const b = BALL_TYPES.includes(ball) ? ball : 'normal';
+    const lk = Array.isArray(looks) ? looks.slice(0, 3).map((v) => Math.max(0, Math.min(15, Math.floor(Number(v) || 0)))) : [0, 0, 0];
+    return $lock(`room:${roomId}`, async () => {
+      const r = await roomInfo();
+      const me = $sender.account;
+      let team: 0 | 1;
+      if (r.seats[me]) team = r.seats[me].team;
+      else {
+        const n = [0, 0];
+        for (const [acc, seat] of Object.entries(r.seats)) if (r.users.includes(acc)) n[seat.team]++;
+        if (n[0] + n[1] >= ROOM_MAX) throw new Error('Room is full.');
+        team = n[0] <= n[1] ? 0 : 1;
+      }
+      const seats = { ...r.seats, [me]: { team, name: nick, ball: b, looks: lk, at: Date.now() } };
+      // seats of people who are gone are dropped
+      for (const acc of Object.keys(seats)) if (!r.users.includes(acc) && acc !== me) delete seats[acc];
+      const host = r.host && r.users.includes(r.host) ? r.host : me;
+      await $room.updateRoomState({ seats, host });
+      return { team, host };
+    });
+  }
+
+  /** a deliberate leave (before leaveRoom), so the seat and the host move at once */
+  async bye(): Promise<void> { await this.unseat(inRoom(), $sender.account); }
+
+  async unseat(roomId: string, account: string) {
+    await $lock(`room:${roomId}`, async () => {
+      const r = await roomInfo();
+      const seats = { ...r.seats }; delete seats[account];
+      const left = r.users.filter((a) => a !== account && seats[a]);
+      const host = r.host === account || !r.host ? (left[0] ?? null) : r.host;
+      await $room.updateRoomState({ seats, host });
+      if (host !== r.host) await $room.broadcastToRoom('host', { host });
+    });
+  }
+
+  /** a guest stopped getting snapshots: it takes over as host */
+  async claimHost(): Promise<string> {
+    const roomId = inRoom();
+    return $lock(`room:${roomId}`, async () => {
+      const r = await roomInfo();
+      if (!r.seats[$sender.account]) throw new Error('No seat.');
+      await $room.updateRoomState({ host: $sender.account });
+      await $room.broadcastToRoom('host', { host: $sender.account });
+      return $sender.account;
+    });
+  }
+
+  // ---------------- relays ----------------
+  /** own movement, throttled on the client */
+  async st(s: number[]): Promise<void> {
+    inRoom();
+    if (!Array.isArray(s) || s.length > 16) return;
+    await $room.broadcastToRoom('st', { a: $sender.account, s });
+  }
+  /** an action the host has to know about, and others have to see (a throw) */
+  async act(a: { k: string }): Promise<void> {
+    inRoom();
+    if (!a || typeof a.k !== 'string' || JSON.stringify(a).length > 2000) return;
+    await $room.broadcastToRoom('act', { ...a, a: $sender.account });
+  }
+  /** the host's snapshot */
+  async snap(s: any): Promise<void> {
+    inRoom();
+    const r: any = await $room.getRoomState(['host']);
+    if (r.host !== $sender.account) return;
+    await $room.broadcastToRoom('snap', s);
+  }
+  /** the host says whether the room still takes people (not after the first minute and a half or once over) */
+  async setOpen(open: boolean): Promise<void> {
+    const roomId = inRoom();
+    const r: any = await $room.getRoomState(['host', 'open']);
+    if (r.host !== $sender.account || r.open === !!open) return;
+    await $room.updateRoomState({ open: !!open });
+    await $global.updateGlobalState({ [lobbyKey(roomId)]: { open: !!open, at: Date.now() } });
+  }
+
   /** add a game's result: wins add up, the other boards keep the best */
   async submitScore(board: BoardId, value: number, nickname: string): Promise<{ updated: boolean; entry: Entry }> {
     const b = checkBoard(board), name = checkName(nickname);
