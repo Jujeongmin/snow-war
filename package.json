@@ -1,0 +1,22 @@
+{
+  "name": "snow-war",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build --base ./",
+    "preview": "vite preview",
+    "test": "node test/sim.test.ts && cd server && bun run test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agent8/gameserver": "2.0.1",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "typescript": "5",
+    "vite": "^7.1.0"
+  }
+}

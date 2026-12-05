@@ -1,0 +1,502 @@
+import * as THREE from 'three';
+import { generateSanta, initShapes, HEAD, BAND, EYES, BELT_Y, POSES, NECK, NECK_W, CUP, BONES, sdfHead, sdfWorld, bandRadius } from './sdfSanta.ts';
+import type { PoseName, SantaMeshData, Vec3 } from './sdfSanta.ts';
+import feltURL from './felt.png';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import knitURL from './knit.png';
+import boucleURL from './boucle.png';
+
+const SHELLS = 36;
+
+/** the skinned rig stored on the root group's userData.rig (driven by anim.ts) */
+export interface SantaRig {
+  bones: Record<string, THREE.Bone>;
+  restPos: Record<string, Vec3>; // bone rest positions (bind pose, character frame)
+  skeleton: THREE.Skeleton;
+  base: THREE.SkinnedMesh;
+  shells: THREE.SkinnedMesh;
+  body: THREE.Group;
+  eyes: THREE.Group[];
+  furSway: THREE.Vector3;
+  update: () => void;
+  setShells(n: number): number;
+}
+type MatOpts = THREE.MeshPhysicalMaterialParameters;
+
+// baked fabric tiles: R = albedo, G = occlusion, B = height
+function dataTex(url: string) {
+  const t = new THREE.TextureLoader().load(url);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const KNIT_TEX = dataTex(knitURL);
+const BOUCLE_TEX = dataTex(boucleURL);
+const FELT_TEX = dataTex(feltURL);
+
+// shared shader injection for base + shell fur passes
+function furify<M extends THREE.Material>(material: M, isShell: boolean): M {
+  material.onBeforeCompile = (sh) => {
+    sh.defines = sh.defines || {};
+    if (isShell) sh.defines.IS_SHELL = '';
+    sh.defines.BELT_Y = BELT_Y.toFixed(4);
+    sh.uniforms.uShells = material.userData.uShells;
+    sh.uniforms.uFurSway = material.userData.uFurSway;
+    sh.uniforms.tKnit = { value: KNIT_TEX };
+    sh.uniforms.tBoucle = { value: BOUCLE_TEX };
+    sh.uniforms.tFelt = { value: FELT_TEX };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec2 aFur; attribute vec3 aSurf; attribute vec4 aKind; attribute vec3 aKnit;
+        uniform float uShells; uniform vec3 uFurSway;
+        varying vec3 vBase; varying vec3 vBaseN; varying float vShell; varying vec2 vFur; varying vec3 vSurf; varying vec4 vKind; varying vec3 vKnit;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef IS_SHELL
+          vShell = (float(gl_InstanceID) + 1.0) / uShells;
+          // shells grow along the bind-pose normal; the bones then carry them with the surface
+          transformed += normal * aFur.x * vShell;
+        #else
+          vShell = 0.0;
+        #endif
+        vBase = position; vBaseN = normal; vFur = aFur; vSurf = aSurf; vKind = aKind; vKnit = aKnit;`)
+      .replace('#include <skinning_vertex>', `#include <skinning_vertex>
+        #ifdef IS_SHELL
+          // loose fibres sag (and lag behind when the body moves); yarn loops and stitches stay put
+          float loose = aFur.x * vShell * vShell * mix(1.0, 0.22, clamp(aKind.x + aKind.y, 0.0, 1.0));
+          transformed.y -= loose * 0.45;
+          transformed += uFurSway * loose;
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D tKnit; uniform sampler2D tBoucle; uniform sampler2D tFelt;
+        varying vec3 vBase; varying vec3 vBaseN; varying float vShell; varying vec2 vFur; varying vec3 vSurf; varying vec4 vKind; varying vec3 vKnit;
+        float gBump = 0.0;
+        float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+        float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(h13(i), h13(i + vec3(1,0,0)), f.x), mix(h13(i + vec3(0,1,0)), h13(i + vec3(1,1,0)), f.x), f.y),
+                     mix(mix(h13(i + vec3(0,0,1)), h13(i + vec3(1,0,1)), f.x), mix(h13(i + vec3(0,1,1)), h13(i + vec3(1,1,1)), f.x), f.y), f.z); }
+        float gTuft = 1.0;
+        float strand(vec3 q, float s){
+          vec3 c = floor(q), f = fract(q);
+          vec3 j = vec3(h13(c), h13(c + 17.1), h13(c + 31.7)) * 0.7 + 0.15;
+          float len = (0.4 + 0.6 * h13(c + 5.3)) * gTuft;
+          if (s > len) return 0.0;
+          return step(length(f - j), 0.62 * (1.0 - s / len));
+        }
+        // knit: u around the hat, v towards the tip (in stitches / rows), sheared into V stitches.
+        // derivatives are taken analytically so the seam at the back does not break filtering.
+        vec2 gKuv, gKdx, gKdy;
+        void knitSetup(){
+          vec2 p = vKnit.xy; float k = length(p) + 1e-5, r2 = dot(p, p) + 1e-6;
+          vec2 px = dFdx(p), py = dFdy(p);
+          vec2 uv = vec2(atan(p.y, p.x) * k, vKnit.z);
+          vec2 dx = vec2((p.x * px.y - p.y * px.x) / r2 * k, dFdx(vKnit.z));
+          vec2 dy = vec2((p.x * py.y - p.y * py.x) / r2 * k, dFdy(vKnit.z));
+          float fu = fract(uv.x) - 0.5;
+          uv.y -= abs(fu) * 1.33;
+          float sg = sign(fu) * 1.33;
+          dx.y -= sg * dx.x; dy.y -= sg * dy.x;
+          gKuv = uv; gKdx = dx; gKdy = dy;
+        }
+        // boucle: triplanar loop-pile tile (0.3 units per tile), sharp blend so loops stay crisp
+        vec3 boucleTex(vec3 p, vec3 n){
+          vec3 w = pow(abs(n), vec3(8.0)); w /= (w.x + w.y + w.z);
+          p *= 3.3;
+          return texture2D(tBoucle, p.zy).rgb * w.x + texture2D(tBoucle, p.xz + 0.37).rgb * w.y + texture2D(tBoucle, p.xy + 0.71).rgb * w.z;
+        }
+        // needle felt (skin, hands): matted curly fibres, 0.25 units per tile, soft triplanar blend
+        vec3 feltTex(vec3 p, vec3 n){
+          vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
+          p *= 4.0;
+          return texture2D(tFelt, p.zy).rgb * w.x + texture2D(tFelt, p.xz + 0.37).rgb * w.y + texture2D(tFelt, p.xy + 0.71).rgb * w.z;
+        }
+        vec3 pnArb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir){
+          vec3 vSigmaX = normalize(dFdx(surf_pos)), vSigmaY = normalize(dFdy(surf_pos));
+          vec3 R1 = cross(vSigmaY, surf_norm), R2 = cross(surf_norm, vSigmaX);
+          float fDet = dot(vSigmaX, R1) * faceDir;
+          vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+          return normalize(abs(fDet) * surf_norm - vGrad);
+        }`)
+      .replace('void main() {', `void main() {
+        knitSetup();
+        bool kB = vKind.x > 0.5, kK = vKind.y > 0.5, kF = vKind.w > 0.5;
+        vec3 fab = vec3(1.0, 1.0, 0.0);
+        if (kK) fab = textureGrad(tKnit, gKuv, gKdx, gKdy).rgb;
+        else if (kB) fab = boucleTex(vBase, normalize(vBaseN));
+        else if (kF) fab = feltTex(vBase, normalize(vBaseN));
+        #ifdef IS_SHELL
+          if (vFur.x < 0.002) discard;
+          float cov = 0.0;
+          if (kB || kK) {
+            float s = vShell;
+            // the yarn relief rises out of the baked height map...
+            float ridge = kK ? 0.55 : 0.7;
+            cov = (s < ridge && fab.b > s / ridge) ? 1.0 : 0.0;
+            // ...with a sparse halo of loose fibres above it
+            vec3 q = vBase * vFur.y;
+            q += vec3(sin(s * 9.0 + vBase.y * 60.0), cos(s * 8.0 + vBase.x * 60.0), sin(s * 7.0 + vBase.z * 60.0)) * 0.35 * s;
+            vec3 q2 = q * 1.13 + 0.5;
+            float halo = max(strand(q, s) * step(0.8, h13(floor(q) + 9.1)), strand(q2, s) * step(0.8, h13(floor(q2) + 9.1)));
+            cov = max(cov, halo);
+          } else {
+            // wool gathers into tufts; felt stays even
+            float tuftAmt = smoothstep(0.015, 0.03, vFur.x);
+            gTuft = mix(1.0, mix(0.55, 1.0, smoothstep(0.2, 0.8, vn3(vBase * 26.0) * 0.7 + vn3(vBase * 61.0) * 0.3)), tuftAmt);
+            if (vShell > gTuft) discard;
+            vec3 q = vBase * vFur.y;
+            // curl: wool fibres twist as they rise
+            q += vec3(sin(vShell * 9.0 + vBase.y * 60.0), cos(vShell * 8.0 + vBase.x * 60.0), sin(vShell * 7.0 + vBase.z * 60.0)) * 0.35 * vShell;
+            cov = kF ? strand(q, vShell) * step(0.55, h13(floor(q) + 3.7))
+                     : max(strand(q, vShell), strand(q * 1.13 + 0.5, vShell));
+          }
+          if (cov < 0.5) discard;
+        #endif`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float deep = clamp(vFur.x * 7.0, 0.0, 0.22);
+        diffuseColor.rgb *= mix(1.0 - deep, 1.12, vShell);
+        if (kK || kB) {
+          #ifdef IS_SHELL
+            diffuseColor.rgb *= fab.r * mix(0.6, 1.0, fab.g);
+          #else
+            diffuseColor.rgb *= fab.r * mix(0.32, 1.0, fab.g);
+            gBump = fab.b * (kK ? 0.006 : 0.005);
+          #endif
+        }
+        if (kF) {
+          // felt: faint fibre mottling and a fine matted relief; the fuzz shells stay the skin colour
+          #ifndef IS_SHELL
+            diffuseColor.rgb *= mix(0.86, 1.04, fab.r) * mix(0.8, 1.0, fab.g);
+            gBump = fab.b * 0.0016;
+          #endif
+        }
+        if (vKind.z > 0.5) {
+          // leather belt: fine grain + pale stitching along both edges
+          diffuseColor.rgb *= 0.86 + 0.28 * vn3(vBase * 160.0);
+          float yy = abs(vBase.y - BELT_Y);
+          float ang = atan(vBase.x, vBase.z) * 0.64;
+          float st = smoothstep(0.0065, 0.0025, abs(yy - 0.064)) * step(0.42, fract(ang / 0.026));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.15, 0.14), st);
+          gBump -= st * 0.0015;
+        }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = vSurf.x;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #ifndef IS_SHELL
+          normal = pnArb(-vViewPosition, normal, vec2(dFdx(gBump), dFdy(gBump)), faceDirection);
+        #endif`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        #ifdef IS_SHELL
+          float rimT = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.5);
+          totalEmissiveRadiance += diffuseColor.rgb * rimT * vShell * 0.18;
+        #endif`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        #ifdef USE_CLEARCOAT
+          material.clearcoat = vSurf.z;
+        #endif
+        #ifdef USE_SHEEN
+          // fabric sheen takes the cloth's own hue and is broken up a little (uniform sheen looks fake)
+          vec3 tint = diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 1e-3);
+          material.sheenColor = sheenColor * mix(vec3(1.0), tint, 0.7) * vSurf.y * (0.8 + 0.4 * vn3(vBase * 23.0));
+        #endif`);
+  };
+  material.userData.uShells = { value: SHELLS };
+  material.userData.uFurSway = { value: new THREE.Vector3() };
+  material.customProgramCacheKey = () => (isShell ? 'fur-shell-v5' : 'fur-base-v5');
+  return material;
+}
+
+// helpers -------------------------------------------------------------------------------------------
+const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+function marchHead(x: number, y: number) { // face surface point + normal under (x, y) in the neutral head frame
+  let z = 1.2;
+  for (let i = 0; i < 400; i++) { const d = sdfHead(x, y, z); if (d < 0.0004) break; z -= Math.max(d * 0.9, 0.0015); }
+  const e = 0.004;
+  const n = V3(sdfHead(x + e, y, z) - sdfHead(x - e, y, z), sdfHead(x, y + e, z) - sdfHead(x, y - e, z), sdfHead(x, y, z + e) - sdfHead(x, y, z - e)).normalize();
+  return { p: V3(x, y, z), n };
+}
+function marchWorld(x: number, y: number) {
+  let z = 1.2;
+  for (let i = 0; i < 400; i++) { const d = sdfWorld(x, y, z); if (d < 0.0004) break; z -= Math.max(d * 0.9, 0.0015); }
+  const e = 0.004;
+  const n = V3(sdfWorld(x + e, y, z) - sdfWorld(x - e, y, z), sdfWorld(x, y + e, z) - sdfWorld(x, y - e, z), sdfWorld(x, y, z + e) - sdfWorld(x, y, z - e)).normalize();
+  return { p: V3(x, y, z), n };
+}
+function roundRectShape(w: number, h: number, r: number) {
+  const s = new THREE.Shape();
+  s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.quadraticCurveTo(w, -h, w, -h + r); s.lineTo(w, h - r); s.quadraticCurveTo(w, h, w - r, h);
+  s.lineTo(-w + r, h); s.quadraticCurveTo(-w, h, -w, h - r); s.lineTo(-w, -h + r); s.quadraticCurveTo(-w, -h, -w + r, -h);
+  return s;
+}
+// rounded-rectangle cross-section swept along the headband profile (radial offset r0..r1, half-width hz)
+function bandSweep(r0: number, r1: number, hz: number, rr: number) {
+  const cr = (r1 - r0) / 2, cm = (r0 + r1) / 2, rad = Math.min(rr, cr - 1e-4, hz - 1e-4), seg = 6, prof: [number, number][] = [];
+  const corners = [[cm + cr - rad, hz - rad, 0], [cm - cr + rad, hz - rad, Math.PI / 2], [cm - cr + rad, -hz + rad, Math.PI], [cm + cr - rad, -hz + rad, 1.5 * Math.PI]];
+  for (const [cx, cz, a0] of corners) for (let i = 0; i <= seg; i++) { const a = a0 + (Math.PI / 2) * (i / seg); prof.push([cx + Math.cos(a) * rad, cz + Math.sin(a) * rad]); }
+  const m = prof.length, steps = 180, pos: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = BAND.t0 + (Math.PI - 2 * BAND.t0) * (i / steps), rb = bandRadius(t), c = Math.cos(t), s = Math.sin(t);
+    for (const [dr, dz] of prof) pos.push(c * (rb + dr), BAND.vc + s * (rb + dr), dz);
+
+  }
+  for (let i = 0; i < steps; i++) for (let j = 0; j < m; j++) {
+    const a = i * m + j, b = i * m + ((j + 1) % m), c2 = (i + 1) * m + j, d = (i + 1) * m + ((j + 1) % m);
+    idx.push(a, c2, d, a, d, b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+// box spanning two points (local y along a->b)
+function barBetween(a: THREE.Vector3, b: THREE.Vector3, w: number, d: number, r: number, mat: THREE.Material) {
+  const len = a.distanceTo(b);
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, len, d, 3, r), mat);
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(V3(0, 1, 0), b.clone().sub(a).normalize());
+  m.castShadow = true;
+  return m;
+}
+
+// pre: mesh data already generated (e.g. in a worker, see santaWorker.js)
+export function buildPlushSanta(step = 0.015, envMap: THREE.Texture | null = null, poseName: PoseName = 'stand', pre: SantaMeshData | null = null): THREE.Group {
+  const pose = POSES[poseName];
+  if (pre) initShapes(poseName);
+  const data = pre || generateSanta(step, poseName);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(data.position, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(data.normal, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(data.color, 3));
+  geo.setAttribute('aFur', new THREE.BufferAttribute(data.fur, 2));
+  geo.setAttribute('aSurf', new THREE.BufferAttribute(data.surf, 3));
+  geo.setAttribute('aKind', new THREE.BufferAttribute(data.kind, 4));
+  geo.setAttribute('aKnit', new THREE.BufferAttribute(data.knit, 3));
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(data.skinIndex, 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(data.skinWeight, 4));
+  geo.setIndex(new THREE.BufferAttribute(data.index, 1));
+  geo.computeBoundingSphere();
+
+  const g = new THREE.Group();
+  // skeleton: every bone sits at its rest position with identity rotation (the mesh is modelled in the bind pose)
+  const bones: Record<string, THREE.Bone> = {}, restPos: Record<string, Vec3> = {};
+  for (const [name, parent, p] of BONES) {
+    const b = new THREE.Bone(); b.name = name;
+    if (parent) { const pp = restPos[parent]; b.position.set(p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]); bones[parent].add(b); }
+    else { b.position.set(p[0], p[1], p[2]); g.add(b); }
+    bones[name] = b; restPos[name] = p;
+  }
+  g.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(BONES.map((b) => bones[b[0]]));
+  const IDENT = new THREE.Matrix4();
+
+  const matOpts: MatOpts = { vertexColors: true, roughness: 0.92, sheen: 1.0, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.34, 0.32, 0.32), clearcoat: 1.0, clearcoatRoughness: 0.32 };
+  const baseMat = furify(new THREE.MeshPhysicalMaterial(matOpts), false);
+  const base = new THREE.SkinnedMesh(geo, baseMat);
+  base.bind(skeleton, IDENT);
+  base.castShadow = true; base.receiveShadow = true; base.frustumCulled = false;
+
+  // fur shells: the same skinned surface drawn SHELLS times (instance id = shell index)
+  const sgeo = new THREE.InstancedBufferGeometry();
+  for (const k of ['position', 'normal', 'color', 'aFur', 'aSurf', 'aKind', 'aKnit', 'skinIndex', 'skinWeight']) sgeo.setAttribute(k, geo.getAttribute(k));
+  sgeo.setIndex(new THREE.BufferAttribute(data.furIndex, 1));
+  sgeo.instanceCount = SHELLS;
+  sgeo.boundingSphere = geo.boundingSphere.clone();
+  const shellFurMat = furify(new THREE.MeshPhysicalMaterial(matOpts), true);
+  const shells = new THREE.SkinnedMesh(sgeo, shellFurMat);
+  shells.bind(skeleton, IDENT);
+  shells.receiveShadow = true; shells.frustumCulled = false;
+
+  g.add(base, shells);
+  // head accessories live in the neutral head frame and turn with the head bone
+  const headPivot = bones.head;
+  if (!pose.rest) headPivot.rotation.set(pose.head.pitch, pose.head.yaw, pose.head.roll, 'YXZ');
+  const hg = new THREE.Group(); hg.position.set(-NECK[0], -NECK[1], -NECK[2]); headPivot.add(hg);
+
+  // ----- eyes: soft matte porcelain whites with glossy black bead pupils (key art), seated on the face -----
+  const white = new THREE.MeshPhysicalMaterial({ color: 0xeeeae5, roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.45 });
+  const iris = new THREE.MeshPhysicalMaterial({ color: 0x07070a, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.14 });
+  const gaze = pose.gaze || [0, -0.1];
+  const W: Vec3 = [0.132, 0.176, 0.105], P: Vec3 = [0.058, 0.064, 0.03];
+  const eyeGroups: THREE.Group[] = [];
+  for (const [ex, ey] of EYES) {
+    const hit = marchHead(ex, ey);
+    const fwd = hit.n.clone().add(V3(0, 0, 1.2)).normalize(); // mostly forward, a little outward like the key art
+    const eye = new THREE.Group();
+    eye.position.copy(hit.p).addScaledVector(fwd, -W[2] * 0.36);
+    eye.quaternion.setFromUnitVectors(V3(0, 0, 1), fwd);
+    const w = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), white); w.scale.set(...W); eye.add(w);
+    hg.add(eye); eyeGroups.push(eye);
+    // pupil: where the (slightly converging) gaze meets the white, half sunk along the surface normal
+    const gz = fwd.clone().add(V3(gaze[0] - Math.sign(ex) * 0.05, gaze[1], 0)).normalize();
+    const lg = gz.clone().applyQuaternion(eye.quaternion.clone().invert());
+    const k = 1 / Math.hypot(lg.x / W[0], lg.y / W[1], lg.z / W[2]);
+    const sp = lg.clone().multiplyScalar(k);
+    const sn = V3(sp.x / W[0] ** 2, sp.y / W[1] ** 2, sp.z / W[2] ** 2).normalize();
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 24), iris); bead.scale.set(...P);
+    bead.position.copy(sp).addScaledVector(sn, -P[2] * 0.4);
+    bead.quaternion.setFromUnitVectors(V3(0, 0, 1), sn); eye.add(bead);
+  }
+
+  // ----- gold buckle on the belt (satin gold, no glare) -----
+  const gold = new THREE.MeshPhysicalMaterial({ color: 0xb3802c, metalness: 0.85, roughness: 0.4, envMap, envMapIntensity: 0.22 });
+
+  {
+    const bh = marchWorld(0, BELT_Y);
+    const frame = roundRectShape(0.145, 0.112, 0.035); frame.holes.push(roundRectShape(0.098, 0.066, 0.018));
+    const bk = new THREE.Group();
+    bk.position.copy(bh.p).addScaledVector(bh.n, 0.004);
+    bk.quaternion.setFromUnitVectors(V3(0, 0, 1), bh.n);
+    const fm = new THREE.Mesh(new THREE.ExtrudeGeometry(frame, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.009, bevelSize: 0.009, bevelSegments: 4, curveSegments: 10 }), gold);
+    fm.castShadow = true; bk.add(fm);
+    const bar = new THREE.Mesh(new RoundedBoxGeometry(0.022, 0.15, 0.022, 2, 0.008), gold); bar.position.set(-0.03, 0, 0.012); bk.add(bar);
+    const tongueStrap = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.118, 0.012, 2, 0.005), new THREE.MeshPhysicalMaterial({ color: 0x141316, roughness: 0.42, clearcoat: 0.5 }));
+    tongueStrap.position.set(0.03, 0, 0.002); bk.add(tongueStrap);
+    // the buckle rides on the belt, which bends between hips and spine
+    bk.position.sub(V3(...restPos.hips));
+    bones.hips.add(bk);
+    const bkP = bk.position.clone(), bkQ = bk.quaternion.clone(), spP = bones.spine.position.clone(), tmp = V3(0, 0, 0), q0 = new THREE.Quaternion();
+    const bkT = Math.min(Math.max((BELT_Y - 0.45) / 0.35, 0), 1);
+    g.userData.updateBuckle = () => {
+      tmp.copy(bkP).sub(spP).applyQuaternion(bones.spine.quaternion).add(spP);
+      bk.position.lerpVectors(bkP, tmp, bkT);
+      bk.quaternion.copy(q0.identity().slerp(bones.spine.quaternion, bkT)).multiply(bkQ);
+    };
+  }
+
+  // ----- headset -----
+  // brushed satin aluminium (key art): soft broad highlights, no mirror reflections
+  const alu = new THREE.MeshPhysicalMaterial({ color: 0xc3c6cc, metalness: 0.7, roughness: 0.46, clearcoat: 0.25, clearcoatRoughness: 0.4, envMap, envMapIntensity: 0.45 });
+
+  const gun = new THREE.MeshPhysicalMaterial({ color: 0x7c8088, metalness: 0.75, roughness: 0.42, clearcoat: 0.3, envMap, envMapIntensity: 0.45 });
+  const shellMat = new THREE.MeshPhysicalMaterial({ color: 0x2e3036, roughness: 0.46, clearcoat: 0.55, clearcoatRoughness: 0.3, sheen: 0.35, sheenColor: 0x6a7080, envMap, envMapIntensity: 0.45 });
+  const leather = new THREE.MeshPhysicalMaterial({ color: 0x18191d, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.28, envMap, envMapIntensity: 0.5 });
+  const fabric = new THREE.MeshPhysicalMaterial({ color: 0x24252b, roughness: 0.92, sheen: 0.8, sheenColor: 0x4d5059 });
+  const rubber = new THREE.MeshPhysicalMaterial({ color: 0x151619, roughness: 0.55, clearcoat: 0.3, envMap, envMapIntensity: 0.3 });
+  const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.45, 1.7), toneMapped: false });
+
+  // padded headband following the hat; it lives in the band plane, tilted forward about the cup axis
+  const bandG = new THREE.Group(); bandG.position.set(0, BAND.py, BAND.pz); bandG.rotation.x = BAND.tilt; hg.add(bandG);
+  const bandOuter = new THREE.Mesh(bandSweep(-0.004, BAND.r1, BAND.hz, BAND.rr), shellMat); bandOuter.castShadow = true; bandG.add(bandOuter);
+  bandG.add(new THREE.Mesh(bandSweep(BAND.r0, -0.002, BAND.hz - 0.012, 0.016), fabric));
+
+  const CS = CUP.scale, CUPX = CUP.inner + 0.108 * CS;
+  for (const s of [-1, 1]) {
+    // silver end block where the band ends, and the slider rail down to the cup (band-plane coords)
+    const te = s > 0 ? BAND.t0 + 0.04 : Math.PI - BAND.t0 - 0.04;
+    const rb = bandRadius(te), rad = V3(Math.cos(te), Math.sin(te), 0), tan = V3(-Math.sin(te), Math.cos(te), 0);
+    const bc = V3(0, BAND.vc, 0).addScaledVector(rad, rb + 0.004);
+    const block = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.16, 0.19, 3, 0.03), alu);
+    block.position.copy(bc); block.rotation.z = te; block.castShadow = true; bandG.add(block);
+    const lowEnd = bc.clone().addScaledVector(tan, s > 0 ? -0.07 : 0.07);
+    const hinge = V3(s * (CUPX + 0.05 * CS), CUP.R + 0.025, 0);
+    bandG.add(barBetween(lowEnd, hinge, 0.034, 0.1, 0.012, alu));
+
+    const yoke = new THREE.Mesh(new RoundedBoxGeometry(0.075, 0.06, 0.13, 3, 0.022), alu); yoke.position.copy(hinge); yoke.castShadow = true; bandG.add(yoke);
+
+    // ear cup: brushed silver shell, gunmetal cap, cyan LED arc, black leatherette cushion
+    const cup = new THREE.Group(); cup.position.set(s * CUPX, CUP.y, CUP.z); cup.rotation.z = -s * Math.PI / 2; cup.scale.setScalar(CS); hg.add(cup);
+    const prof = [[0, 0.0], [0.238, 0.0], [0.25, 0.012], [0.254, 0.04], [0.246, 0.07], [0.222, 0.092], [0.18, 0.102], [0, 0.102]].map(([a, b]) => new THREE.Vector2(a, b));
+    const shell = new THREE.Mesh(new THREE.LatheGeometry(prof, 64), alu); shell.castShadow = true; cup.add(shell);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.172, 0.014, 64), gun); cap.position.y = 0.104; cup.add(cap);
+    const capRing = new THREE.Mesh(new THREE.TorusGeometry(0.172, 0.0055, 8, 64), alu); capRing.rotation.x = Math.PI / 2; capRing.position.y = 0.106; cup.add(capRing);
+    // LED arc on the chamfer, facing forward
+    const arc = 1.05, ledDirY = -0.25, ledDirZ = 0.97;
+    const alpha = Math.atan2(ledDirZ, ledDirY * -s); // angle from local +x towards local +z
+    const led = new THREE.Mesh(new THREE.TorusGeometry(0.236, 0.0075, 8, 40, arc), ledMat);
+    led.rotation.set(Math.PI / 2, -(alpha - arc / 2), 0, 'YXZ'); led.position.y = 0.078; cup.add(led);
+    const innerRing = new THREE.Mesh(new THREE.CylinderGeometry(0.236, 0.236, 0.022, 64), rubber); innerRing.position.y = -0.008; cup.add(innerRing);
+    const cushion = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.063, 24, 64), leather);
+    cushion.rotation.x = Math.PI / 2; cushion.scale.z = 0.85; cushion.position.y = -0.058; cushion.castShadow = true; cup.add(cushion);
+    const cloth = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.012, 40), fabric); cloth.position.y = -0.07; cup.add(cloth);
+  }
+  // mic boom from Santa's right cup to the corner of the mouth
+  {
+    // starts on the front-lower rim of the (scaled) right cup
+    const ra = -0.95, rp = V3(-(CUPX + 0.055 * CS), CUP.y + Math.sin(ra) * 0.33, CUP.z + Math.cos(ra) * 0.33);
+    const pts = [rp, V3(-0.8, 1.5, 0.36), V3(-0.65, 1.39, 0.55), V3(-0.47, 1.37, 0.67), V3(-0.35, 1.39, 0.71)];
+
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const boom = new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 0.0135, 12), rubber); boom.castShadow = true; hg.add(boom);
+    const end = pts[pts.length - 1], dir = curve.getTangent(1).normalize();
+    const cap = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.075, 8, 20), fabric);
+    cap.position.copy(end).addScaledVector(dir, 0.055); cap.quaternion.setFromUnitVectors(V3(0, 1, 0), dir); cap.castShadow = true; hg.add(cap);
+    const root = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 20), alu);
+    root.position.copy(pts[0]); root.quaternion.setFromUnitVectors(V3(0, 1, 0), curve.getTangent(0)); hg.add(root);
+  }
+
+  if (pose.sit) addPosterProps(g, envMap, matOpts);
+  if (pose.yOffset) g.position.y = pose.yOffset;
+  const root = new THREE.Group(); root.add(g);
+  root.userData.stats = data.stats;
+  root.userData.rig = {
+    bones, restPos, skeleton, base, shells, body: g, eyes: eyeGroups,
+
+    furSway: shellFurMat.userData.uFurSway.value,
+    update: g.userData.updateBuckle,
+    setShells(n) { n = Math.max(4, Math.min(SHELLS, Math.round(n))); sgeo.instanceCount = n; shellFurMat.userData.uShells.value = n; return n; },
+  } satisfies SantaRig;
+  return root;
+
+}
+
+// felt-covered mesh using the same shell-fur shading as Santa
+function feltMesh(geo: THREE.BufferGeometry, rgb: Vec3, fur: [number, number], matOpts: MatOpts) {
+  const n = geo.attributes.position.count;
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).map((_, i) => rgb[i % 3]), 3));
+  geo.setAttribute('aFur', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => (i % 2 ? fur[1] : fur[0])), 2));
+  geo.setAttribute('aSurf', new THREE.BufferAttribute(new Float32Array(n * 3).map((_, i) => [0.95, 1, 0][i % 3]), 3));
+  geo.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(n * 4).map((_, i) => [1, 0, 0, 0][i % 4]), 4));
+
+  geo.setAttribute('aKnit', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const grp = new THREE.Group();
+  const b = new THREE.Mesh(geo, furify(new THREE.MeshPhysicalMaterial(matOpts), false)); b.castShadow = b.receiveShadow = true;
+  const sh = new THREE.InstancedMesh(geo, furify(new THREE.MeshPhysicalMaterial(matOpts), true), SHELLS);
+  for (let i = 0; i < SHELLS; i++) sh.setMatrixAt(i, new THREE.Matrix4());
+  grp.add(b, sh);
+  return grp;
+}
+
+function addPosterProps(g: THREE.Group, envMap: THREE.Texture | null, matOpts: MatOpts) {
+  // ----- laptop on the lap -----
+  const alu = new THREE.MeshPhysicalMaterial({ color: 0xb9bdc4, metalness: 0.7, roughness: 0.38, clearcoat: 0.3, envMap, envMapIntensity: 0.3 });
+  const keys = new THREE.MeshStandardMaterial({ color: 0x2a2c31, roughness: 0.6 });
+  const lap = new THREE.Group(); lap.position.set(0.12, 0.74, 0.9); lap.rotation.set(0.25, 0.3, 0.04, 'YXZ'); g.add(lap);
+  const base = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.035, 0.58, 4, 0.015), alu); base.castShadow = true; lap.add(base);
+  const kb = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.004, 0.26), keys); kb.position.set(0, 0.019, 0.04); lap.add(kb);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.003, 0.11), new THREE.MeshStandardMaterial({ color: 0xb0b4ba, roughness: 0.4, metalness: 0.5 }));
+  pad.position.set(0, 0.019, -0.19); lap.add(pad);
+  const hinge = new THREE.Group(); hinge.position.set(0, 0.018, 0.285); hinge.rotation.x = -0.22; lap.add(hinge); // lid leans away from Santa
+  const lid = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.58, 0.022, 4, 0.01), alu); lid.position.y = 0.29; lid.castShadow = true; hinge.add(lid);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.3, 0.55) }));
+  screen.position.set(0, 0.29, -0.012); screen.rotation.y = Math.PI; hinge.add(screen);
+  // glowing isometric cube logo on the back of the lid
+  const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.6, 1.3), toneMapped: false });
+  const cubeLogo = new THREE.Group(); cubeLogo.position.set(0, 0.31, 0.013); hinge.add(cubeLogo);
+  const s3 = 0.05, verts: THREE.Vector3[] = [];
+  for (let i = 0; i < 8; i++) verts.push(new THREE.Vector3(i & 1 ? s3 : -s3, i & 2 ? s3 : -s3, i & 4 ? s3 : -s3));
+  const iso = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.atan(1 / Math.SQRT2), Math.PI / 4, 0));
+  verts.forEach((v) => v.applyQuaternion(iso));
+  for (let a = 0; a < 8; a++) for (let b = a + 1; b < 8; b++) {
+    const d = a ^ b; if (d !== 1 && d !== 2 && d !== 4) continue;
+    const va = verts[a], vb = verts[b];
+    const edge = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, va.distanceTo(vb), 6), glow);
+    edge.position.copy(va).add(vb).multiplyScalar(0.5); edge.position.z = 0;
+    const dir = vb.clone().sub(va); dir.z = 0;
+    edge.scale.y = dir.length() / va.distanceTo(vb);
+    edge.rotation.z = Math.atan2(-dir.x, dir.y);
+    cubeLogo.add(edge);
+  }
+
+  // ----- red felt gift with a gold satin bow -----
+  const gift = new THREE.Group(); gift.position.set(-1.18, 0.2 + 0.28, 0.2); gift.rotation.y = 0.3; gift.scale.setScalar(1.12); g.add(gift);
+  gift.add(feltMesh(new RoundedBoxGeometry(0.5, 0.5, 0.5, 6, 0.05), [0.5, 0.022, 0.035], [0.016, 210], matOpts));
+  const satin = new THREE.MeshPhysicalMaterial({ color: 0xc08a3a, metalness: 0.35, roughness: 0.38, sheen: 0.8, sheenColor: new THREE.Color(0.9, 0.7, 0.4), clearcoat: 0.3, envMap, envMapIntensity: 0.35 });
+  const r1 = new THREE.Mesh(new RoundedBoxGeometry(0.535, 0.535, 0.1, 3, 0.02), satin); gift.add(r1);
+  const r2 = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.535, 0.535, 3, 0.02), satin); gift.add(r2);
+  for (const s of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.035, 12, 32), satin);
+    loop.scale.set(1.5, 1.05, 0.35); loop.position.set(0.14 * s, 0.35, 0); loop.rotation.set(0, 0, s * 0.45); gift.add(loop);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.012), satin);
+    tail.position.set(0.06 * s, 0.2, 0.2); tail.rotation.set(0.5, 0, s * 0.5); gift.add(tail);
+  }
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), satin); knot.scale.set(1, 0.85, 0.8); knot.position.y = 0.3; gift.add(knot);
+}
