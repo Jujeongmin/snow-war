@@ -224,7 +224,8 @@ export class Match {
 
   /** movement and collision; `idle` = no control (countdown, stunned, after the match) */
   move(p: Player, inp: PlayerInput, dt: number, idle: boolean) {
-    const ice = onIce(this.map, p.x, p.z);
+    // ice is slippery for feet on it, not on a bridge or a boat above it
+    const ice = p.y - groundAt(this.map, p.x, p.z) < 0.05 && onIce(this.map, p.x, p.z);
     const dashing = this.t < p.dashUntil;
     let want = R.run;
     if (p.carrying !== -1) want *= R.carryMul;
@@ -261,8 +262,8 @@ export class Match {
     p.x = Math.max(-this.map.hx + R.radius, Math.min(this.map.hx - R.radius, p.x));
     p.z = Math.max(-this.map.hz + R.radius, Math.min(this.map.hz - R.radius, p.z));
     const floor = standAt(this.map, obs, p.x, p.z, p.y, R.radius);
-    // walking down a slope the feet stay on it (a drop no slope explains is a fall)
-    if (p.y <= floor || (walking && p.y - floor < Math.hypot(p.vx, p.vz) * dt * 0.8 + 0.03)) {
+    // walking down a slope or a stair the feet stay on it; a drop higher than a step is a fall
+    if (p.y <= floor || (walking && p.y - floor <= STEP)) {
       if (!p.ground && p.vy < -3) this.events.push({ e: 'land', id: p.id, v: -p.vy });
       p.y = floor; p.vy = 0; p.ground = true;
     } else if (p.y > floor + 0.05) p.ground = false;
