@@ -169,6 +169,8 @@ def main():
     for j in jobs:
         src = RAW / (j['id'] + '.png')
         out = ROOT / j['out']
+        # production art: full size goes to docs/stealth-ui/out/final; the game loads WebP copies (webify.py)
+        if j['out'].startswith('public/ui/'): out = UI / 'out' / 'final' / j['out'][len('public/ui/'):]
         if not src.exists():
             rows.append((j['id'], 'MISSING', 'not generated')); continue
         im = Image.open(src); im.load()
@@ -208,3 +210,5 @@ def main():
 
 if __name__ == '__main__':
     main()
+    import runpy
+    runpy.run_path(str(HERE / 'webify.py'))

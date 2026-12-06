@@ -11,6 +11,21 @@ const sph = (r: number, m: THREE.Material, sx = 1, sy = 1, sz = 1) => { const o 
 const rbx = (w: number, h: number, d: number, r: number, m: THREE.Material) => { const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), m); o.castShadow = true; return o; };
 const cap = (r: number, l: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 4, 10), m); o.castShadow = true; return o; };
 
+/** a soft dark oval on the floor: the house's light is baked, so moving things carry their own contact shadow */
+let blobTex: THREE.Texture | null = null;
+export function blob(w: number, d: number, k = 0.55) {
+  if (!blobTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.45, 'rgba(0,0,0,0.7)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    blobTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity: k, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.006; m.renderOrder = 1;
+  return m;
+}
+
 /** awareness mark: a slim chevron that fills from the bottom (white, amber, red) */
 function makeMark() {
   const c = document.createElement('canvas'); c.width = 64; c.height = 96;
@@ -79,6 +94,7 @@ export class DogView {
     const col = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.018, 8, 20), collar); col.position.set(0, 0.06, 0.24); col.rotation.x = 1.2; this.body.add(col);
     const tg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.005, 12), tagM); tg.position.set(0, -0.02, 0.32); tg.rotation.x = Math.PI / 2 - 0.3; this.body.add(tg);
     this.mark.obj.position.y = 0.95; this.root.add(this.mark.obj);
+    this.root.add(blob(0.5, 0.95, 0.6));
     scene.add(this.root);
   }
   update(sim: StealthSim, dt: number, t: number) {
@@ -132,6 +148,8 @@ export class KidView {
     this.blanket = new THREE.Mesh(new RoundedBoxGeometry(0.62, 0.16, 1.0, 3, 0.07), plush(0xc85a6e));
     this.blanket.position.set(0, 0.0, 0.95); this.blanket.castShadow = true; this.root.add(this.blanket);
     this.mark.obj.position.set(0, 0.95, 0.4); this.root.add(this.mark.obj);
+    // where she presses into the mattress and pillow
+    const sh = blob(0.55, 1.3, 0.35); sh.position.set(0, -0.06, 0.2); this.root.add(sh);
     scene.add(this.root);
   }
   update(sim: StealthSim, dt: number, t: number) {

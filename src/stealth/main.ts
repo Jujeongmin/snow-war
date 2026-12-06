@@ -67,9 +67,13 @@ void loadSantaData(STEP).then((data) => {
 });
 
 // ------------------------------------------------------------------------------------------------ radio
+// Tinsel's face on the radio panel follows the line
+const ALARM = new Set([LINES.caught.id, LINES.heard.id, LINES.awake.id, LINES.squeak.id]);
+const SMILE = new Set([LINES.gift.id, LINES.stocking.id, LINES.done.id, LINES.asleep.id, LINES.cookies.id]);
 class Radio {
   private q: Line[] = []; private busy = false; private said = new Map<string, number>(); private el = $('radio');
   private en = this.el.querySelector('.en') as HTMLElement; private ko = this.el.querySelector('.ko') as HTMLElement;
+  private face = this.el.querySelector('.face') as HTMLElement;
   private token = 0;
   /** queue a line; `cool` seconds before the same line may play again (Infinity: once) */
   say(id: LineId, cool = Infinity, now = false) {
@@ -88,6 +92,8 @@ class Radio {
     this.busy = true; const tok = this.token;
     const l = this.q.shift()!;
     this.en.textContent = l.en; this.ko.textContent = l.ko; this.el.classList.remove('hide');
+    const mood = ALARM.has(l.id) ? 'alarm' : SMILE.has(l.id) ? 'smile' : 'neutral';
+    this.face.style.backgroundImage = `url(${import.meta.env.BASE_URL}ui/tinsel-${mood}.webp)`; this.el.classList.toggle('alarm', mood === 'alarm');
     if (sfx.ctx) await sfx.radio(l.id, l.dur); else await new Promise((r) => setTimeout(r, l.dur * 1000));
     if (tok !== this.token) return;
     this.el.classList.add('hide'); this.busy = false;
@@ -109,6 +115,7 @@ function setMode(m: Mode) {
   mode = m; modeT = 0;
   show('hud', m === 'play'); show('title', m === 'title'); show('result', m === 'result'); show('pause', m === 'pause');
   show('tb', input.touch && m === 'play'); show('tPause', input.touch && m === 'play');
+  document.body.classList.toggle('tplay', input.touch && m === 'play');
   show('tapnext', m === 'brief');
   input.lookWanted = m === 'play';
   if (m !== 'play' && m !== 'pause') input.unlock();
@@ -126,12 +133,43 @@ $('again').addEventListener('click', () => { sfx.ui(); restart(true); });
 $('resume').addEventListener('click', () => { sfx.ui(); resume(); });
 $('restart').addEventListener('click', () => { sfx.ui(); restart(true); });
 $('tPause').addEventListener('touchstart', (e) => { e.preventDefault(); pause(); }, { passive: false });
+$('toTitle').addEventListener('click', () => { sfx.ui(); toTitle(); });
+$('setBtn').addEventListener('click', () => { sfx.start(); sfx.ui(); openSettings(); });
+$('pauseX').addEventListener('click', () => { sfx.ui(); if (mode === 'pause') resume(); else closeSettings(); });
+document.body.classList.toggle('touch', input.touch);
+// settings (kept between visits)
+const SET = Object.assign({ sens: 1, vol: 0.9, sub: true, q: MOBILE ? 0 : 1 }, JSON.parse(localStorage.getItem('sn-set') || '{}') as object);
+function applySettings() {
+  input.sens = SET.sens; sfx.volume = SET.vol; if (sfx.ctx) sfx.master.gain.value = SET.vol;
+  document.body.classList.toggle('nosub', !SET.sub);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, [1, MOBILE ? 1.5 : 1.5, 2][SET.q])); resize();
+  ($('sSens') as HTMLInputElement).value = String(SET.sens); ($('sVol') as HTMLInputElement).value = String(SET.vol);
+  $('sSub').classList.toggle('on', SET.sub);
+  $('sQ').querySelectorAll('b').forEach((b) => b.classList.toggle('on', Number(b.dataset.q) === SET.q));
+  localStorage.setItem('sn-set', JSON.stringify(SET));
+}
+$('sSens').addEventListener('input', (e) => { SET.sens = Number((e.target as HTMLInputElement).value); applySettings(); });
+$('sVol').addEventListener('input', (e) => { SET.vol = Number((e.target as HTMLInputElement).value); applySettings(); });
+$('sSub').addEventListener('click', () => { SET.sub = !SET.sub; applySettings(); });
+$('sQ').addEventListener('click', (e) => { const q = (e.target as HTMLElement).dataset.q; if (q) { SET.q = Number(q); applySettings(); } });
+applySettings();
+function openSettings() { $('pauseH').textContent = '설정'; show('pauseBtns', false); show('pause', true); show('title', false); }
+function closeSettings() { show('pause', false); show('title', mode === 'title'); }
 input.button($('tUse'), 'use'); input.button($('tAim'), 'aim'); input.button($('tCrouch'), 'crouch'); input.button($('tLap'), 'laptop');
 document.addEventListener('pointerlockchange', () => { if (!input.locked && mode === 'play' && !CAP) pause(); });
 canvas.addEventListener('click', () => { if (mode === 'brief') nextPage(); });
 canvas.addEventListener('touchend', () => { if (mode === 'brief') nextPage(); });
 
-function pause() { if (mode !== 'play') return; wasMode = mode; setMode('pause'); sfx.suspend(true); }
+function pause() { if (mode !== 'play') return; wasMode = mode; $('pauseH').textContent = '일시 정지'; show('pauseBtns', true); setMode('pause'); sfx.suspend(true); }
+function toTitle() {
+  radio.clear(); sfx.suspend(false);
+  setFade(true, 300);
+  setTimeout(() => {
+    sim = new StealthSim(lv); resetProps(); sim.me.x = -6.32; sim.me.y = 0; sim.me.z = 0;
+    if (santa) santa.root.visible = false;
+    setMode('title'); titleCam(0); fp.root.visible = false; setFade(false, 600);
+  }, 320);
+}
 function resume() { setMode(wasMode); sfx.suspend(false); input.lock(); }
 
 // ------------------------------------------------------------------------------------------------ title / briefing
@@ -271,20 +309,29 @@ function exitUpdate(dt: number) {
 let exitShown = false;
 
 function showResult(ok: boolean) {
-  setMode('result'); cine(ok ? false : false);
+  setMode('result');
   const r = $('result'); r.classList.toggle('fail', !ok);
+  const s = sim.stats, tm = `${String(Math.floor(sim.t / 60)).padStart(2, '0')}:${String(Math.floor(sim.t % 60)).padStart(2, '0')}`;
   $('resK').textContent = ok ? 'MISSION COMPLETE' : 'MISSION FAILED';
-  $('resH').textContent = ok ? '작전 성공' : '작전 실패';
-  $('resWhy').textContent = ok ? '선물과 양말, 아무도 모르게.' : sim.caughtBy === 'dog' ? '비스킷에게 들켰다. 조명 밖으로, 낮게.' : '미나가 산타를 봤다. 소리를 줄이고 시선을 피해.';
+  $('resH').textContent = ok ? '미나네 집' : '들켰다';
+  $('resWhy').textContent = ok
+    ? (s.kidWoke === 0 && s.spotted === 0 ? '아무도 깨지 않았다.' : s.kidWoke === 0 ? '미나는 끝까지 잤다.' : '선물은 두고 나왔다.')
+    : sim.caughtBy === 'dog' ? '비스킷이 짖었다' : '미나가 깼다';
   const st = ok ? sim.stars() : 0;
-  $('stars').classList.toggle('hide', !ok);
   $('stars').querySelectorAll('i').forEach((el, i) => el.classList.toggle('on', i < st));
-  const s = sim.stats, tm = `${Math.floor(sim.t / 60)}:${String(Math.floor(sim.t % 60)).padStart(2, '0')}`;
-  const rows: [string, string][] = [['시간', tm], ['발각', `${s.spotted}회`], ['미나가 깸', `${s.kidWoke}회`], ['장난감 밟음', `${s.squeaks}회`], ['삐걱인 바닥', `${s.creaks}회`], ['눈덩이 사용', `${s.tossed}개`], ['쿠키', sim.done.has('cookies') ? '먹음' : '안 먹음']];
+  const noise = s.squeaks + s.creaks, noiseT = noise === 0 ? '없음' : noise < 3 ? '낮음' : '높음';
+  const rows: [string, string][] = [['시간', tm], ['들킨 횟수', String(s.spotted)], ['미나가 깬 횟수', String(s.kidWoke)], ['눈덩이', `${s.tossed}/3`], ['소음', noiseT]];
   $('stats').innerHTML = rows.map(([a, b]) => `<li><span>${a}</span><span>${b}</span></li>`).join('');
-  $('again').textContent = ok ? '다시 하기' : '굴뚝부터 다시';
+  const B = import.meta.env.BASE_URL + 'ui/';
+  const badges: [string, string, boolean][] = [
+    ['unseen', '안 들킴', s.spotted === 0], ['ghost', '유령', noise === 0], ['silent', '아무도 안 깸', s.kidWoke === 0], ['cookie', '쿠키 도둑', sim.done.has('cookies')],
+  ];
+  $('badges').innerHTML = badges.map(([k, t, on]) => `<div class="${on ? 'on' : ''}"><img src="${B}badges-${k}.webp" alt="">${t}</div>`).join('');
+  const again = $('again'); again.textContent = ok ? '다시 하기' : '굴뚝부터 다시';
+  again.className = ok ? 'btn' : 'btn danger';
+  const next = $('next') as HTMLButtonElement; next.classList.toggle('hide', !ok); next.className = ok ? 'btn primary' : 'btn hide'; next.textContent = '다음 집'; next.title = '준비 중';
   ($('vign') as HTMLElement).style.background = '';
-  if (santa) santa.root.visible = false;
+  if (santa && ok) santa.root.visible = false;
 }
 
 // ------------------------------------------------------------------------------------------------ play
@@ -385,13 +432,14 @@ function hud() {
   // visibility
   const vis = $('vis'); (vis.querySelector('b') as HTMLElement).style.width = Math.round(sim.vis * 100) + '%'; vis.classList.toggle('lit', sim.vis > 0.5);
   $('crouchTag').classList.toggle('on', crouchToggle);
-  $('ballN').textContent = String(sim.snow);
+  $('ballN').textContent = String(sim.snow); $('tBalls').textContent = String(sim.snow);
+  if (input.touch) $('tCrouch').classList.toggle('sel', crouchToggle);
   // use prompt
   const u = sim.usable(), pr = $('prompt');
   if (u && !lapOpen) {
     pr.classList.remove('hide');
     const verb = u.id === 'tree' ? '선물 두기' : u.id === 'stocking' ? '양말 채우기' : u.id === 'cookies' ? '쿠키 먹기' : '굴뚝으로 나가기';
-    $('promptT').innerHTML = (input.touch ? '사용 길게 · ' : '<kbd>E</kbd> 길게 · ') + verb;
+    $('promptT').textContent = verb;
     const k = sim.using === u.id ? Math.min(1, sim.useT / u.hold) : 0;
     ($('ring') as unknown as SVGCircleElement).style.strokeDashoffset = String(69.1 * (1 - k));
   } else pr.classList.add('hide');
@@ -493,7 +541,10 @@ function tick(dt: number) {
 
 setMode('title');
 titleCam(0);
-void house.ready.then(() => setFade(false, 1200));
+void house.ready.then(() => {
+  setFade(false, 1200);
+  const ld = $('loading'); ld.style.opacity = '0'; setTimeout(() => ld.remove(), 900);
+});
 requestAnimationFrame(frame);
 
 // keep the title sim from catching a Santa who is not there
@@ -511,6 +562,10 @@ if (CAP) {
     set: (x: number, y: number, z: number, yaw: number, pitch = 0) => { Object.assign(sim.me, { x, y, z }); input.yaw = yaw; input.pitch = pitch; eyeS.y = sim.eyeY(); },
     santaReady: () => !!santa,
     houseReady: () => !!house.baked,
+    result: (ok: boolean) => showResult(ok),
+    pause: () => pause(),
+    settings: () => openSettings(),
+    radio: (id: LineId) => radio.say(id, 0, true),
     lm: (k: number) => { if (house.baked) house.baked.uniforms.uLmScale.value = k; },
     house,
     page: (p: number) => { page = p; drawBriefing(fp.screen, lv, p, 0); },

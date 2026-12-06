@@ -66,14 +66,15 @@ export class Input {
   private stickId = -1; private lookId = -1; private sx = 0; private sy = 0; private lx = 0; private ly = 0; private edgeT = 0;
   stickEl!: HTMLElement; knobEl!: HTMLElement;
   private setupTouch() {
-    const st = document.createElement('div'); st.id = 'stick'; st.innerHTML = '<i></i>'; document.body.appendChild(st);
+    // the stick rests bottom-left and jumps to wherever the left thumb lands
+    const st = document.createElement('div'); st.id = 'stick'; st.className = 'home'; st.innerHTML = '<i></i>'; document.body.appendChild(st);
     this.stickEl = st; this.knobEl = st.firstElementChild as HTMLElement;
-    const R = 56;
+    const R = 52;
     this.el.addEventListener('touchstart', (e) => {
       for (const t of Array.from(e.changedTouches)) {
         if (t.clientX < innerWidth * 0.42 && this.stickId < 0) {
           this.stickId = t.identifier; this.sx = t.clientX; this.sy = t.clientY;
-          st.style.display = 'block'; st.style.left = this.sx + 'px'; st.style.top = this.sy + 'px'; this.knobEl.style.transform = '';
+          st.classList.remove('home'); st.style.left = this.sx + 'px'; st.style.top = this.sy + 'px'; this.knobEl.style.transform = '';
         } else if (this.lookId < 0) { this.lookId = t.identifier; this.lx = t.clientX; this.ly = t.clientY; }
       }
       e.preventDefault();
@@ -87,6 +88,7 @@ export class Input {
           const k = Math.min(1, l / R), dead = 0.15, m = k < dead ? 0 : (k - dead) / (1 - dead);
           this.pad.mx = l > 0 ? dx / Math.max(l, 1e-6) * Math.min(1, m / 0.75) : 0; this.pad.my = l > 0 ? -dy / Math.max(l, 1e-6) * Math.min(1, m / 0.75) : 0;
           this.pad.run = false; if (k > 0.98) { this.edgeT += 1; if (this.edgeT > 20) this.pad.run = true; } else this.edgeT = 0;
+          st.classList.toggle('run', this.pad.run);
         } else if (t.identifier === this.lookId && this.enabled) {
           const dx = t.clientX - this.lx, dy = t.clientY - this.ly; this.lx = t.clientX; this.ly = t.clientY;
           this.yaw -= dx * 0.0062 * this.sens; this.pitch -= dy * 0.0052 * this.sens; this.clampPitch();
@@ -96,7 +98,7 @@ export class Input {
     }, { passive: false });
     const end = (e: TouchEvent) => {
       for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === this.stickId) { this.stickId = -1; this.pad.mx = this.pad.my = 0; this.pad.run = false; st.style.display = 'none'; }
+        if (t.identifier === this.stickId) { this.stickId = -1; this.pad.mx = this.pad.my = 0; this.pad.run = false; st.className = 'home'; st.style.left = st.style.top = ''; this.knobEl.style.transform = ''; }
         if (t.identifier === this.lookId) this.lookId = -1;
       }
     };
