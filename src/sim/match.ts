@@ -273,12 +273,14 @@ export class Match {
       if (!p.ground && p.vy < -3) this.events.push({ e: 'land', id: p.id, v: -p.vy });
       p.y = floor; p.vy = 0; p.ground = true;
     } else if (p.y > floor + 0.05) p.ground = false;
-    // players do not overlap (soft push)
+    // players do not overlap (soft push); pushed along a slope the feet stay on it
+    let pushed = false;
     for (const q of this.players) {
       if (q === p || !q.alive) continue;
       const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz), m = R.radius * 2;
-      if (d < m && d > 1e-6 && Math.abs(p.y - q.y) < 1) { const k = (m - d) / d * 0.5; p.x += dx * k; p.z += dz * k; }
+      if (d < m && d > 1e-6 && Math.abs(p.y - q.y) < 1) { const k = (m - d) / d * 0.5; p.x += dx * k; p.z += dz * k; pushed = true; }
     }
+    if (pushed && p.ground) { const f = standAt(this.map, obs, p.x, p.z, p.y, R.radius); if (Math.abs(f - p.y) <= STEP) p.y = f; }
   }
 
   /** a tackle the host rules on (a guest's dash) */
