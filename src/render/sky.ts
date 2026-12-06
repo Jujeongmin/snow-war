@@ -1,6 +1,21 @@
 // Night sky: deep blue gradient with procedural stars, a big moon, an aurora ribbon and falling snow around the camera.
 import * as THREE from 'three';
 
+export const SNOW_COVER = 32;
+/**
+ * Keep the falling snow out of roofed rooms: rects (x0, z0, x1, z1) with the height of the roof over each. Looks up the
+ * snowfall by name, so the arena can call it without a handle on the sky. Pass [] to clear.
+ */
+export function setSnowCover(scene: THREE.Scene, rects: { x0: number; z0: number; x1: number; z1: number; y: number }[]) {
+  const snow = scene.getObjectByName('snowfall') as THREE.Points | undefined;
+  const m = snow?.material as THREE.ShaderMaterial | undefined;
+  if (!m?.uniforms?.uCover) return false;
+  const n = Math.min(SNOW_COVER, rects.length);
+  for (let i = 0; i < n; i++) { const r = rects[i]; m.uniforms.uCover.value[i].set(r.x0, r.z0, r.x1, r.z1); m.uniforms.uCoverY.value[i] = r.y; }
+  m.uniforms.uCoverN.value = n;
+  return true;
+}
+
 export function buildSky(scene: THREE.Scene, opts: { snow?: number } = {}) {
   const R = 900;
   const skyMat = new THREE.ShaderMaterial({
@@ -67,13 +82,23 @@ export function buildSky(scene: THREE.Scene, opts: { snow?: number } = {}) {
   sg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sg.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
   const snowMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3(1.2, 0, 0.4) }, uPx: { value: 1 } },
+    uniforms: {
+      uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3(1.2, 0, 0.4) }, uPx: { value: 1 },
+      // roofed footprints (x0, z0, x1, z1) and the roof height over each: no flakes fall inside them (see setSnowCover)
+      uCover: { value: Array.from({ length: SNOW_COVER }, () => new THREE.Vector4(0, 0, 0, 0)) }, uCoverY: { value: new Float32Array(SNOW_COVER) }, uCoverN: { value: 0 },
+    },
     vertexShader: `attribute float seed; uniform float uTime; uniform vec3 uCam; uniform vec3 uWind; uniform float uPx; varying float vA;
+      uniform vec4 uCover[${SNOW_COVER}]; uniform float uCoverY[${SNOW_COVER}]; uniform int uCoverN;
       void main(){
         vec3 p = position;
         p.y -= uTime * (1.3 + seed * 1.4);
         p.xz += uWind.xz * uTime + vec2(sin(uTime * 0.8 + seed * 30.), cos(uTime * 0.6 + seed * 20.)) * 0.6;
         p = mod(p - uCam + ${SZ / 2}., ${SZ}.) + uCam - ${SZ / 2}.;
+        for (int i = 0; i < ${SNOW_COVER}; i++) {
+          if (i >= uCoverN) break;
+          vec4 r = uCover[i];
+          if (p.x > r.x && p.x < r.z && p.z > r.y && p.z < r.w && p.y < uCoverY[i]) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; vA = 0.; return; }
+        }
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = uPx * (30. + seed * 45.) / -mv.z;
@@ -81,7 +106,7 @@ export function buildSky(scene: THREE.Scene, opts: { snow?: number } = {}) {
       }`,
     fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord - .5); if (d > .5) discard; gl_FragColor = vec4(1., 1., 1., (1. - d * 2.) * vA * 0.85); }',
   });
-  const snow = new THREE.Points(sg, snowMat); snow.frustumCulled = false;
+  const snow = new THREE.Points(sg, snowMat); snow.frustumCulled = false; snow.name = 'snowfall';
   scene.add(snow);
 
   return {

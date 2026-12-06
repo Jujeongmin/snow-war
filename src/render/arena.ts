@@ -14,6 +14,8 @@ import { makeTerrain } from './terrain.ts';
 import { buildStructures } from './buildings.ts';
 import type { HouseInfo } from './buildings.ts';
 import { buildProp } from './props.ts';
+import { buildMountains } from './backdrop.ts';
+import { setSnowCover } from './sky.ts';
 
 export interface Arena {
   group: THREE.Group;
@@ -1383,23 +1385,6 @@ function lakeSurroundings(ctx: Ctx) {
   for (const [x, z, t] of [[-hx - 3, -6, 0], [hx + 3, 6, 1], [6, hz + 3.5, null]] as [number, number, number | null][]) snowman(ctx, K0.sub(T(x, ctx.ground(x, z), z, Math.atan2(-x, -z))), t);
 }
 
-function mountains(ctx: Ctx) {
-  const { R, B } = ctx;
-  const n = ctx.mobile ? 10 : 16;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + R.range(-0.1, 0.1), d = R.range(140, 175), h = R.range(28, 55), r = h * R.range(1.2, 1.7);
-    const g = new THREE.ConeGeometry(r, h, 9, 3); g.translate(0, h / 2 - 2, 0);
-    const pos = g.attributes.position as THREE.BufferAttribute, cs = new Float32Array(pos.count * 3), c = new THREE.Color();
-    for (let k = 0; k < pos.count; k++) {
-      const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k), nn = vnoise3(x * 0.08 + i, y * 0.08, z * 0.08);
-      if (y < h - 3) pos.setXYZ(k, x * (0.85 + nn * 0.3), y, z * (0.85 + nn * 0.3));
-      c.set(y > h * (0.45 + nn * 0.2) ? 0xdfe8f6 : 0x2a3448); cs.set([c.r, c.g, c.b], k * 3);
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(cs, 3));
-    B.add('std', flat(g), T(Math.cos(a) * d, 0, Math.sin(a) * d, R.range(0, 6)), 0xffffff);
-  }
-}
-
 // ------------------------------------------------------------------------------------------------------------------
 // the arena
 // ------------------------------------------------------------------------------------------------------------------
@@ -1424,9 +1409,20 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   // ---------------- loose obstacles ----------------
   let stallN = 0, crateN = 0;
   const CUT: { cone: number } = { cone: 1 };
+  // trees may collide as a stack of cylinders (wide trunk-and-boughs part, narrower top): draw the tree once, from the
+  // lowest piece, as tall as the whole stack
+  const treeTags = new Set(['pine', 'tree', 'pine-top', 'tree-top']);
+  const treeStack = new Map<string, Cyl>(), treeTop = new Map<Cyl, number>();
+  for (const o of map.obstacles) {
+    if (o.kind !== 'cyl' || !treeTags.has(o.tag)) continue;
+    const k = o.x.toFixed(2) + ',' + o.z.toFixed(2), cur = treeStack.get(k);
+    if (!cur || o.y0 < cur.y0) { treeStack.set(k, o); treeTop.set(o, Math.max(o.h, cur ? treeTop.get(cur)! : 0)); if (cur) treeTop.delete(cur); }
+    else treeTop.set(cur, Math.max(treeTop.get(cur)!, o.h));
+  }
   for (const o of map.obstacles) {
     if (structures.handled.has(o)) continue;
-    const base = (o as { base?: number }).base ?? 0, h = o.h - base;
+    if (o.kind === 'cyl' && treeTags.has(o.tag) && !treeTop.has(o)) continue;
+    const base = (o as { base?: number }).base ?? 0, h = (treeTop.get(o as Cyl) ?? o.h) - base;
     if (o.kind === 'box') {
       const b = o as Box;
       const M = T(b.x, base, b.z, b.yaw);
@@ -1480,8 +1476,8 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
       const K = new Kit(B, T(c.x, base, c.z), CUT);
       switch (c.tag) {
         case 'lamp': lampPost(ctx, K, h, 10 - Math.abs(c.z) * 0.1 + Math.abs(c.x) * 0.2, true); break;
-        case 'tree': bigTree(ctx, K); break;
-        case 'pine': {
+        case 'tree': case 'tree-top': bigTree(ctx, K); break;
+        case 'pine': case 'pine-top': {
           const ph = h * 1.12, rad = c.r * 1.25; // the lowest boughs reach a hand's width past the trunk's collision, never a body's
           const low = 0.09;
           pine(ctx, K.sub(T(0, -0.2, 0)), ph + 0.2, rad, 14, c.x * 3.3 + c.z, low, 0.5);
@@ -1547,7 +1543,6 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   fenceAndBanks(ctx);
   teamDressing(ctx);
   if (plaza) plazaSurroundings(ctx); else lakeSurroundings(ctx);
-  mountains(ctx);
 
   // ---------------- merge batches into meshes ----------------
   const mats: Record<BK, THREE.Material> = {
@@ -1625,6 +1620,9 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   }
   moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.045;
   group.add(hemi, moon, moon.target);
+  // the mountain backdrop (its own haze instead of the scene fog)
+  const mtn = buildMountains({ mobile, seed: map.id === 'lake' ? 31 : map.id === 'plaza' ? 17 : 5, moon: moonDir, fog: FOG_HEX });
+  own(mtn.geometry); own(mtn.material as THREE.Material); group.add(mtn);
   // point lights: the most important lamps only
   const maxPoint = mobile ? 2 : 5;
   const sorted = ctx.lampLights.slice().sort((a, b) => b.prio - a.prio);
@@ -1748,6 +1746,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   // ---------------- animation ----------------
   const update = (dt: number, t: number) => {
     uTime.value = t;
+    if (!covered) covered = setSnowCover(scene, cover);
     for (const p of points) {
       if (p.fire) p.pl.intensity = p.base * (0.8 + 0.12 * Math.sin(t * 13.1) + 0.08 * Math.sin(t * 23.7 + 1.3));
       else p.pl.intensity = p.base * (0.97 + 0.03 * Math.sin(t * 2.1 + p.pl.position.x));
@@ -1758,7 +1757,14 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     const cw = fxU.uCutP.value; cw.w += (coneTarget - cw.w) * Math.min(1, dt * 10); if (Math.abs(coneTarget - cw.w) < 0.01) cw.w = coneTarget;
   };
 
+  // ---------------- no snowfall indoors ----------------
+  // every roofed building (and the pitched roof's eaves), up to the top of its roof; the sky may be built after the
+  // arena, so this is retried from update until the snowfall exists
+  const cover = structures.houses.filter((h) => h.roof !== 'none').map((h) => ({ x0: h.x0 - h.eaves, z0: h.z0 - h.eaves, x1: h.x1 + h.eaves, z1: h.z1 + h.eaves, y: h.roof === 'flat' ? h.H + 0.3 : h.roofTop }));
+  let covered = setSnowCover(scene, cover);
+
   const dispose = () => {
+    setSnowCover(scene, []);
     scene.remove(group);
     for (const d of disposables) d.dispose();
     for (const s of sacks) s.traverse((c) => {
