@@ -55,25 +55,103 @@ def crop_ratio(im, ratio):
     return im.crop((x0, 0, x0 + tw, h))
 
 
-def slice_grid(im, spec, out):
-    m = re.match(r'(\d+)x(\d+)\s+(.*)', spec)
-    cols, rows, names = int(m.group(1)), int(m.group(2)), [n.strip() for n in m.group(3).split(',')]
-    w, h = im.size; cw, ch = w / cols, h / rows
-    problems, pieces = [], []
-    a = im.getchannel('A') if im.mode == 'RGBA' else None
+def _components(mask):
+    """4-connected blobs of a boolean mask (numpy-free): list of (pixel count, x0, y0, x1, y1, cx, cy, pixel set)"""
+    w, h = mask.size
+    px = mask.load()
+    seen = bytearray(w * h)
+    out = []
+    for y in range(h):
+        for x in range(w):
+            if seen[y * w + x] or not px[x, y]: continue
+            stack = [(x, y)]; seen[y * w + x] = 1; pts = []
+            while stack:
+                u, v = stack.pop(); pts.append((u, v))
+                for a, b in ((u + 1, v), (u - 1, v), (u, v + 1), (u, v - 1)):
+                    if 0 <= a < w and 0 <= b < h and not seen[b * w + a] and px[a, b]:
+                        seen[b * w + a] = 1; stack.append((a, b))
+            xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+            out.append((len(pts), min(xs), min(ys), max(xs) + 1, max(ys) + 1, sum(xs) / len(xs), sum(ys) / len(ys), pts))
+    return out
+
+
+def _seams(alpha, n, axis, span):
+    """cut lines between cells, each moved to the emptiest line within 15% of a cell of the even split"""
+    import itertools
+    w, h = alpha.size
+    px = alpha.load()
+    L = w if axis == 0 else h
+    cuts = [0]
+    for i in range(1, n):
+        c = int(i * L / n); r = int(span * 0.15)
+        best, bv = c, None
+        for t in range(max(1, c - r), min(L - 1, c + r)):
+            v = sum(px[t, y] for y in range(0, h, 2)) if axis == 0 else sum(px[x, t] for x in range(0, w, 2))
+            if bv is None or v < bv: best, bv = t, v
+        cuts.append(best)
+    cuts.append(L)
+    return cuts
+
+
+def slice_seams(im, cols, rows, names, out):
+    im = im.convert('RGBA'); a = im.getchannel('A')
+    w, h = im.size
+    xs = _seams(a, cols, 0, w / cols); ys = _seams(a, rows, 1, h / rows)
+    pieces, problems = [], []
     for i, name in enumerate(names):
         cx, cy = i % cols, i // cols
-        box = (int(cx * cw), int(cy * ch), int((cx + 1) * cw), int((cy + 1) * ch))
-        cell = im.crop(box)
-        bb = cell.getchannel('A').point(lambda v: 255 if v > 10 else 0).getbbox() if a else cell.getbbox()
-        if not bb:
-            problems.append('empty cell %s' % name); continue
-        if bb[0] <= 1 or bb[1] <= 1 or bb[2] >= cell.width - 1 or bb[3] >= cell.height - 1:
-            problems.append('%s touches its cell edge (may overlap a neighbour)' % name)
-        pad = int(max(bb[2] - bb[0], bb[3] - bb[1]) * 0.06)
-        bb = (max(0, bb[0] - pad), max(0, bb[1] - pad), min(cell.width, bb[2] + pad), min(cell.height, bb[3] + pad))
+        cell = im.crop((xs[cx], ys[cy], xs[cx + 1], ys[cy + 1]))
+        bb = cell.getchannel('A').point(lambda v: 255 if v > 10 else 0).getbbox()
+        if not bb: problems.append('empty cell %s' % name); continue
         p = out.with_name('%s-%s.png' % (out.stem, name))
         cell.crop(bb).save(p); pieces.append(p)
+    return pieces, problems
+
+
+def slice_grid(im, spec, out):
+    """Each piece is the set of blobs whose centre lies in its grid cell, so a piece that spills over its cell line is
+    still cut whole. Only blobs that really run into each other are reported."""
+    m = re.match(r'(\d+)x(\d+)\s+(.*)', spec)
+    cols, rows, names = int(m.group(1)), int(m.group(2)), [n.strip() for n in m.group(3).split(',')]
+    im = im.convert('RGBA')
+    w, h = im.size; cw, ch = w / cols, h / rows
+    k = 4                                              # find blobs on a quarter-size mask
+    small = im.getchannel('A').resize((max(1, w // k), max(1, h // k)), Image.BILINEAR).point(lambda v: 255 if v > 24 else 0)
+    blobs = [b for b in _components(small) if b[0] >= 6]
+    total = sum(b[0] for b in blobs) or 1
+    owner = {}
+    for b in blobs:
+        cell = min(cols - 1, int(b[5] * k / cw)) + cols * min(rows - 1, int(b[6] * k / ch))
+        owner.setdefault(cell, []).append(b)
+    problems, pieces = [], []
+    alpha = im.getchannel('A')
+    for i, name in enumerate(names):
+        bs = owner.get(i, [])
+        if not bs or sum(b[0] for b in bs) < total * 0.002:
+            problems.append('empty cell %s' % name); continue
+        # a blob reaching well into two cells means two pieces are joined
+        for b in bs:
+            if b[3] * k - b[1] * k > cw * 1.15 or b[4] * k - b[2] * k > ch * 1.15:
+                problems.append('%s is joined to a neighbour' % name); break
+        x0 = min(b[1] for b in bs) * k; y0 = min(b[2] for b in bs) * k
+        x1 = max(b[3] for b in bs) * k; y1 = max(b[4] for b in bs) * k
+        # keep only this piece's pixels (a neighbour's spill inside the box is cleared)
+        keep = Image.new('L', small.size, 0)
+        kp = keep.load()
+        for b in bs:
+            for (u, v) in b[7]: kp[u, v] = 255
+        from PIL import ImageFilter
+        keep = keep.filter(ImageFilter.MaxFilter(5)).resize((w, h), Image.BILINEAR).point(lambda v: 255 if v > 0 else 0)
+        piece = im.copy()
+        piece.putalpha(Image.composite(alpha, Image.new('L', (w, h), 0), keep))
+        pad = int(max(x1 - x0, y1 - y0) * 0.04)
+        bb = (max(0, x0 - pad), max(0, y0 - pad), min(w, x1 + pad), min(h, y1 + pad))
+        p = out.with_name('%s-%s.png' % (out.stem, name))
+        piece.crop(bb).save(p); pieces.append(p)
+    if problems:
+        # pieces whose edges or shadows meet: cut along the emptiest lines instead
+        pieces, p2 = slice_seams(im, cols, rows, names, out)
+        problems = ['pieces meet; cut along the emptiest line between them'] + p2
     return pieces, problems
 
 
