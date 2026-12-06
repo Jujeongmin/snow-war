@@ -29,6 +29,15 @@ describe('Weekly boards', () => {
     expect(mine.rank).toBe(2);
   });
 
+  test('stealth keeps the best run', async (server) => {
+    server.connect({ account: 's' });
+    await server.submitScore('stealth', 2 * 10000 + 9999 - 200, 'S');
+    const slower = await server.submitScore('stealth', 2 * 10000 + 9999 - 260, 'S');
+    expect(slower.updated).toBe(false);
+    const more = await server.submitScore('stealth', 3 * 10000 + 9999 - 400, 'S');
+    expect(more.entry.value).toBe(39599);
+  });
+
   test('bad input is refused', async (server) => {
     server.connect({ account: 'd' });
     let threw = 0;

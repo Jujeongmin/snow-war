@@ -5,6 +5,8 @@
  *   wins   - match points added up over the week (win in an online match 3, bot match 1..2)
  *   target - best target challenge score of the week
  *   raid   - best Krampus raid wave of the week
+ *   stealth - best run of "Operation Silent Night" this week: stars * 10000 + (9999 - seconds), so more stars win
+ *            and, with the same stars, the faster run
  *
  * Online rooms of two teams (TEAM people a side). One player's client is the host: it runs the match rules and the
  * bots and sends snapshots; the others send their own movement and actions. The server seats players, picks the
@@ -13,9 +15,9 @@
  *   messages:    'st' (movement), 'act' (throw, wall, drop, tackle), 'snap' (host snapshot), 'host' (new host)
  */
 
-type BoardId = 'wins' | 'target' | 'raid';
-const BOARDS: BoardId[] = ['wins', 'target', 'raid'];
-const LIMITS: Record<BoardId, number> = { wins: 3, target: 20000, raid: 50 }; // most a single game can add / score
+type BoardId = 'wins' | 'target' | 'raid' | 'stealth';
+const BOARDS: BoardId[] = ['wins', 'target', 'raid', 'stealth'];
+const LIMITS: Record<BoardId, number> = { wins: 3, target: 20000, raid: 50, stealth: 39999 }; // most a single game can add / score
 
 interface Entry { account: string; nickname: string; value: number; updatedAt: number }
 

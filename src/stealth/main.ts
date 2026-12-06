@@ -14,6 +14,7 @@ import { Sfx } from './sfx.ts';
 import { Input } from './input.ts';
 import { LINES } from './script.ts';
 import type { Line, LineId } from './script.ts';
+import { rankRun, nickname, setNickname, online } from './rank.ts';
 import { drawBriefing, drawMap } from './screen.ts';
 import { loadSantaData } from '../game/actors.ts';
 import { buildPlushSanta } from '../santa/santa2.ts';
@@ -332,7 +333,28 @@ function showResult(ok: boolean) {
   const next = $('next') as HTMLButtonElement; next.classList.toggle('hide', !ok); next.className = ok ? 'btn primary' : 'btn hide'; next.textContent = '다음 집'; next.title = '준비 중';
   ($('vign') as HTMLElement).style.background = '';
   if (santa && ok) santa.root.visible = false;
+  // this week's board (Verse8): the run goes up once, the list comes back
+  show('rank', false);
+  if (ok && online()) {
+    const nick = $('nick') as HTMLInputElement; nick.value = nickname();
+    lastRun = { stars: st, secs: sim.t };
+    void rankRun(st, sim.t).then(showRank);
+  }
 }
+let lastRun: { stars: number; secs: number } | null = null;
+function showRank(rows: Awaited<ReturnType<typeof rankRun>>) {
+  if (!rows || !rows.length || mode !== 'result') return;
+  const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  $('rank').querySelector('ol')!.innerHTML = rows.map((r) => `<li class="${r.me ? 'me' : ''}"><b>${r.rank}</b><span>${esc(r.name)}</span><i>${'★'.repeat(r.stars)}</i><span>${mmss(r.secs)}</span></li>`).join('');
+  show('rank', true);
+}
+$('nick').addEventListener('change', (e) => {
+  const v = setNickname((e.target as HTMLInputElement).value);
+  (e.target as HTMLInputElement).value = v || nickname();
+  if (lastRun) void rankRun(lastRun.stars, lastRun.secs).then(showRank);
+});
+$('nick').addEventListener('keydown', (e) => e.stopPropagation());
 
 // ------------------------------------------------------------------------------------------------ play
 let crouchToggle = false, objFlash = false, lapOpen = false, mapT = 0;
