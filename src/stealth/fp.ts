@@ -48,7 +48,39 @@ function arm(side: 1 | -1) {
   return { g, hand };
 }
 
-const _X = new THREE.Vector3(1, 0, 0), _Y = new THREE.Vector3(0, 1, 0), _hq = new THREE.Quaternion();
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qh = new THREE.Quaternion(), _qf = new THREE.Quaternion(), _qt = new THREE.Quaternion(), _qu = new THREE.Quaternion();
+const _h = new THREE.Vector3(), _n = new THREE.Vector3(), _m = new THREE.Matrix4();
+/** an orthonormal frame: x along the axis, y the normal made square to it, z = -(x cross y) */
+function basis(axis: THREE.Vector3, normal: THREE.Vector3) {
+  const x = axis.clone().normalize();
+  let y = normal.clone().addScaledVector(x, -normal.dot(x));
+  if (y.lengthSq() < 1e-6) y = new THREE.Vector3(0, 1, 0).addScaledVector(x, -x.y);
+  y.normalize();
+  const z = new THREE.Vector3().crossVectors(x, y).negate();
+  return new THREE.Matrix4().makeBasis(x, y, z);
+}
+/** camera-space hand directions per pose: fingers H and palm normal N, right hand (the left one is mirrored in x) */
+const POSE: Record<string, { H: number[]; N: number[] }> = {
+  idle: { H: [-0.2, 0.45, -1], N: [-1, 0.1, 0.35] },      // relaxed, the palms facing each other
+  ball: { H: [-0.2, 0.35, -1], N: [-0.75, 0.66, 0] },      // the ball rests in the palm, turned up and in
+  aim: { H: [0.02, 0.25, -1], N: [-0.15, 1, 0.1] },        // palm up under the ball, held out
+  use: { H: [-0.12, -0.45, -1], N: [-0.3, -1, -0.15] },    // reaching down to put something down
+  lap: { H: [-0.12, -0.15, -1], N: [-0.45, -0.9, 0] },     // on the laptop's edges
+  throw: { H: [0, 1, -0.25], N: [0, 0.2, -1] },            // palm forward at the release
+};
+type PoseK = 'idle' | 'ball' | 'aim' | 'use' | 'lap' | 'throw';
+const _acc = { H: new THREE.Vector3(), N: new THREE.Vector3() }, _tv = new THREE.Vector3();
+function poseMix(ws: [PoseK, number][], mirror: boolean) {
+  _acc.H.set(0, 0, 0); _acc.N.set(0, 0, 0);
+  for (const [k, w] of ws) {
+    if (w <= 0) continue;
+    const p = POSE[k];
+    _acc.H.addScaledVector(_tv.set(p.H[0], p.H[1], p.H[2]).normalize(), w);
+    _acc.N.addScaledVector(_tv.set(p.N[0], p.N[1], p.N[2]).normalize(), w);
+  }
+  if (mirror) { _acc.H.x *= -1; _acc.N.x *= -1; }
+  return { H: _acc.H.clone().normalize(), N: _acc.N.clone().normalize() };
+}
 
 export interface LaptopScreen { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture }
 
@@ -61,9 +93,11 @@ export class FirstPerson {
   private screenMat: THREE.MeshBasicMaterial;
   /** 0 = put away, 1 = up and open */
   lapK = 0; lapWant = 0;
-  private up = 0; private upL = 0;
+  private ballK = 0; private upL = 0;
+  /** pose table (exposed for tuning) */
+  poses = POSE;
   /** first-person arm tuning (wrist targets in camera space, hand turn) */
-  tune = { x: 0.2, y: -0.22, z: -0.5, yaw: 0.9, roll: 0.0, ax: 0.19, ay: -0.13, az: -0.5, aroll: 2.6 };
+  tune = { x: 0.2, y: -0.28, z: -0.52, ax: 0.17, ay: -0.15, az: -0.48 };
   private bob = 0; private wind = 0; private throwT = -1; private useK = 0; private lastYaw = 0; private sway = new THREE.Vector2();
   typing = false;
 
@@ -120,25 +154,46 @@ export class FirstPerson {
     this.santa = { box, body, rig, anim, held };
     this.L.g.visible = this.R.g.visible = false;
   }
-  private ikArm(side: 'L' | 'R', wrist: THREE.Vector3, roll = 0, yaw = 0) {
-    const { rig } = this.santa!, B = rig.bones;
+  /** rest bases of the arm bones: bone axis, palm normal (palm down, turned 0.6 rad forward), as in the animator */
+  private bind = (['L', 'R'] as const).map((sd) => ({ sd } as { sd: 'L' | 'R'; u?: THREE.Matrix4; f?: THREE.Matrix4; h?: THREE.Matrix4 }));
+  private bindOf(side: 'L' | 'R') {
+    const b = this.bind[side === 'L' ? 0 : 1];
+    if (!b.h) {
+      const B = this.santa!.rig.bones, s = side === 'L' ? 1 : -1, N0 = new THREE.Vector3(0, -Math.cos(0.6), Math.sin(0.6));
+      b.u = basis(B['foreArm' + side].position.clone().normalize(), N0).transpose();
+      b.f = basis(B['hand' + side].position.clone().normalize(), N0).transpose();
+      b.h = basis(new THREE.Vector3(s, 0, 0), N0).transpose();
+    }
+    return b as Required<typeof b>;
+  }
+  /** point one arm at a wrist position, the fingers along H and the palm facing N (all in camera space). The forearm
+   *  turns with the hand and the upper arm takes half of that turn, so the wrist and the sleeve never look wrung. */
+  private ikArm(side: 'L' | 'R', wrist: THREE.Vector3, H: THREE.Vector3, N: THREE.Vector3) {
+    const { rig } = this.santa!, B = rig.bones, bd = this.bindOf(side);
     const sp = B.spine, up = B['upperArm' + side], fo = B['foreArm' + side], ha = B['hand' + side];
+    // camera space -> spine space
+    const qc = sp.getWorldQuaternion(_q1).invert().multiply(this.root.getWorldQuaternion(_q2));
+    const h = _h.copy(H).applyQuaternion(qc).normalize(), n = _n.copy(N).applyQuaternion(qc).normalize();
     const T = sp.worldToLocal(this.root.localToWorld(wrist.clone()));
     const S0 = up.position, a = fo.position.length(), b = ha.position.length();
     const dv = T.clone().sub(S0); let d = dv.length(); const dir = dv.normalize();
     d = Math.min(a + b - 1e-3, Math.max(Math.abs(a - b) + 1e-3, d));
     const al = Math.acos(Math.min(1, Math.max(-1, (a * a + d * d - b * b) / (2 * a * d))));
     const sg = side === 'L' ? 1 : -1;
-    const pole = new THREE.Vector3(sg * 0.6, -1, -0.35);
+    // the elbow hangs down and out
+    const pole = new THREE.Vector3(sg * 0.7, -1, -0.2);
     const perp = pole.sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
     const u = dir.clone().multiplyScalar(Math.cos(al)).add(perp.multiplyScalar(Math.sin(al))).normalize();
-    up.quaternion.setFromUnitVectors(fo.position.clone().normalize(), u);
     const E = S0.clone().add(u.clone().multiplyScalar(a));
-    const f = T.sub(E).normalize().applyQuaternion(up.quaternion.clone().invert());
-    fo.quaternion.setFromUnitVectors(ha.position.clone().normalize(), f);
-    // roll the hand about the forearm (palm up to show what it holds)
-    const sg2 = side === 'L' ? -1 : 1;
-    ha.quaternion.setFromAxisAngle(_Y, yaw * sg2).multiply(_hq.setFromAxisAngle(_X, roll * sg2));
+    const f = T.clone().sub(E).normalize();
+    // the hand: fingers h, palm n; the forearm: along f with the palm's turn; the upper arm: along u, half the turn
+    const qH = _qh.setFromRotationMatrix(_m.multiplyMatrices(basis(h, n), bd.h));
+    const qF = _qf.setFromRotationMatrix(_m.multiplyMatrices(basis(f, n), bd.f));
+    const qT = _qt.setFromRotationMatrix(_m.multiplyMatrices(basis(u, n), bd.u));
+    const qU = _qu.setFromUnitVectors(fo.position.clone().normalize(), u).slerp(qT, 0.5);
+    up.quaternion.copy(qU);
+    fo.quaternion.copy(qU).invert().multiply(qF);
+    ha.quaternion.copy(qF).invert().multiply(qH);
   }
 
   /** start the throw animation (the ball leaves at the forward swing) */
@@ -167,22 +222,29 @@ export class FirstPerson {
     let tw = 0;
     if (this.throwT >= 0) { this.throwT += dt; const k = this.throwT; tw = k < 0.08 ? -k / 0.08 : k < 0.18 ? -1 + (k - 0.08) / 0.1 * 2.2 : Math.max(0, 1.2 - (k - 0.18) * 3); if (k > 0.6) this.throwT = -1; }
     this.wind += ((o.aiming ? 1 : 0) - this.wind) * Math.min(1, dt * 10);
-    // arms: rest pose lower left / lower right, out of the middle of the view
-    const away = lk;   // with the laptop up, the hands hold its sides
-    // the hands stay out of sight unless they are doing something
-    const busy = o.aiming || o.using > 0 || this.throwT >= 0 || lk > 0.05;
-    this.up += ((busy ? 1 : 0) - this.up) * Math.min(1, dt * (busy ? 12 : 5));
-    const low = (1 - this.up) * 0.45;
-    // the left hand only comes up to hold the laptop or to place something
-    const busyL = o.using > 0 || lk > 0.05;
-    this.upL += ((busyL ? 1 : 0) - this.upL) * Math.min(1, dt * (busyL ? 12 : 5));
-    const lowL = (1 - this.upL) * 0.45;
+    // arms: the right hand stays in view low at the right, palm turned in; it comes up to aim, and the left joins it
+    // to put things down and to hold the laptop's edges
+    const away = lk;
     const L = this.L.g, R = this.R.g;
-    const k = this.tune, w = this.wind;
-    L.position.set(-k.x + away * 0.06 + bx, k.y - lowL - away * 0.02 + by - this.useK * 0.04 + Math.sin(this.bob + 1) * 0.006 * amp, k.z * (1 - lowL * 1.6) - this.useK * 0.1);
-    R.position.set(k.x - away * 0.06 + bx + (k.ax - k.x) * w, k.y - low - away * 0.02 + by - this.useK * 0.04 + (k.ay - k.y) * w + tw * 0.05, k.z * (1 - low * 1.6) - this.useK * 0.1 + (k.az - k.z) * w - tw * 0.2);
+    const k = this.tune, w = this.wind, u = this.useK * (1 - lk);
+    const thr = this.throwT >= 0 ? Math.min(1, Math.abs(tw)) : 0;
+    const sw = Math.sin(this.bob + 1) * 0.006 * amp;
+    // idle -> laptop -> use, then the right hand's aim and throw on top
+    const lx = k.x - away * 0.05 - u * 0.06, ly = k.y + by - away * 0.0 - u * 0.05, lz = k.z - away * 0.06 - u * 0.08;
+    // the left hand only comes up to hold the laptop or to put something down; otherwise it hangs out of view
+    const busyL = o.using > 0 || lk > 0.05;
+    this.upL += ((busyL ? 1 : 0) - this.upL) * Math.min(1, dt * (busyL ? 10 : 5));
+    const lowL = 1 - this.upL;
+    L.position.set(-lx + bx - lowL * 0.05, ly + sw - lowL * 0.3, lz + lowL * 0.3);
+    R.position.set(lx + bx + (k.ax - lx) * w, ly - sw + (k.ay - ly) * w + tw * 0.05, lz + (k.az - lz) * w - tw * 0.2);
     // typing: fingers tap while the laptop is open
     if (this.typing && open > 0.9) { L.position.y += Math.max(0, Math.sin(t * 22)) * 0.006; R.position.y += Math.max(0, Math.sin(t * 19 + 1)) * 0.006; }
+    const idleW = Math.max(0, 1 - lk - u);
+    const hb = o.hasBall && lk < 0.3 ? 1 : 0;
+    this.ballK += (hb - this.ballK) * Math.min(1, dt * 8);
+    const poseL = poseMix([['idle', idleW], ['lap', lk], ['use', u]], true);
+    const rest = Math.max(0, idleW * (1 - w) * (1 - thr));
+    const poseR = poseMix([['idle', rest * (1 - this.ballK)], ['ball', rest * this.ballK], ['lap', lk * (1 - w)], ['use', u * (1 - w) * (1 - thr)], ['aim', w * (1 - thr)], ['throw', thr]], false);
     if (this.santa) {
       const { anim, rig, held, box } = this.santa;
       L.visible = R.visible = false; this.ball.visible = false;
@@ -190,11 +252,11 @@ export class FirstPerson {
       // no head (we are inside it) and no legs (the floor would cut them when crouching)
       for (const n of ['head', 'thighL', 'thighR']) rig.bones[n].scale.setScalar(1e-4);
       box.updateMatrixWorld(true);
-      this.ikArm('L', L.position, this.tune.roll, this.tune.yaw); this.ikArm('R', R.position, this.tune.roll + (this.tune.aroll - this.tune.roll) * this.wind, this.tune.yaw);
+      this.ikArm('L', L.position, poseL.H, poseL.N); this.ikArm('R', R.position, poseR.H, poseR.N);
       box.updateMatrixWorld(true);
       held.visible = o.hasBall && lk < 0.3 && !(this.throwT > 0.12);
     } else {
-      L.visible = R.visible = this.up > 0.02;
+      L.visible = R.visible = true;
       this.ball.visible = o.hasBall && lk < 0.3 && !(this.throwT > 0.12);
     }
   }
