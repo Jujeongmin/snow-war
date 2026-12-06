@@ -26,31 +26,41 @@ export function blob(w: number, d: number, k = 0.55) {
   return m;
 }
 
-/** awareness mark: a slim chevron that fills from the bottom (white, amber, red) */
+/** awareness mark: the state's badge (public/ui/awareness-*.webp) with a thin bar under it that fills as suspicion grows */
+type MarkState = 'calm' | 'asleep' | 'hearing' | 'sniffing' | 'suspicious' | 'searching' | 'alerted';
+const MARK_IMG: Partial<Record<MarkState, HTMLImageElement>> = {};
+function markImg(st: MarkState, onload: () => void) {
+  if (st === 'calm') return null;
+  let i = MARK_IMG[st];
+  if (!i) { i = MARK_IMG[st] = new Image(); i.src = `${import.meta.env.BASE_URL}ui/awareness-${st}.webp`; }
+  if (!i.complete) i.addEventListener('load', onload, { once: true });
+  return i.complete && i.naturalWidth ? i : null;
+}
 function makeMark() {
-  const c = document.createElement('canvas'); c.width = 64; c.height = 96;
+  const c = document.createElement('canvas'); c.width = 96; c.height = 128;
   const g = c.getContext('2d')!;
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-  sp.scale.set(0.16, 0.24, 1); sp.renderOrder = 20;
+  sp.scale.set(0.2, 0.267, 1); sp.renderOrder = 20;
   let last = -1, lastState = '';
+  const draw = (k: number, st: MarkState) => {
+    g.clearRect(0, 0, 96, 128);
+    const im = markImg(st, () => { last = -1; });
+    if (im) g.drawImage(im, 8, 0, 80, 80 * im.naturalHeight / im.naturalWidth);
+    if (st !== 'asleep' && k > 0.01) {
+      g.fillStyle = 'rgba(10,12,18,0.75)'; g.fillRect(14, 108, 68, 10);
+      g.fillStyle = st === 'alerted' ? '#ff4a3d' : k > 0.55 ? '#ffb020' : '#e6edf3'; g.fillRect(16, 110, 64 * Math.min(1, k), 6);
+    }
+    tex.needsUpdate = true;
+  };
   return {
     obj: sp,
-    set(k: number, state: 'calm' | 'heard' | 'sus' | 'alert') {
+    set(k: number, state: MarkState) {
+      sp.visible = state !== 'calm';
       const q = Math.round(k * 24) / 24;
-      sp.visible = state !== 'calm' || k > 0.02;
       if (q === last && state === lastState) return;
       last = q; lastState = state;
-      g.clearRect(0, 0, 64, 96);
-      const shape = () => { g.beginPath(); g.moveTo(32, 90); g.lineTo(8, 30); g.lineTo(20, 6); g.lineTo(44, 6); g.lineTo(56, 30); g.closePath(); };
-      g.lineWidth = 5; g.strokeStyle = 'rgba(10,12,18,0.85)'; shape(); g.stroke();
-      g.fillStyle = 'rgba(10,12,18,0.55)'; shape(); g.fill();
-      g.save(); shape(); g.clip();
-      const col = state === 'alert' ? '#ff3b30' : k > 0.55 ? '#ffb020' : '#f2f2f2';
-      g.fillStyle = col; const h = state === 'heard' && k < 0.05 ? 24 : 84 * k; g.fillRect(0, 90 - h, 64, h);
-      g.restore();
-      g.lineWidth = 2.5; g.strokeStyle = state === 'heard' ? '#f2f2f2' : col; shape(); g.stroke();
-      tex.needsUpdate = true;
+      draw(k, state);
     },
   };
 }
@@ -120,7 +130,8 @@ export class DogView {
     // bark: the jaw snaps
     if (d.state === 'bark') { this.barkT += dt; this.jaw.rotation.x = Math.max(0, Math.sin(this.barkT * 14)) * 0.5; }
     else this.jaw.rotation.x = 0;
-    const st = d.state === 'bark' ? 'alert' : d.sus > 0.02 ? 'sus' : d.state === 'listen' || d.state === 'investigate' || d.state === 'sniff' ? 'heard' : 'calm';
+    const st: MarkState = d.state === 'bark' ? 'alerted' : d.state === 'sniff' ? 'sniffing' : d.state === 'listen' ? 'hearing'
+      : d.state === 'investigate' || d.state === 'suspicious' ? (d.sus > 0.55 ? 'searching' : 'suspicious') : d.sus > 0.02 ? 'suspicious' : 'calm';
     this.mark.set(d.state === 'bark' ? 1 : d.sus, st);
   }
 }
@@ -164,8 +175,9 @@ export class KidView {
     this.head.rotation.y = this.look; this.head.rotation.x = k.state === 'awake' ? 0.1 : -0.1;
     // eyes shut while asleep
     for (const e of this.head.children) if (e.name === 'eye') e.scale.y = k.state === 'awake' ? 1 : 0.15;
-    const st = sim.phase === 'caught' && sim.caughtBy === 'kid' ? 'alert' : k.state === 'awake' ? (k.sus > 0.02 ? 'sus' : 'heard') : k.wake > 0.1 ? 'heard' : 'calm';
-    this.mark.set(st === 'alert' ? 1 : k.state === 'awake' ? k.sus : Math.min(0.5, k.wake * 0.5), st);
+    const st: MarkState = sim.phase === 'caught' && sim.caughtBy === 'kid' ? 'alerted' : k.state === 'awake' ? (k.sus > 0.02 ? 'searching' : 'suspicious')
+      : k.state === 'stir' || k.wake > 0.1 ? 'asleep' : 'calm';
+    this.mark.set(st === 'alerted' ? 1 : k.state === 'awake' ? k.sus : Math.min(0.5, k.wake * 0.5), st);
     void S;
   }
 }
