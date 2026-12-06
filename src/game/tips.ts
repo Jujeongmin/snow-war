@@ -28,9 +28,12 @@ export function createTips(el: HTMLElement) {
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch { /* private mode */ } };
   return {
     reset() { cur = null; el.classList.remove('on'); quietUntil = 0; },
-    update(m: Match, me: Player | undefined, touch: boolean, enabled: boolean) {
+    /** `hold`: something else is on screen in that spot (a big message): the tip steps aside until it is gone */
+    update(m: Match, me: Player | undefined, touch: boolean, enabled: boolean, hold = false) {
       if (!me || !enabled) { if (cur) { cur = null; el.classList.remove('on'); } return; }
+      if (hold) { el.classList.remove('on'); if (cur) shownAt = m.t; else quietUntil = Math.max(quietUntil, m.t + 0.6); return; }
       if (cur) {
+        el.classList.add('on');
         const finished = cur.done(m, me), stale = m.t - shownAt > 9;
         if (finished) { seen[cur.id] = 1; save(); }
         if (finished || stale) { cur = null; el.classList.remove('on'); quietUntil = m.t + 4; }

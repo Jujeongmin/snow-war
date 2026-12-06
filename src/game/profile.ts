@@ -53,7 +53,12 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMo
 function pickMissions(day: string): MissionState[] {
   let h = 0; for (const ch of day) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const pool = MISSIONS.map((m) => m.id), out: MissionState[] = [];
-  while (out.length < 3) { h = (h * 1103515245 + 12345) >>> 0; const id = pool.splice(h % pool.length, 1)[0]; out.push({ id, have: 0, done: false }); }
+  // at most one for the sack rule a day (it is played only when picked against bots)
+  const sack = ['ret1', 'cap1'];
+  while (out.length < 3) {
+    h = (h * 1103515245 + 12345) >>> 0; const id = pool.splice(h % pool.length, 1)[0]; out.push({ id, have: 0, done: false });
+    if (sack.includes(id)) for (const o of sack) { const i = pool.indexOf(o); if (i >= 0) pool.splice(i, 1); }
+  }
   return out;
 }
 

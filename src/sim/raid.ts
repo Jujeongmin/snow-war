@@ -115,9 +115,12 @@ export class RaidSim {
           const cx = Math.max(-mp.hx + 1.5, Math.min(mp.hx - 1.5, gx)), cz = Math.max(-mp.hz + 1.5, Math.min(mp.hz - 1.5, gz));
           i.path = this.nav.path(i.x, i.z, cx, cz); i.repath = m.t + 1.0 + this.rand() * 0.5;
         }
-        while (i.path.length > 1 && Math.hypot(i.path[0][0] - i.x, i.path[0][1] - i.z) < 0.6) i.path.shift();
+        // (a waypoint is passed only once it is reached: cutting the corner at half a metre walks an imp into the
+        // crate the way bends around, and there it stayed)
+        while (i.path.length > 1 && Math.hypot(i.path[0][0] - i.x, i.path[0][1] - i.z) < 0.3) i.path.shift();
         const wp = i.path[0];
-        if (wp && Math.hypot(wp[0] - i.x, wp[1] - i.z) > 0.5) { tx = wp[0]; tz = wp[1]; }
+        // (at the end of the way, on to the goal itself: the spot at the pile, or off the edge)
+        if (wp && (i.path.length > 1 || Math.hypot(wp[0] - i.x, wp[1] - i.z) > 0.5)) { tx = wp[0]; tz = wp[1]; }
       }
       const dx = tx - i.x, dz = tz - i.z, d = Math.hypot(dx, dz);
       if (d < 0.05) continue;

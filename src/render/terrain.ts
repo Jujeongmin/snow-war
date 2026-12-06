@@ -11,6 +11,8 @@ export interface Terrain {
   heightAt(x: number, z: number): number;
   /** how far inside the ice (x, z) is, in metres (0 on the shore and outside, at most 2) */
   iceDepth(x: number, z: number): number;
+  /** signed distance to the drawn shoreline: > 0 on the ice, < 0 on land (clamped to +-2) */
+  shore(x: number, z: number): number;
   /** 0..1: bare rock showing through the snow on the flanks of the high hills (also baked into the ground as aRock) */
   rockAt(x: number, z: number): number;
   ground: THREE.BufferGeometry;
@@ -19,12 +21,35 @@ export interface Terrain {
 
 const smooth01 = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: number; rock: number }): Terrain {
+/**
+ * The drawn outline of the frozen water. With `smooth` (the lake) the union of the map's ice rects becomes a natural
+ * shoreline: inner corners filled with a fillet, outer corners rounded and the edge wobbled by low noise, all within
+ * about 0.6 m of the rects the simulation slides on. Signed: < 0 on the ice.
+ */
+function iceField(map: MapDef, smooth: boolean) {
+  const rects = map.ice;
+  const sdBox = (x: number, z: number, r: MapDef['ice'][number], round: number) => {
+    const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, hx = (r.x1 - r.x0) / 2 - round, hz = (r.z1 - r.z0) / 2 - round;
+    const qx = Math.abs(x - cx) - hx, qz = Math.abs(z - cz) - hz;
+    return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - round;
+  };
+  if (!smooth) return (x: number, z: number) => Math.min(...rects.map((r) => sdBox(x, z, r, 0)));
+  const k = 1.6, round = 1.3;
+  const smin = (a: number, b: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+  return (x: number, z: number) => {
+    let d = 1e9;
+    for (const r of rects) d = d === 1e9 ? sdBox(x, z, r, round) : smin(d, sdBox(x, z, r, round));
+    return d + (vnoise3(x * 0.16, 4.2, z * 0.16) - 0.5) * 0.7 + (vnoise3(x * 0.55, 1.7, z * 0.55) - 0.5) * 0.2;
+  };
+}
+
+export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: number; rock: number; smoothIce?: boolean }): Terrain {
   const { hx, hz } = map;
   // ---- ice: a coarse mask and the distance to the shore ----
   const C = 0.25, nx = Math.ceil((hx * 2 + 8) / C), nz = Math.ceil((hz * 2 + 8) / C), ox = -hx - 4, oz = -hz - 4;
   const mask = new Uint8Array(nx * nz);
-  const inIce = (x: number, z: number) => map.ice.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1);
+  const field = map.ice.length ? iceField(map, !!opts.smoothIce) : () => 1;
+  const inIce = (x: number, z: number) => field(x, z) < 0;
   if (map.ice.length) for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) mask[j * nx + i] = inIce(ox + (i + 0.5) * C, oz + (j + 0.5) * C) ? 1 : 0;
   const RAD = 8; // cells
   /** signed distance to the shore: > 0 inside the ice, < 0 outside (clamped to +-2) */
@@ -86,13 +111,15 @@ export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: numbe
   };
 
   // ---- ground mesh: fine inside the bounds, growing cells out to the horizon ----
-  const fine = opts.mobile ? 1.0 : 0.5;
+  // (phones: a town square with a few smooth mounds holds its shape at 1.25 m; rolling country needs 1 m)
+  const fine = opts.mobile ? (opts.rolling > 0 ? 1.0 : 1.25) : 0.5;
   const axis = (h: number) => {
     const a: number[] = [];
     const n = Math.ceil((h + 4) / fine);
     for (let i = -n; i <= n; i++) a.push(i * fine);
     let step = fine, x = n * fine;
-    while (x < 260) { step = Math.min(40, step * 1.35); x += step; a.push(x); a.unshift(-x); }
+    // (phones: the denser fog hides everything past ~150 m)
+    while (x < (opts.mobile ? 170 : 260)) { step = Math.min(40, step * 1.35); x += step; a.push(x); a.unshift(-x); }
     return a;
   };
   const xs = axis(hx), zs = axis(hz), W = xs.length, D = zs.length;
@@ -117,7 +144,27 @@ export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: numbe
 
   // ---- ice mesh ----
   let ice: THREE.BufferGeometry | null = null;
-  if (map.ice.length) {
+  if (map.ice.length && opts.smoothIce) {
+    // a regular grid over the ice, reaching ~0.6 m under the snow bank so no gap shows where the ground dips
+    const cs = opts.mobile ? 0.75 : 0.5, bx0 = Math.min(...map.ice.map((r) => r.x0)) - 2, bx1 = Math.max(...map.ice.map((r) => r.x1)) + 2;
+    const bz0 = Math.min(...map.ice.map((r) => r.z0)) - 2, bz1 = Math.max(...map.ice.map((r) => r.z1)) + 2;
+    const gx = Math.ceil((bx1 - bx0) / cs), gz = Math.ceil((bz1 - bz0) / cs);
+    const P: number[] = [], Dd: number[] = [], I: number[] = [], vid = new Map<number, number>();
+    const vert = (i: number, j: number) => {
+      const key = j * (gx + 1) + i; let v = vid.get(key);
+      if (v === undefined) { const x = bx0 + i * cs, z = bz0 + j * cs; v = P.length / 3; vid.set(key, v); P.push(x, 0.012, z); Dd.push(Math.max(0, shore(x, z))); }
+      return v;
+    };
+    for (let j = 0; j < gz; j++) for (let i = 0; i < gx; i++) {
+      if (field(bx0 + (i + 0.5) * cs, bz0 + (j + 0.5) * cs) > 0.6) continue;
+      const a = vert(i, j), b = vert(i + 1, j), c = vert(i, j + 1), d = vert(i + 1, j + 1);
+      I.push(a, c, b, b, c, d);
+    }
+    ice = new THREE.BufferGeometry();
+    ice.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    ice.setAttribute('aShore', new THREE.Float32BufferAttribute(Dd, 1));
+    ice.setIndex(I); ice.computeVertexNormals(); ice.computeBoundingSphere();
+  } else if (map.ice.length) {
     const cut = (vals: number[]) => {
       const u = [...new Set(vals.map((v) => +v.toFixed(3)))].sort((a, b) => a - b), out: number[] = [];
       for (let i = 0; i < u.length - 1; i++) { const n = Math.max(1, Math.ceil((u[i + 1] - u[i]) / 1.0)); for (let k = 0; k < n; k++) out.push(u[i] + ((u[i + 1] - u[i]) * k) / n); }
@@ -140,5 +187,5 @@ export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: numbe
     ice.setAttribute('aShore', new THREE.Float32BufferAttribute(Dd, 1));
     ice.setIndex(I); ice.computeVertexNormals(); ice.computeBoundingSphere();
   }
-  return { heightAt, iceDepth, rockAt, ground, ice };
+  return { heightAt, iceDepth, shore, rockAt, ground, ice };
 }

@@ -209,6 +209,7 @@ function onEvents(evs: GameEvent[]) {
       case 'scoop': if (e.id === me.id) { audio.scoop(); const p = me; fx.burst([p.x + Math.sin(p.face) * 0.4, p.y + 0.1, p.z + Math.cos(p.face) * 0.4], 4, SNOW, 1.2, 0.4, 5, 0.08); } break;
       case 'respawn': if (e.id === me.id) { const p = me; cam.snap(p, p.yaw); } break;
       case 'empty': if (e.id === me.id) hud.noSnow(); break;
+      case 'wallNo': if (e.id === me.id) { hud.noWall(); audio.land(3); } break;
       case 'overtime': hud.msg(`연장전<small>먼저 ${m.rule === 'tdm' ? '쓰러뜨리는' : '득점하는'} 팀이 이겨요</small>`, 2.5); audio.bell(520, 0.5); break;
       case 'phase': if (e.phase === 'play') { hud.msg(teamMatch(s) ? `시작<small>${goalText(m.rule, m.toWin)}</small>` : '시작', teamMatch(s) ? 2.2 : 1); audio.bell(880, 0.5); } else if (e.phase === 'over') {
         const w = m.winner; hud.msg(w === -1 ? '무승부' : w === me.team ? '승리' : '패배', 3); if (w === me.team) audio.fanfare();
@@ -278,8 +279,11 @@ function draw(dt: number) {
     }
     drawArc(me, m);
     session.render?.(dt, m.t);
-    tips.update(m, me, input.read(0).touch, session.kind === 'bots' || session.kind === 'quick');
-    hud.update(dt, m, me, camera, { board: boardHeld || m.phase === 'over', ...session.hud() });
+    // (only while playing: the results screen has the HUD put away)
+    if (mode === 'play') {
+      tips.update(m, me, input.read(0).touch, session.kind === 'bots' || session.kind === 'quick', hud.msgOn);
+      hud.update(dt, m, me, camera, { board: boardHeld || m.phase === 'over', ...session.hud() });
+    }
     input.setCarry(me.carrying !== -1);
     $('net').textContent = session.status ? session.status() : '';
   } else {
@@ -299,6 +303,8 @@ function draw(dt: number) {
 
 const fxP = { pos: [0, -50, 0], vel: [0, 0, 0], ground: false, sliding: false, ice: false, climb: false, grapple: null };
 const fxInfo = { events: [] as unknown[], onStep: () => audio.step(5, false) };
+/** the height arena.makeWall() models a snow wall at (it is stretched to the wall's real height) */
+const WALL_MESH_H = 1.25;
 function syncWalls(list: Wall[], t: number) {
   const live = new Set<number>();
   for (const w of list) {
@@ -307,7 +313,7 @@ function syncWalls(list: Wall[], t: number) {
     if (!o && arena) { o = arena.makeWall(); o.position.set(w.x, w.y, w.z); o.rotation.y = w.yaw; scene.add(o); walls.set(w.id, o); }
     if (!o || !arena) continue;
     const grow = Math.min(1, (t - w.born) / 0.18), melt = Math.min(1, Math.max(0, (w.until - t) / 2));
-    o.scale.set(1, Math.max(0.05, grow * melt) * (w.o.h - w.y) / R.wallH, 1); // on a slope the wall is taller at its low end
+    o.scale.set(1, Math.max(0.05, grow * melt) * (w.o.h - w.y) / WALL_MESH_H, 1); // on a slope the wall is taller at its low end
     arena.setWallDamage(o, w.hp / R.wallHp);
   }
   for (const [id, o] of walls) if (!live.has(id)) { scene.remove(o); walls.delete(id); }
@@ -373,8 +379,10 @@ function openSetup(kind: ModeKind) {
   const draw = () => {
     // online rooms all play one rule for now; against bots the player picks
     const rule = kind === 'quick' ? 'tdm' : lastSetup.rule;
-    opts($('optRule'), kind === 'quick' ? RULE_LIST.slice(0, 1) : RULE_LIST, rule, (v) => { if (kind !== 'quick') lastSetup.rule = v as Rule; draw(); });
-    $('ruleDesc').textContent = `${goalText(rule, RULES[rule].toWin)} · ${clock(RULES[rule].time)}`;
+    // (one rule only: no choice to show, just what it is)
+    $('optRule').style.display = kind === 'quick' ? 'none' : '';
+    if (kind !== 'quick') opts($('optRule'), RULE_LIST, rule, (v) => { lastSetup.rule = v as Rule; draw(); });
+    $('ruleDesc').textContent = `${kind === 'quick' ? RULES[rule].name + ' · ' : ''}${goalText(rule, RULES[rule].toWin)} · ${clock(RULES[rule].time)}`;
     opts($('optSkill'), SKILLS, lastSetup.skill, (v) => { lastSetup.skill = v as Skill; draw(); });
     opts($('optMap'), MAP_LIST, lastSetup.map, (v) => { lastSetup.map = v; draw(); });
     const lv = levelOf(profile.xp).level;
@@ -419,6 +427,8 @@ function showResults() {
   if (!session || mode !== 'play') return;
   const r = session.result(), m = session.match;
   mode = 'result'; input.unlock();
+  // the in-game HUD (table, scores, bars, markers, tips, messages) is not left standing behind the results
+  document.body.classList.remove('playing'); $('board').classList.remove('on'); hud.clearMsg(); tips.reset();
   const t = { ...r.tally, hitsFull: tally?.hitsFull || 0 };
   const reward = applyGame(profile, t);
   import('./game/board.ts').then(({ board }) => {

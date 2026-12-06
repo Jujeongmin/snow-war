@@ -4,7 +4,7 @@
 // each client for its own player and the server owns health, sacks and score (see net/).
 import { R, RULES, BALLS, PTS, launch } from './rules.ts';
 import type { BallType, Rule } from './rules.ts';
-import { pushOut, ceilingAt, sphereHit, onIce, pileAt, box, groundAt, standAt, STEP } from './map.ts';
+import { pushOut, ceilingAt, sphereHit, onIce, pileAt, box, groundAt, standAt, segment, STEP } from './map.ts';
 import type { MapDef, Obstacle, Box } from './map.ts';
 
 export type Team = 0 | 1;
@@ -45,7 +45,7 @@ export type GameEvent =
   | { e: 'pickup'; id: string; team: Team } | { e: 'drop'; id: string; team: Team } | { e: 'return'; id: string | null; team: Team }
   | { e: 'capture'; id: string; team: Team } | { e: 'dash'; id: string } | { e: 'tackle'; id: string; by: string }
   | { e: 'respawn'; id: string } | { e: 'jump'; id: string } | { e: 'land'; id: string; v: number } | { e: 'scoop'; id: string }
-  | { e: 'phase'; phase: Phase } | { e: 'overtime' } | { e: 'empty'; id: string };
+  | { e: 'phase'; phase: Phase } | { e: 'overtime' } | { e: 'empty'; id: string } | { e: 'wallNo'; id: string };
 
 export interface MatchOptions {
   map: MapDef;
@@ -264,7 +264,9 @@ export class Match {
     // bump the head on a floor above
     if (p.vy > 0) { const c = ceilingAt(obs, p.x, p.z, headWas, R.radius); if (p.y + R.height > c) { p.y = c - R.height; p.vy = 0; } }
     // walking steps up; falling onto a top lands on it even if the feet dipped a little below it this frame
-    pushOut(obs, p, R.radius, R.height, p.ground ? STEP : p.vy < 0 ? 0.3 : 0);
+    // (again while it touched something: out of one wall in a corner can be into the other)
+    const step = p.ground ? STEP : p.vy < 0 ? 0.3 : 0;
+    for (let k = 0; k < 3 && pushOut(obs, p, R.radius, R.height, step); k++);
     p.x = Math.max(-this.map.hx + R.radius, Math.min(this.map.hx - R.radius, p.x));
     p.z = Math.max(-this.map.hz + R.radius, Math.min(this.map.hz - R.radius, p.z));
     const floor = standAt(this.map, obs, p.x, p.z, p.y, R.radius);
@@ -280,7 +282,13 @@ export class Match {
       const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz), m = R.radius * 2;
       if (d < m && d > 1e-6 && Math.abs(p.y - q.y) < 1) { const k = (m - d) / d * 0.5; p.x += dx * k; p.z += dz * k; pushed = true; }
     }
-    if (pushed) this.feet(p, obs);
+    // a shove never puts a body into a wall: out of the solid things again, then onto the surface there
+    if (pushed) {
+      for (let k = 0; k < 2 && pushOut(obs, p, R.radius, R.height, p.ground ? STEP : 0); k++);
+      p.x = Math.max(-this.map.hx + R.radius, Math.min(this.map.hx - R.radius, p.x));
+      p.z = Math.max(-this.map.hz + R.radius, Math.min(this.map.hz - R.radius, p.z));
+      this.feet(p, obs);
+    }
   }
   /** after a shove from the side: feet on the ground stay on the surface they are on, and nobody ends up in a hill */
   private feet(p: Player, obs: Obstacle[]) {
@@ -418,35 +426,77 @@ export class Match {
   // ---------------- snow walls ----------------
   private buildWall(p: Player) {
     // walls are packed from the snow on the ground: not up on a roof, a floor or a bridge
-    if (p.y - groundAt(this.map, p.x, p.z) > 0.05) return;
     const fx = Math.sin(p.face), fz = Math.cos(p.face);
     const x = p.x + fx * R.wallDist, z = p.z + fz * R.wallDist;
-    if (!this.placeWall(p, x, z, p.face)) return;
+    if (p.y - groundAt(this.map, p.x, p.z) > 0.05 || !this.placeWall(p, x, z, p.face)) {
+      // (said once in a while, not on every press)
+      if (this.t - (this.lastNoWall.get(p.id) ?? -9) > 0.8) { this.lastNoWall.set(p.id, this.t); this.events.push({ e: 'wallNo', id: p.id }); }
+      return;
+    }
     p.snow -= R.wallCost; p.wallReady = this.t + R.wallCool;
   }
-  /** a wall at a spot (also the host placing a guest's wall); false when the spot is blocked */
+  private lastNoWall = new Map<string, number>();
+  /**
+   * a wall at a spot (also the host placing a guest's wall), or null when there is no room for it. The whole wall
+   * has to stand clear of the map and of the other snow walls; where it does not, it is tried a little closer to
+   * the one building it. Someone standing where it goes is nudged out of it, but only to a spot where they fit
+   */
   placeWall(p: Player, x: number, z: number, yaw: number): Wall | null {
-    const { o, y } = wallBox(this.map, x, z, yaw);
-    // not inside something else or out of the arena
-    if (Math.abs(x) > this.map.hx - 1 || Math.abs(z) > this.map.hz - 1) return null;
-    if (sphereHit(this.map.obstacles, x, groundAt(this.map, x, z) + 0.5, z, 0.5)) return null;
-    p.stats.walls++;
-    const mine = this.walls.filter((w) => w.owner === p.id);
-    if (mine.length >= R.wallMax) this.breakWall(mine[0]);
-    const w: Wall = { id: this.nextId++, team: p.team, owner: p.id, x, y, z, yaw, hp: R.wallHp, until: this.t + R.wallLife, born: this.t, o };
-    this.walls.push(w);
-    // anyone standing in it is nudged out
-    const obs = this.obstacles();
-    for (const q of this.players) if (pushOut([o], q, R.radius, R.height)) this.feet(q, obs);
-    this.events.push({ e: 'wall', id: p.id, wall: w });
-    return w;
+    const bx = -Math.sin(yaw), bz = -Math.cos(yaw);
+    for (const back of WALL_BACK) {
+      const wx = x + bx * back, wz = z + bz * back;
+      const { o, y, rise } = wallBox(this.map, wx, wz, yaw);
+      // not out of the arena, nor across a slope too steep to pack snow on
+      if (Math.abs(wx) > this.map.hx - 1 || Math.abs(wz) > this.map.hz - 1 || rise > WALL_SLOPE) continue;
+      // not into a house wall, a stair, a fence or a tree, nor into another snow wall (a little air between them)
+      if (this.solid.some((q) => cuts(o, y, q, 0.03)) || this.walls.some((w) => cuts(o, y, w.o, -0.08))) continue;
+      const moves = this.nudges(o);
+      if (!moves) continue;
+      p.stats.walls++;
+      const mine = this.walls.filter((w) => w.owner === p.id);
+      if (mine.length >= R.wallMax) this.breakWall(mine[0]);
+      const w: Wall = { id: this.nextId++, team: p.team, owner: p.id, x: wx, y, z: wz, yaw, hp: R.wallHp, until: this.t + R.wallLife, born: this.t, o };
+      this.walls.push(w);
+      const obs = this.obstacles();
+      for (const [q, nx, nz] of moves) { q.x = nx; q.z = nz; this.feet(q, obs); }
+      this.events.push({ e: 'wall', id: p.id, wall: w });
+      return w;
+    }
+    return null;
+  }
+  /**
+   * where everyone standing in a new wall `o` is moved to: straight out of it by the nearest face, and only when
+   * they fit there (nothing else around them, inside the arena). Null when someone would not fit: no wall then
+   */
+  private nudges(o: Box): [Player, number, number][] | null {
+    const out: [Player, number, number][] = [];
+    let obs: Obstacle[] | null = null;
+    for (const q of this.players) {
+      if (!q.alive) continue;
+      const c = { x: q.x, y: q.y, z: q.z };
+      if (!pushOut([o], c, R.radius, R.height)) continue;
+      obs ??= this.obstacles();
+      if (Math.abs(c.x) > this.map.hx - R.radius || Math.abs(c.z) > this.map.hz - R.radius) return null;
+      // (fits: nothing else there would push the body anywhere)
+      const t = { ...c };
+      pushOut(obs, t, R.radius, R.height, q.ground ? STEP : 0);
+      if (Math.hypot(t.x - c.x, t.z - c.z) > 0.01) return null;
+      out.push([q, c.x, c.z]);
+    }
+    return out;
   }
   private hitWall(w: Wall, b: Ball) {
     w.hp -= BALLS[b.type].breaksWall ? w.hp : 1;
     if (b.team !== w.team) { const owner = this.get(w.owner); if (owner) owner.score += PTS.wallBlock; }
     if (w.hp <= 0) this.breakWall(w); else this.events.push({ e: 'wallHit', wall: w });
   }
-  breakWall(w: Wall) { this.walls = this.walls.filter((x) => x !== w); this.events.push({ e: 'wallBreak', wall: w }); }
+  breakWall(w: Wall) {
+    this.walls = this.walls.filter((x) => x !== w); this.events.push({ e: 'wallBreak', wall: w });
+    // a sack dropped on top of the wall comes down with it
+    for (const s of this.sacks) if (s.state === 'dropped' && s.y > w.y + 0.05 && sphereHit([w.o], s.x, w.o.h - 0.1, s.z, 0.35)) {
+      s.y = standAt(this.map, this.obstacles(), s.x, s.z, s.y + 0.1, 0.3);
+    }
+  }
   private stepWalls() { for (const w of this.walls) if (this.t >= w.until) this.breakWall(w); }
 
   // ---------------- sacks ----------------
@@ -454,7 +504,11 @@ export class Match {
     if (this.opts.onHit || this.opts.free || this.rule !== 'sack') return; // online: the server rules on sacks
     for (const s of this.sacks) {
       if (s.state === 'carried') continue;
-      if (Math.hypot(p.x - s.x, p.z - s.z) > R.pickR || Math.abs(p.y - s.y) > 1.2) continue;
+      if (Math.hypot(p.x - s.x, p.z - s.z) > R.pickR || Math.abs(p.y - s.y) > 1.4) continue; // (reach: a sack up on a snow wall too)
+      // nothing in between: not through a house wall or a floor (low down, or an arm reaching over a fence or the
+      // edge of a wall top)
+      const obs = this.obstacles();
+      if (segment(obs, p.x, p.y + 0.5, p.z, s.x, s.y + 0.35, s.z) < 1 && segment(obs, p.x, p.y + 1.6, p.z, s.x, s.y + 0.35, s.z) < 1) continue;
       if (s.team !== p.team && p.carrying === -1 && this.t >= p.dropLockUntil) {
         s.state = 'carried'; s.carrier = p.id; p.carrying = s.team;
         p.score += PTS.pickup; p.stats.pickups++;
@@ -478,9 +532,16 @@ export class Match {
   dropSack(p: Player, pass: boolean) {
     const s = this.sacks[p.carrying as Team]; if (!s) return;
     p.carrying = -1; s.state = 'dropped'; s.carrier = null; s.x = p.x; s.z = p.z; s.droppedAt = this.t;
-    // a dropped sack lands clear of walls, on whatever floor is under the carrier
+    // a dropped sack lands on whatever floor is under the carrier, clear of anything that rises above that floor
+    // (walls, and on a stair the next step up), on the floor it ends up over
     const obs = this.obstacles(), q = { x: s.x, y: standAt(this.map, obs, s.x, s.z, p.y + 0.1, 0.3), z: s.z };
-    pushOut(obs, q, 0.4, 1, STEP); s.x = q.x; s.z = q.z; s.y = standAt(this.map, obs, q.x, q.z, q.y + 0.1, 0.3);
+    for (let k = 0; k < 3; k++) {
+      const moved = pushOut(obs, q, 0.4, 0.6);
+      q.x = Math.max(-this.map.hx + 0.4, Math.min(this.map.hx - 0.4, q.x)); q.z = Math.max(-this.map.hz + 0.4, Math.min(this.map.hz - 0.4, q.z));
+      q.y = standAt(this.map, obs, q.x, q.z, q.y + 0.05, 0.3);
+      if (!moved) break;
+    }
+    s.x = q.x; s.z = q.z; s.y = q.y;
     this.events.push({ e: 'drop', id: p.id, team: s.team });
     void pass;
   }
@@ -504,13 +565,45 @@ export class Match {
   drain(): GameEvent[] { const e = this.events; this.events = []; return e; }
 }
 
+/** the steepest ground a snow wall is packed on: the ground under it differs by at most this much */
+export const WALL_SLOPE = 1.2;
+/** how much closer to the one building it a wall is tried when the spot in front is taken */
+const WALL_BACK = [0, 0.25, 0.5, 0.75];
 /**
- * the solid box of a snow wall at a spot, and the height its foot is at. The wall runs across `yaw`; on a slope it
- * stands on the lowest ground under it and reaches its full height above the ground at its middle.
+ * the solid box of a snow wall at a spot, the height its foot is at, and how much the ground under it rises. The
+ * wall runs across `yaw`. It stands on the lowest ground under it and its top is R.wallH above the highest, out of
+ * reach of a standing jump from beside it (on a slope it is taller at its low end; from well up a steep slope a
+ * running jump still clears it, as it clears anything else that low)
  */
-export function wallBox(map: MapDef, x: number, z: number, yaw: number): { o: Box; y: number } {
-  const o = box(x, z, R.wallW, R.wallD, R.wallH, 'wall', yaw), ex = o.hw * o.c, ez = -o.hw * o.s;
-  const mid = groundAt(map, x, z), y = Math.min(mid, groundAt(map, x + ex, z + ez), groundAt(map, x - ex, z - ez));
-  o.h = mid + R.wallH;
-  return { o, y };
+export function wallBox(map: MapDef, x: number, z: number, yaw: number): { o: Box; y: number; rise: number } {
+  const o = box(x, z, R.wallW, R.wallD, R.wallH, 'wall', yaw);
+  // (u along the wall, v across it, in metres from its middle)
+  const at = (u: number, v: number) => groundAt(map, x + o.c * u + o.s * v, z - o.s * u + o.c * v);
+  let lo = Infinity, hi = -Infinity;
+  for (const u of [-1, -0.5, 0, 0.5, 1]) for (const v of [-1, 0, 1]) { const g = at(u * o.hw, v * o.hd); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+  o.h = hi + R.wallH;
+  return { o, y: lo, rise: hi - lo };
+}
+
+/**
+ * does a box `o` standing from height y cut into obstacle q by more than `tol` (a negative tol: or come closer to it
+ * than that)? The footprints are tested on the four edge directions of the two (separating axes)
+ */
+export function cuts(o: Box, y: number, q: Obstacle, tol: number): boolean {
+  if (q.y0 >= o.h - tol || q.h <= y + tol) return false;
+  if (q.kind === 'cyl') {
+    const dx = q.x - o.x, dz = q.z - o.z, lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c;
+    const ex = Math.abs(lx) - o.hw, ez = Math.abs(lz) - o.hd;
+    if (ex <= 0 && ez <= 0) return true;
+    return Math.hypot(Math.max(ex, 0), Math.max(ez, 0)) < q.r - tol;
+  }
+  const dx = q.x - o.x, dz = q.z - o.z;
+  // each box's local x and z axes in world space
+  const axes = [[o.c, -o.s], [o.s, o.c], [q.c, -q.s], [q.s, q.c]];
+  for (const [nx, nz] of axes) {
+    const ro = o.hw * Math.abs(o.c * nx - o.s * nz) + o.hd * Math.abs(o.s * nx + o.c * nz);
+    const rq = q.hw * Math.abs(q.c * nx - q.s * nz) + q.hd * Math.abs(q.s * nx + q.c * nz);
+    if (Math.abs(dx * nx + dz * nz) >= ro + rq - tol) return false;
+  }
+  return true;
 }

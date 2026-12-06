@@ -142,7 +142,7 @@ function woodpile(ctx: Ctx, K: Kit, hw: number, hd: number, h: number) {
   for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) {
     const x = -hw + 0.1 + (i + 0.5) * step, y = rr + j * rr * 2, c = lerpC(0x7a5232, 0x5a3c26, R.next());
     K.g('std', G.cyl8, T(x, y, R.range(-0.03, 0.03), 0, rr * 0.98, hd * 2 - 0.08, rr * 0.98, Math.PI / 2, 0), c);
-    for (const s of [-1, 1]) K.g('std', G.cyl8, T(x, y, s * (hd - 0.035 + R.range(-0.03, 0)), 0, rr * 0.8, 0.012, rr * 0.8, Math.PI / 2, 0), 0xc9a878);
+    for (const s of [-1, 1]) K.g('std', ctx.mobile ? G.cyl6 : G.cyl8, T(x, y, s * (hd - 0.035 + R.range(-0.03, 0)), 0, rr * 0.8, 0.012, rr * 0.8, Math.PI / 2, 0), 0xc9a878);
   }
   for (const s of [-1, 1]) K.box('std', s * (hw - 0.05), h / 2, 0, 0.1, h, 0.12, P.woodDark);
   K.rbox('snow', 0, h + 0.01, 0, hw * 2 - 0.04, 0.12, hd * 2 - 0.02, 0.055, P.snow);

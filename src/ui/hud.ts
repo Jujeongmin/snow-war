@@ -20,6 +20,8 @@ export class Hud {
   }
   msg(html: string, secs = 2) { const e = $('msg'); e.innerHTML = html; e.classList.add('on'); this.msgT = secs; }
   clearMsg() { $('msg').classList.remove('on'); this.msgT = 0; }
+  /** a big message is up (first-play tips wait for it to go) */
+  get msgOn() { return this.msgT > 0; }
   feed(html: string) {
     const d = document.createElement('div'); d.innerHTML = html; this.feedEl.prepend(d);
     while (this.feedEl.children.length > 5) this.feedEl.lastElementChild!.remove();
@@ -28,8 +30,12 @@ export class Hud {
   name(p: Player | undefined) { return p ? `<span class="${p.team ? 'g' : 'r'}">${esc(p.name)}</span>` : '?'; }
   hurt() { $('hurt').classList.add('on'); this.hurtT = 0.12; }
   hitMark(ko: boolean) { const c = $('cross'); c.classList.remove('hit', 'ko'); c.classList.add(ko ? 'ko' : 'hit'); this.hitT = ko ? 0.4 : 0.18; }
-  noSnow() { $('ammoTip').classList.add('on'); this.tipT = 1.6; }
-  setTouch(on: boolean) { $('ammoTip').textContent = on ? '눈이 없어요. 모으기 버튼을 누르고 있으면 모읍니다' : '눈이 없어요. R을 누르고 있으면 모읍니다'; }
+  private noSnowText = '눈이 없어요. R을 누르고 있으면 모읍니다';
+  noSnow() { this.tip(this.noSnowText); }
+  /** a snow wall was asked for where none fits */
+  noWall() { this.tip('여기에는 눈벽을 세울 수 없어요'); }
+  private tip(text: string) { const e = $('ammoTip'); e.textContent = text; e.classList.add('on'); this.tipT = 1.6; }
+  setTouch(on: boolean) { this.noSnowText = on ? '눈이 없어요. 모으기 버튼을 누르고 있으면 모읍니다' : '눈이 없어요. R을 누르고 있으면 모읍니다'; }
 
   update(dt: number, m: Match, me: Player, cam: THREE.Camera, opts: { board: boolean; free?: boolean; clockText?: string; sub?: string }) {
     if (this.msgT > 0) { this.msgT -= dt; if (this.msgT <= 0) $('msg').classList.remove('on'); }
@@ -81,7 +87,7 @@ export class Hud {
       const s = m.sacks[i], own = s.team === me.team;
       const carrier = s.carrier ? m.get(s.carrier) : null;
       if (carrier === me) { el.style.display = 'none'; continue; }
-      this.v.set(s.x, (carrier ? carrier.y : 0) + 2.1, s.z).project(cam);
+      this.v.set(s.x, (carrier ? carrier.y : s.y) + 2.1, s.z).project(cam);
       const behind = this.v.z > 1;
       let x = (this.v.x * 0.5 + 0.5) * innerWidth, y = (-this.v.y * 0.5 + 0.5) * innerHeight;
       if (behind) { x = innerWidth - x; y = innerHeight - 30; }

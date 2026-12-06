@@ -399,7 +399,7 @@ test('two bots facing each other with no snow left scoop some instead of dancing
   assert.ok(ev.some((e) => e.e === 'throw'), 'and the fight goes on');
 });
 
-const SEEDS = [1, 2], captures: Record<string, number> = {};
+const SEEDS = [1, 2], captures: Record<string, number> = {}, level: Record<string, string[]> = {};
 // QUICK=1 leaves the long bot matches out
 const QUICK = process.env.QUICK === '1';
 for (const mapId of Object.keys(MAPS)) for (const rule of ['tdm', 'sack'] as Rule[]) for (const skill of ['easy', 'normal', 'hard'] as Skill[]) {
@@ -416,7 +416,10 @@ for (const mapId of Object.keys(MAPS)) for (const rule of ['tdm', 'sack'] as Rul
         assert.ok(m.winner === 0 || m.winner === 1, 'someone wins');
         assert.ok(Math.max(...m.score) === m.toWin || m.timeLeft <= 0 || m.overtime, 'at the target or at the clock');
         assert.ok(!r.events.pickup && !r.events.capture, 'no sacks in a deathmatch');
-      } else assert.equal(m.score[0] + m.score[1], r.events.capture || 0, 'the score is the captures');
+      } else {
+        assert.equal(m.score[0] + m.score[1], r.events.capture || 0, 'the score is the captures');
+        if (m.score[0] === m.score[1]) (level[mapId] ??= []).push(`${skill} ${seed}: ${m.score.join(':')}`);
+      }
     }
     console.log(`   ${scores.join(', ')}; knock-outs ${sum.ko}, throws ${sum.throw}, hits ${sum.hit}, walls ${sum.wall || 0}${rule === 'sack' ? `, pickups ${sum.pickup || 0}, captures ${sum.capture || 0}` : ''}; longest halt ${still.toFixed(1)}s, around one spot ${pocket.toFixed(1)}s`);
     assert.ok(sum.throw > 60 * SEEDS.length && sum.hit > 15 * SEEDS.length, 'bots throw and hit');
@@ -429,7 +432,13 @@ for (const mapId of Object.keys(MAPS)) for (const rule of ['tdm', 'sack'] as Rul
     captures[mapId] = (captures[mapId] || 0) + (sum.capture || 0);
   });
 }
-for (const mapId of Object.keys(MAPS)) if (!QUICK) test(`${mapId}: sacks are carried home`, () => assert.ok(captures[mapId] >= 3, 'captures in six matches: ' + captures[mapId]));
+for (const mapId of Object.keys(MAPS)) if (!QUICK) test(`${mapId}: sacks are carried home, and few sack matches end level`, () => {
+  const lv = level[mapId] ?? [];
+  console.log(`   captures ${captures[mapId]} in six matches; level ${lv.length}${lv.length ? ` (${lv.join(', ')})` : ''}`);
+  assert.ok(captures[mapId] >= 4, 'captures in six matches: ' + captures[mapId]);
+  // (a level result now and then is fine; six minutes of 0:0 every other match is not)
+  assert.ok(lv.length <= 2 && lv.filter((x) => x.endsWith(' 0:0')).length <= 1, 'level results: ' + lv.join(', '));
+});
 
 if (!QUICK) test('four a side works the same (the team size is a number)', () => {
   for (const [mapId, rule] of [['plaza', 'tdm'], ['lake', 'sack']] as [string, Rule][]) {

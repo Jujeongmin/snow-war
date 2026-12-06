@@ -62,12 +62,18 @@ export function buildSky(scene: THREE.Scene, opts: { snow?: number } = {}) {
         return mix(mix(h(n), h(n + 1.), f.x), mix(h(n + 57.), h(n + 58.), f.x), f.y); }
       void main(){
         float x = vUv.x * 10.;
+        // a slow warp so the curtain folds instead of repeating, then two octaves of rays with uneven spacing
+        float warp = noise(vec2(x * 0.35 + uTime * 0.02, 3.7)) * 2.4;
         float wave = noise(vec2(x * 0.6 + uTime * 0.05, uTime * 0.03)) * 0.35;
-        float band = smoothstep(0.0, 0.25, vUv.y - wave * 0.3) * (1. - smoothstep(0.25, 1., vUv.y));
-        float streak = 0.55 + 0.45 * noise(vec2(x * 6. + uTime * 0.2, 1.));
+        float lowEdge = 0.08 + 0.22 * noise(vec2(x * 2.5 + warp, 7.1));
+        float band = smoothstep(lowEdge, lowEdge + 0.22, vUv.y - wave * 0.3) * (1. - smoothstep(0.3, 1., vUv.y));
+        float rays = 0.6 * noise(vec2((x + warp) * 1.7 + uTime * 0.08, 1.)) + 0.4 * noise(vec2((x + warp * 0.6) * 4.3 - uTime * 0.05, 5.));
+        float streak = smoothstep(0.25, 0.95, rays);
+        float amp = 0.25 + 0.75 * smoothstep(0.15, 0.7, noise(vec2(x * 0.4 + 11.3, uTime * 0.01)));
         vec3 c = mix(vec3(0.1, 1.0, 0.55), vec3(0.55, 0.2, 1.0), smoothstep(0.35, 0.95, vUv.y));
         float edge = smoothstep(0., 0.15, vUv.x) * smoothstep(1., 0.85, vUv.x);
-        gl_FragColor = vec4(c * band * streak * edge * 1.1 * uFade, band * streak * edge * 0.7 * uFade);
+        float k = band * streak * amp * edge * uFade;
+        gl_FragColor = vec4(c * k * 0.7, k * 0.45);
       }`,
   });
   const aurora = new THREE.Mesh(new THREE.CylinderGeometry(600, 600, 220, 96, 1, true, Math.PI * 0.6, Math.PI * 0.9), auroraMat);
@@ -101,8 +107,10 @@ export function buildSky(scene: THREE.Scene, opts: { snow?: number } = {}) {
         }
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = uPx * (30. + seed * 45.) / -mv.z;
-        vA = clamp(1. - (-mv.z) / ${SZ / 2}., 0., 1.) * smoothstep(0.3, 1.5, -mv.z);
+        // flakes stay smaller than a snowball at any range (a 10 m throw is about 11 px at 540p) and the ones right in
+        // front of the lens fade out: a soft white disc near the camera would read as an incoming throw
+        gl_PointSize = min(uPx * (16. + seed * 24.) / -mv.z, 6.5 * uPx);
+        vA = clamp(1. - (-mv.z) / ${SZ / 2}., 0., 1.) * smoothstep(2.0, 5.0, -mv.z);
       }`,
     fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord - .5); if (d > .5) discard; gl_FragColor = vec4(1., 1., 1., (1. - d * 2.) * vA * 0.85); }',
   });

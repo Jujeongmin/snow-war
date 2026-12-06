@@ -33,8 +33,9 @@ export const R = {
   // snow
   snowMax: 10, snowStart: 6, scoopEvery: 0.3, scoopPile: 0.15, scoopWall: 0.2,
   chargeTime: 0.8, throwCool: 0.32,
-  // snow walls
-  wallCost: 4, wallHp: 4, wallLife: 25, wallW: 3, wallD: 0.6, wallH: 1.25, wallDist: 1.8, wallMax: 2, wallCool: 0.8,
+  // snow walls (wallH: above the ground beside it. A standing jump lands on tops up to about 1.28 m above the feet,
+  // the apex of 0.98 m plus the 0.3 m a falling body still lands on: a wall is not climbed)
+  wallCost: 4, wallHp: 4, wallLife: 25, wallW: 3, wallD: 0.6, wallH: 1.35, wallDist: 1.8, wallMax: 2, wallCool: 0.8,
   // sacks
   pickR: 1.25, captureR: 2.6, sackReturn: 15, dropLock: 1.0,
   // match
@@ -51,7 +52,9 @@ export interface RuleDef { name: string; time: number; toWin: number; respawn: n
 /** players on a team (every arena has six spawn points a side) */
 export const TEAM = 3;
 export const RULES: Record<Rule, RuleDef> = {
-  sack: { name: '선물 쟁탈', time: 300, toWin: 3, respawn: 7 },
+  // (10 s: a knocked-out defence stays out long enough for an attack to get the sack away; at 7 s, bots on hard
+  // drew more than half their sack matches 0:0)
+  sack: { name: '선물 쟁탈', time: 300, toWin: 3, respawn: 10 },
   // 50 knock-outs at three a side: bot matches end at the target after about five minutes. More players knock each
   // other out faster, so the target grows with the team
   tdm: { name: '팀 데스매치', time: 360, toWin: Math.round(TEAM * 50 / 3), respawn: 4 },

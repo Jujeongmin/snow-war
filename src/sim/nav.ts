@@ -11,6 +11,11 @@ import { R } from './rules.ts';
 /** a waypoint: x, z and the height of the surface there */
 export type WP = [number, number, number];
 const JUMP_UP = 0.95, DROP = 5, B = 4;
+/** tops a path crosses but does not walk along, and the extra cost of a step onto one */
+const NARROW = new Set(['parapet', 'rail', 'fence']), NARROW_COST = 1.5;
+/** node visits between pauses of a search, and per frame for all the searches on a map */
+const SLICE = 1024, FRAME_STEPS = 6 * SLICE;
+export type Search = Generator<void, WP[], void>;
 const SHIFT = [[0, 0], [0.17, 0], [-0.17, 0], [0, 0.17], [0, -0.17]];
 const inside = (o: Obstacle, x: number, z: number, g: number) => {
   if (o.kind === 'cyl') return Math.hypot(x - o.x, z - o.z) < o.r + g;
@@ -27,6 +32,15 @@ export class Nav {
   gnd: Uint8Array;
   /** where each node stands (the middle of its cell, or a little off it in a tight spot) */
   px: Float32Array; pz: Float32Array;
+  /**
+   * the walk, jump and drop links between nodes, worked out once: node k links to et[es[k]] .. et[es[k + 1] - 1] at
+   * the costs in ec
+   */
+  es: Int32Array; et: Int32Array; ec: Float32Array;
+  /** 1 for a node on top of something narrow (a parapet, a rail, a fence): crossed, but not walked along */
+  narrow: Uint8Array;
+  /** strongly connected parts of the links (from any node of one, every other can be walked to) */
+  scc: Int32Array; nScc = 0; private sccNext: Int32Array[] = []; private reachMemo = new Map<number, boolean>();
   private buckets: Obstacle[][]; private bx: number;
   /** things standing in the way for the path being searched (snow walls): not in the grid, checked on the fly */
   private extra: Obstacle[] = [];
@@ -81,6 +95,94 @@ export class Nav {
     }
     this.ny = Float32Array.from(heights); this.cellOfNode = Int32Array.from(cells); this.gnd = Uint8Array.from(grounds);
     this.px = Float32Array.from(xs); this.pz = Float32Array.from(zs);
+    // narrow tops: no top wider than a parapet or a rail under the node
+    const M = this.ny.length;
+    this.narrow = new Uint8Array(M);
+    for (let k = 0; k < M; k++) {
+      if (this.gnd[k]) continue;
+      const y = this.ny[k], x = this.px[k], z = this.pz[k];
+      const under = this.near(x, z).filter((o) => Math.abs(o.h - y) < 0.03 && inside(o, x, z, 0.1));
+      if (under.length && under.every((o) => NARROW.has(o.tag) || (o.kind === 'cyl' ? o.r < 0.25 : Math.min(o.hw, o.hd) < 0.2))) this.narrow[k] = 1;
+    }
+    // the links
+    const es = new Int32Array(M + 1), et: number[] = [], ec: number[] = [];
+    for (let k = 0; k < M; k++) { es[k] = et.length; this.links(k, (n, c) => { et.push(n); ec.push(c); }); }
+    es[M] = et.length;
+    this.es = es; this.et = Int32Array.from(et); this.ec = Float32Array.from(ec);
+    this.scc = this.components();
+  }
+
+  /** every link out of node `cur`: the node it leads to and what it costs */
+  private links(cur: number, add: (k: number, cost: number) => void) {
+    const nx = this.nx, c = this.cellOfNode[cur], ci = c % nx, cj = (c / nx) | 0, y1 = this.ny[cur];
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+      if (!di && !dj) continue;
+      const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= nx || nj >= this.nz) continue;
+      const nc = ni + nj * nx, n0 = this.first[nc], n1 = n0 + this.count[nc];
+      if (n0 === n1) continue;
+      // a node at about the same height next door means the floor goes on: no dropping through it
+      let level = -1, below = -1, above = -1;
+      for (let k = n0; k < n1; k++) {
+        const dy = this.ny[k] - y1;
+        if (Math.abs(dy) <= STEP + 0.02 || (this.gnd[k] && this.gnd[cur])) { if (level < 0 || Math.abs(dy) < Math.abs(this.ny[level] - y1)) level = k; }
+        else if (dy < 0 && dy >= -DROP) { if (below < 0 || this.ny[k] > this.ny[below]) below = k; }
+        else if (dy > 0 && dy <= JUMP_UP && this.jump) { if (above < 0 || this.ny[k] < this.ny[above]) above = k; }
+      }
+      const diag = di && dj;
+      for (const k of [level, level < 0 ? below : -1, above]) {
+        if (k < 0) continue;
+        const y2 = this.ny[k];
+        const gg = this.gnd[k] & this.gnd[cur];
+        if (diag && (!this.hasNear(ci + di, cj, y1, y2, gg) || !this.hasNear(ci, cj + dj, y1, y2, gg))) continue; // no corner cutting
+        const dy = y2 - y1;
+        // stepping off needs the way out to be open at this height, hopping up needs headroom here
+        // (and a step off walks out at the upper height first: no railing or sill between the two spots)
+        if (k !== level && !(dy < 0 ? this.open(k, y1 + STEP, y1 + R.height) && this.offEdge(cur, k, y1) : this.open(cur, y1 + R.height, y2 + R.height))) continue;
+        // (along the top of a parapet or a rail is a tightrope: a path crosses one but does not run along it)
+        add(k, (diag ? 0.707 : 0.5) + (k === level ? 0 : dy > 0 ? 0.8 : -dy * 0.15) + (this.narrow[k] ? NARROW_COST : 0));
+      }
+    }
+  }
+  /** strongly connected parts of the links (Tarjan's, without recursion), and the links between them */
+  private components(): Int32Array {
+    const M = this.ny.length, es = this.es, et = this.et;
+    const index = new Int32Array(M).fill(-1), low = new Int32Array(M), comp = new Int32Array(M).fill(-1), onStack = new Uint8Array(M);
+    const stack: number[] = [], call: number[] = [], edge: number[] = [];
+    let next = 0, n = 0;
+    for (let root = 0; root < M; root++) {
+      if (index[root] >= 0) continue;
+      call.push(root); edge.push(es[root]); index[root] = low[root] = next++; stack.push(root); onStack[root] = 1;
+      while (call.length) {
+        const v = call[call.length - 1], e = edge[edge.length - 1];
+        if (e < es[v + 1]) {
+          edge[edge.length - 1] = e + 1;
+          const w = et[e];
+          if (index[w] < 0) { index[w] = low[w] = next++; stack.push(w); onStack[w] = 1; call.push(w); edge.push(es[w]); }
+          else if (onStack[w] && index[w] < low[v]) low[v] = index[w];
+          continue;
+        }
+        call.pop(); edge.pop();
+        if (call.length) { const u = call[call.length - 1]; if (low[v] < low[u]) low[u] = low[v]; }
+        if (low[v] === index[v]) { let w: number; do { w = stack.pop()!; onStack[w] = 0; comp[w] = n; } while (w !== v); n++; }
+      }
+    }
+    this.nScc = n;
+    const next2: Set<number>[] = Array.from({ length: n }, () => new Set<number>());
+    for (let v = 0; v < M; v++) for (let e = es[v]; e < es[v + 1]; e++) if (comp[et[e]] !== comp[v]) next2[comp[v]].add(comp[et[e]]);
+    this.sccNext = next2.map((x) => Int32Array.from(x));
+    return comp;
+  }
+  /** can node b be walked to from node a at all (snow walls aside)? */
+  reaches(a: number, b: number): boolean {
+    const ca = this.scc[a], cb = this.scc[b];
+    if (ca === cb) return true;
+    const key = ca * 1048576 + cb, memo = this.reachMemo.get(key);
+    if (memo !== undefined) return memo;
+    const seen = new Uint8Array(this.nScc), todo = [ca]; seen[ca] = 1;
+    let found = false;
+    while (todo.length && !found) for (const d of this.sccNext[todo.pop()!]) { if (d === cb) { found = true; break; } if (!seen[d]) { seen[d] = 1; todo.push(d); } }
+    this.reachMemo.set(key, found);
+    return found;
   }
   private near(x: number, z: number): Obstacle[] {
     const i = Math.max(0, Math.min(this.bx - 1, Math.floor((x - this.ox) / B))), j = Math.max(0, Math.floor((z - this.oz) / B));
@@ -89,8 +191,13 @@ export class Nav {
   /** nothing solid over a node between two heights (a wall over a doorway, a floor overhead) */
   private open(k: number, lo: number, hi: number): boolean {
     const x = this.px[k], z = this.pz[k];
-    for (const o of this.near(x, z)) if (o.y0 < hi && o.h > lo && inside(o, x, z, 0.25)) return false;
+    for (const o of this.near(x, z)) if (o.y0 < hi && o.h > lo && inside(o, x, z, 0.3)) return false;
     return true;
+  }
+  /** the line walked from a node at height y over the edge to the spot it drops to is open at that height */
+  private offEdge(a: number, b: number, y: number): boolean {
+    const ax = this.px[a], az = this.pz[a], bx = this.px[b], bz = this.pz[b], near = this.near((ax + bx) / 2, (az + bz) / 2);
+    return segment(near, ax, y + STEP + 0.05, az, bx, y + STEP + 0.05, bz, 0.1) >= 1 && segment(near, ax, y + 1.0, az, bx, y + 1.0, bz, 0.1) >= 1;
   }
   center(i: number, j: number): [number, number] { return [this.ox + (i + 0.5) * this.cell, this.oz + (j + 0.5) * this.cell]; }
   cellOf(x: number, z: number): [number, number] {
@@ -134,11 +241,28 @@ export class Nav {
    * `walls` are things standing around that are not part of the map (snow walls): the path goes around them
    */
   path(ax: number, az: number, bx: number, bz: number, ay = 0, by = -1, walls: Obstacle[] = []): WP[] {
+    const it = this.search(ax, az, bx, bz, ay, by, walls);
+    for (;;) { const r = it.next(); if (r.done) return r.value; }
+  }
+  /**
+   * the same search a little at a time: a long one is spread over a few frames. Each frame the bots on a map share
+   * FRAME_STEPS node visits (every search gets at least one share of SLICE); null while it is not done yet
+   */
+  run(it: Search, t: number): WP[] | null {
+    if (t !== this.frameT) { this.frameT = t; this.left = FRAME_STEPS; }
+    do { const r = it.next(); if (r.done) return r.value; this.left -= SLICE; } while (this.left > 0);
+    return null;
+  }
+  private frameT = -1; private left = 0;
+  /** the search behind path(), pausing every SLICE node visits */
+  *search(ax: number, az: number, bx: number, bz: number, ay = 0, by = -1, walls: Obstacle[] = []): Search {
     const start = this.nodeAt(ax, az, ay), goal = this.nodeAt(bx, bz, by);
     if (start < 0 || goal < 0) return [];
     this.extra = walls;
     const ys = this.ny[start], yg = this.gnd[goal] ? groundAt(this.map, bx, bz) : this.ny[goal];
     if (Math.abs(ay - ys) < 0.5 && this.straight(ax, az, bx, bz, ys, this.ny[goal], this.gnd[start] & this.gnd[goal])) return [[bx, bz, yg]];
+    // (nothing leads there: no search)
+    if (!this.reaches(start, goal)) return [];
     const M = this.ny.length, nx = this.nx;
     const g = new Float32Array(M).fill(Infinity), from = new Int32Array(M).fill(-1), closed = new Uint8Array(M);
     const gc = this.cellOfNode[goal], gi = gc % nx, gj = (gc / nx) | 0;
@@ -146,37 +270,18 @@ export class Nav {
     const heap = new Heap();
     g[start] = 0; heap.push(start, h(start));
     let found = false, steps = 0;
+    const es = this.es, et = this.et, ec = this.ec;
     while (heap.size && steps++ < 60000) {
+      // (another search may have run in between: its walls are not these)
+      if (steps % SLICE === 0) { yield; this.extra = walls; }
       const cur = heap.pop();
       if (cur === goal) { found = true; break; }
       if (closed[cur]) continue; closed[cur] = 1;
-      const c = this.cellOfNode[cur], ci = c % nx, cj = (c / nx) | 0, y1 = this.ny[cur];
-      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
-        if (!di && !dj) continue;
-        const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= nx || nj >= this.nz) continue;
-        const nc = ni + nj * nx, n0 = this.first[nc], n1 = n0 + this.count[nc];
-        if (n0 === n1) continue;
-        // a node at about the same height next door means the floor goes on: no dropping through it
-        let level = -1, below = -1, above = -1;
-        for (let k = n0; k < n1; k++) {
-          const dy = this.ny[k] - y1;
-          if (Math.abs(dy) <= STEP + 0.02 || (this.gnd[k] && this.gnd[cur])) { if (level < 0 || Math.abs(dy) < Math.abs(this.ny[level] - y1)) level = k; }
-          else if (dy < 0 && dy >= -DROP) { if (below < 0 || this.ny[k] > this.ny[below]) below = k; }
-          else if (dy > 0 && dy <= JUMP_UP && this.jump) { if (above < 0 || this.ny[k] < this.ny[above]) above = k; }
-        }
-        const diag = di && dj;
-        for (const k of [level, level < 0 ? below : -1, above]) {
-          if (k < 0 || closed[k]) continue;
-          if (walls.length && k !== goal && this.walled(k)) continue;
-          const y2 = this.ny[k];
-          const gg = this.gnd[k] & this.gnd[cur];
-          if (diag && (!this.hasNear(ci + di, cj, y1, y2, gg) || !this.hasNear(ci, cj + dj, y1, y2, gg))) continue; // no corner cutting
-          const dy = y2 - y1;
-          // stepping off needs the way out to be open at this height, hopping up needs headroom here
-          if (k !== level && !(dy < 0 ? this.open(k, y1 + STEP, y1 + R.height) : this.open(cur, y1 + R.height, y2 + R.height))) continue;
-          const cost = g[cur] + (diag ? 0.707 : 0.5) + (k === level ? 0 : dy > 0 ? 0.8 : -dy * 0.15);
-          if (cost < g[k]) { g[k] = cost; from[k] = cur; heap.push(k, cost + h(k)); }
-        }
+      for (let e = es[cur]; e < es[cur + 1]; e++) {
+        const k = et[e];
+        if (closed[k] || (walls.length && k !== goal && this.walled(k))) continue;
+        const cost = g[cur] + ec[e];
+        if (cost < g[k]) { g[k] = cost; from[k] = cur; heap.push(k, cost + h(k)); }
       }
     }
     if (!found && start !== goal) return [];
@@ -194,6 +299,8 @@ export class Nav {
       while (j + 1 < pts.length && this.straight(px, pz, pts[j + 1][0], pts[j + 1][1], py, pts[j + 1][2], pg & on[j + 1])) j++;
       out.push(pts[j]); [px, pz, py] = pts[j]; pg = on[j]; i = j + 1;
     }
+    // already on the goal's own spot (and the exact point asked for is against something): that spot is the way
+    if (!out.length) out.push(pts[pts.length - 1]);
     return out;
   }
   private hasNear(i: number, j: number, y1: number, y2: number, ground: number): boolean {

@@ -5,7 +5,7 @@
 // Pieces that can hide the player carry a cut-away slot (roof / upper floor) the arena fades when asked to.
 import * as THREE from 'three';
 import type { Box, Obstacle } from '../sim/map.ts';
-import { T, G, P, MAT, Kit, lerpC, hdr, strand, BULBS, torus } from './arenakit.ts';
+import { T, G, P, MAT, Kit, lerpC, hdr, strand, BULBS, torus, STAR, rng, mul } from './arenakit.ts';
 import type { Ctx, Face, Fx } from './arenakit.ts';
 
 type Side = 'n' | 's' | 'w' | 'e';
@@ -47,9 +47,12 @@ const HOUSE_EXT = [0xd8c6a0, 0xb9563c, 0x5f8284, 0xcf9a55, 0x8b6f8f];
 const HUT_EXT = [0x9c3b2e, 0x2f6f7a, 0xc8952e];
 const WALL_TAGS = new Set(Object.keys(STYLES));
 const WOOD = 0x8b6a47, WOOD_DARK = 0x4b3120, SNOW_STEP = 0xdfe7f4;
+/** snow lying on flat roofs (a shade cooler than the ground, so the roofs read as their own tier) and parapet coping */
+const ROOF_SNOW = 0xdbe4f2, COPING = 0x6d6870;
 const LIT_WALL = 0.5, LIT_FLOOR = 0.55, LIT_CEIL = 0.4, LIT_PROP = 0.45;
 
 const near = (a: number, b: number, e = 0.012) => Math.abs(a - b) < e;
+const isNS = (s: Side) => s === 'n' || s === 's';
 
 export function buildStructures(ctx: Ctx): Structures {
   const groups = new Map<string, Box[]>(), handled = new Set<Obstacle>();
@@ -122,7 +125,7 @@ const DECOR: Record<string, (K: Kit, i: number) => void> = {
     K.box('std', -0.12 + (i % 2) * 0.24, -0.02, 0.038, 0.2, 0.2, 0.006, 0x1f4a2e, 0, 0, Math.PI / 4);
   },
   banner: (K, i) => {
-    const c = [0x8a1f2a, 0x2c4f7a][i % 2];
+    const c = [0x1d5c38, 0x24493a][i % 2];
     K.box('std', 0, 0.75, 0.025, 0.86, 0.05, 0.04, 0x6a4a2a); K.box('std', 0, 0, 0.014, 0.7, 1.5, 0.012, c);
     K.box('std', 0, -0.6, 0.022, 0.7, 0.08, 0.006, 0xd9b24a); K.box('std', 0, 0.2, 0.022, 0.3, 0.3, 0.006, 0xd9b24a, 0, 0, Math.PI / 4);
   },
@@ -154,7 +157,10 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
   }
   // the wall thickness is the commonest thin side (slivers between two openings can be thinner)
   for (const [k, n] of thick) if (n > tn) { t = k; tn = n; }
-  const floors = l.filter((b) => b.tag === 'floor'), roofs = l.filter((b) => b.tag === 'roof'), parapets = l.filter((b) => b.tag === 'parapet');
+  // a floor slab standing on the ground (the fishing huts' raised plank floors) is the ground floor, not an upper storey
+  const floors = l.filter((b) => b.tag === 'floor' && b.y0 > 0.05), raised = l.filter((b) => b.tag === 'floor' && b.y0 <= 0.05);
+  const groundY = raised.length ? Math.max(...raised.map((b) => b.h)) : 0.03;
+  const roofs = l.filter((b) => b.tag === 'roof'), parapets = l.filter((b) => b.tag === 'parapet');
   // only the slab of a pitched roof is drawn as a slab: the gable above it stands in for anything stacked on top
   const peaks = l.filter((b) => b.tag === 'peak' && b.y0 < H + 0.05);
   const slots = index < (32 - 1) / 2 - 0.5, roofSlot = slots ? 1 + index * 2 : 0, floorSlot = slots ? 2 + index * 2 : 0;
@@ -244,6 +250,18 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
         K.bx('std', ...sb(side, a - 0.04, b + 0.04, y0 - 0.07, y0, -0.01, 0.1), st.trim);
         const [qx0, qx1, , , qz0, qz1] = sb(side, a - 0.02, b + 0.02, 0, 0, 0.005, 0.1);
         K.rbox('snow', (qx0 + qx1) / 2, y0 + 0.02, (qz0 + qz1) / 2, qx1 - qx0, 0.07, qz1 - qz0, 0.03, P.snow);
+        // town houses: a window box of fir sprigs and berries under the ground-floor windows
+        if (tag === 'house' && y0 < 1.6 && y0 > 0.5) {
+          K.w({ mat: MAT.planks }).bx('std', ...sb(side, a, b, y0 - 0.32, y0 - 0.08, 0.1, 0.27), [0x7a3a26, 0x2f4a3a, 0x5a3a26][index % 3]);
+          const n = Math.max(ctx.mobile ? 3 : 4, Math.round((b - a) / (ctx.mobile ? 0.26 : 0.14)));
+          for (let i = 0; i < n; i++) {
+            const u = a + 0.06 + ((b - a - 0.12) * i) / (n - 1), [fx0, fx1, , , fz0, fz1] = sb(side, u, u, 0, 0, 0.14 + (i % 2) * 0.06, 0.14 + (i % 2) * 0.06);
+            K.g('std', G.cone6, T((fx0 + fx1) / 2, y0 - 0.02 + (i % 3) * 0.03, (fz0 + fz1) / 2, i, 0.07, 0.2, 0.07, (i % 2 ? 0.25 : -0.25) * (isNS(side) ? 1 : 0), (i % 2 ? 0.25 : -0.25) * (isNS(side) ? 0 : 1)), i % 2 ? P.needle : P.needleTip);
+            if (i % 3 === 1) K.ball('std', G.ico0, (fx0 + fx1) / 2, y0 + 0.04, (fz0 + fz1) / 2, 0.035, 0xc4161c);
+          }
+          const [sx0, sx1, , , sz0, sz1] = sb(side, a, b, 0, 0, 0.1, 0.28);
+          K.rbox('snow', (sx0 + sx1) / 2, y0 - 0.07, (sz0 + sz1) / 2, sx1 - sx0 - 0.02, 0.05, sz1 - sz0 - 0.02, 0.02, P.snow);
+        }
       } else if (y0 < 0.01) {
         const w = c.s1 - c.s0, mid = (c.s0 + c.s1) / 2;
         // a lamp over the door
@@ -257,6 +275,28 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
           ctx.halos.push({ p: new THREE.Vector3(lx, ly, lz), size: 1.0, c: hdr(1.0, 0.6, 0.25) });
           const [ox0, ox1, , , oz0, oz1] = sb(side, mid - 0.1, mid + 0.1, 0, 0, 1.0, 1.2);
           ctx.pools.push([(ox0 + ox1) / 2, (oz0 + oz1) / 2, 2.2, 0.6]);
+        }
+        // town houses: a painted sign on a wrought-iron arm beside the door, high over heads
+        if (tag === 'house' && topBoard && H > 2.9) {
+          const free = (u: number) => u > 0.4 && u < L - 0.4 && !list.some((q) => q.y1 > 2.5 && q.y0 < 3.2 && u > q.s0 - 0.25 && u < q.s1 + 0.25);
+          const su = [c.s1 + 0.35, c.s0 - 0.35].find(free);
+          if (su !== undefined) {
+            const sy = Math.min(H - 0.35, y1 + 0.55);
+            K.bx('std', ...sb(side, su - 0.03, su + 0.03, sy - 0.03, sy + 0.03, 0, 0.78), P.iron);
+            K.bx('std', ...sb(side, su - 0.02, su + 0.02, sy - 0.32, sy, 0, 0.04), P.iron);
+            const signC = [0x7a1f1f, 0x1f4a32, 0x23365e][index % 3];
+            const [bx0, bx1, by0, by1, bz0, bz1] = sb(side, su - 0.025, su + 0.025, sy - 0.62, sy - 0.08, 0.16, 0.72);
+            K.bx('std', bx0, bx1, by0, by1, bz0, bz1, signC);
+            const [ex0, ex1, ey0, ey1, ez0, ez1] = sb(side, su - 0.032, su + 0.032, sy - 0.58, sy - 0.12, 0.2, 0.68);
+            K.bx('std', ex0, ex1, ey0, ey0 + 0.03, ez0, ez1, P.gold); K.bx('std', ex0, ex1, ey1 - 0.03, ey1, ez0, ez1, P.gold);
+            const cx = (ex0 + ex1) / 2, cz = (ez0 + ez1) / 2, cy = (ey0 + ey1) / 2, rotY = isNS(side) ? Math.PI / 2 : 0;
+            // the trade emblem: a pretzel ring, a star or a key, painted gold on both faces
+            if (index % 3 === 0) K.g('gloss', torus(0.12, 0.025, 5, 14), T(cx, cy, cz, rotY, 1, 1, 1.4), P.gold);
+            else if (index % 3 === 1) K.g('gloss', STAR, T(cx, cy, cz, rotY, 0.14, 0.14, 0.3), P.gold);
+            else { K.g('gloss', torus(0.06, 0.02, 4, 10), T(cx, cy + 0.08, cz, rotY, 1, 1, 1.4), P.gold); K.box('gloss', cx, cy - 0.06, cz, isNS(side) ? 0.07 : 0.07, 0.2, 0.07, P.gold); }
+            const [tx0, tx1, , , tz0, tz1] = sb(side, su - 0.03, su + 0.03, 0, 0, 0.14, 0.74);
+            K.rbox('snow', (tx0 + tx1) / 2, sy - 0.06, (tz0 + tz1) / 2, tx1 - tx0 + 0.01, 0.04, tz1 - tz0, 0.015, P.snow);
+          }
         }
         // the door leaf, swung open flat against the wall if there is room for it
         if (w <= 1.7 && w > 0.7) {
@@ -277,6 +317,10 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
 
   // ---- ground floor ----
   K.faces('std', x0 + 0.012, x1 - 0.012, -0.1, 0.03, z0 + 0.012, z1 - 0.012, { py: { c: st.floor, mat: st.floorMat, lit: LIT_FLOOR } });
+  for (const f of raised) {
+    const edge: Face = { c: WOOD_DARK, lit: 0.3 };
+    K.faces('std', f.x - f.hw + 0.004, f.x + f.hw - 0.004, 0.03, f.h, f.z - f.hd + 0.004, f.z + f.hd - 0.004, { py: { c: st.floor, mat: st.floorMat, lit: LIT_FLOOR }, px: edge, nx: edge, pz: edge, nz: edge });
+  }
 
   // ---- upper floors with beams underneath ----
   const alongX = x1 - x0 >= z1 - z0; // beams span the short way
@@ -318,7 +362,7 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
     return out;
   };
   /** storeys: floor height, ceiling height, and for each side the stretch of wall that has floor in front of it */
-  const storeys: { base: number; top: number; span: (side: Side) => [number, number][] }[] = [{ base: 0.03, top: Math.min(H, floorY), span: (side) => [[t, sLen(side) - t]] }];
+  const storeys: { base: number; top: number; span: (side: Side) => [number, number][] }[] = [{ base: groundY, top: Math.min(H, floorY), span: (side) => [[t, sLen(side) - t]] }];
   if (floors.length) storeys.push({
     base: floors[0].h, top: H,
     span: (side) => floors.filter((f) => side === 'n' ? f.z - f.hd < iz0 + 0.05 : side === 's' ? f.z + f.hd > iz1 - 0.05 : side === 'w' ? f.x - f.hw < ix0 + 0.05 : f.x + f.hw > ix1 - 0.05)
@@ -332,6 +376,69 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
   };
   const longSides: Side[] = alongX ? ['n', 's'] : ['w', 'e'];
   let nDecor = index, hearth: { side: Side; s: number } | null = null;
+  // wall stretches taken by furniture (things hung on the walls keep clear of them)
+  const reserved: { si: number; side: Side; p: number; q: number }[] = [];
+  // ---- the workshop's upper floor: a workbench under a tool board, stacked toy crates, sleigh runners on the wall ----
+  if (tag === 'house' && floors.length && storeys.length > 1 && x1 - x0 < 8.5 && z1 - z0 < 8.5) {
+    const sy = storeys[1], KW = K0.w({ lit: LIT_PROP, slot: roofSlot }), used: { side: Side; p: number; q: number }[] = [];
+    const free = (side: Side, len: number, yb: number) => {
+      for (const [a, b] of spans(sy, side)) for (const [p0, q0] of runs(side, a + 0.1, b - 0.1, sy.base, sy.base + yb, 0.12)) {
+        let gaps: [number, number][] = [[p0, q0]];
+        for (const u of used) if (u.side === side) gaps = gaps.flatMap(([p, q]): [number, number][] => (u.q + 0.2 <= p || u.p - 0.2 >= q ? [[p, q]] : [[p, u.p - 0.2], [u.q + 0.2, q]]));
+        const g = gaps.find(([p, q]) => q - p >= len);
+        if (g) { used.push({ side, p: g[0], q: g[0] + len }); reserved.push({ si: 1, side, p: g[0], q: g[0] + len }); return g[0] + len / 2; }
+      }
+      return null;
+    };
+    const order: Side[] = ['n', 'e', 's', 'w'];
+    // workbench: top at 0.9, 0.42 deep, a vise, a tool board above it
+    for (const side of order) {
+      const s = free(side, 1.8, 2.0); if (s === null) continue;
+      const F = KW.w({ mat: MAT.planks }).sub(wf(side, s, sy.base));
+      F.box('std', 0, 0.88, 0.22, 1.7, 0.06, 0.42, 0x9a7650);
+      for (const sx of [-0.78, 0.78]) F.box('std', sx, 0.43, 0.22, 0.07, 0.85, 0.36, WOOD_DARK);
+      F.box('std', 0, 0.22, 0.22, 1.5, 0.04, 0.34, WOOD_DARK);
+      F.box('std', 0.6, 0.96, 0.36, 0.16, 0.1, 0.12, 0x3a4a5a); F.box('std', 0.6, 0.96, 0.44, 0.03, 0.03, 0.14, 0x9aa0a8);
+      F.box('std', 0, 1.55, 0.012, 1.5, 0.9, 0.02, 0x6a5038);
+      // tools hung on the board: a saw, a hammer, a mallet, a square, and a row of chisels
+      F.box('std', -0.45, 1.62, 0.03, 0.55, 0.16, 0.008, 0x9aa0a8, 0, 0, 0.05); F.box('std', -0.76, 1.64, 0.035, 0.12, 0.12, 0.02, 0x7a3a22);
+      F.box('std', 0.05, 1.6, 0.035, 0.04, 0.34, 0.03, 0x8a6a46); F.box('std', 0.05, 1.76, 0.04, 0.16, 0.05, 0.04, 0x2a2c31);
+      F.box('std', 0.3, 1.6, 0.035, 0.05, 0.3, 0.03, 0x8a6a46); F.box('std', 0.3, 1.76, 0.045, 0.14, 0.08, 0.07, 0x9a7a52);
+      F.box('std', 0.55, 1.68, 0.03, 0.3, 0.035, 0.01, 0xa8a8a8); F.box('std', 0.42, 1.55, 0.03, 0.035, 0.28, 0.01, 0xa8a8a8);
+      for (let i = 0; i < 4; i++) F.box('std', -0.6 + i * 0.12, 1.3, 0.03, 0.025, 0.2, 0.02, i % 2 ? 0x8a6a46 : 0x6a4a2c);
+      // on the bench: a half-painted wooden horse and some shavings
+      F.box('std', -0.35, 1.03, 0.22, 0.34, 0.1, 0.12, 0xb8322c); F.box('std', -0.2, 1.13, 0.22, 0.1, 0.14, 0.09, 0xb8322c);
+      for (const lx of [-0.48, -0.24]) for (const lz of [0.18, 0.26]) F.box('std', lx, 0.95, lz, 0.03, 0.08, 0.03, 0xd9b24a);
+      for (let i = 0; i < 5; i++) F.box('std', 0.1 + i * 0.07, 0.915, 0.15 + (i % 2) * 0.12, 0.08, 0.006, 0.03, 0xd8b884, i * 0.7);
+      break;
+    }
+    // stacked toy crates: two side by side and one on top, lids, a doll and a drum peeking out
+    for (const side of order) {
+      const s = free(side, 1.0, 1.2); if (s === null) continue;
+      const F = KW.w({ mat: MAT.planks }).sub(wf(side, s, sy.base));
+      const crateC = [0x9a7a52, 0x8a6a46, 0xa88a5e];
+      [[-0.24, 0, 0.46], [0.24, 0, 0.44], [-0.05, 0.46, 0.4]].forEach(([cx, cy, sz], i) => {
+        F.box('std', cx, cy + sz / 2, 0.25, sz, sz, 0.42, crateC[i]);
+        F.box('std', cx, cy + sz * 0.35, 0.462, sz + 0.01, 0.05, 0.006, lerpC(crateC[i], 0x000000, 0.35));
+        F.box('std', cx, cy + sz * 0.75, 0.462, sz + 0.01, 0.05, 0.006, lerpC(crateC[i], 0x000000, 0.35));
+      });
+      F.cyl('std', G.cyl12, 0.24, 0.44, 0.25, 0.6, 0.13, 0x2c5f9a); F.cyl('std', G.cyl12, 0.24, 0.6, 0.25, 0.62, 0.135, 0xe9e2d2);
+      F.cyl('std', G.cyl8, -0.12, 0.86, 0.3, 1.0, 0.05, 0x2a6a3c); F.ball('std', G.ico1, -0.12, 1.05, 0.3, 0.05, 0xe8c8a8);
+      break;
+    }
+    // a pair of sleigh runners leaned flat against a wall
+    for (const side of order) {
+      const s = free(side, 1.9, 1.9); if (s === null) continue;
+      const F = KW.sub(wf(side, s, sy.base));
+      for (const [dy, dz] of [[0, 0.05], [0.12, 0.11]]) {
+        F.box('std', 0, 0.12 + dy, dz, 1.5, 0.06, 0.04, 0x9a2a24);
+        for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI / 2, a1 = ((k + 1) / 4) * Math.PI / 2, r = 0.3; F.box('std', 0.75 + (Math.sin(a) + Math.sin(a1)) / 2 * r, 0.12 + dy + (1 - (Math.cos(a) + Math.cos(a1)) / 2) * r, dz, 0.09, 0.06, 0.04, 0x9a2a24, 0, 0, (a + a1) / 2); }
+        F.box('std', -0.05, 0.085 + dy, dz, 1.6, 0.015, 0.045, 0x9aa0a8);
+      }
+      break;
+    }
+  }
+
   storeys.forEach((sy, si) => {
     const room = sy.top - sy.base;
     if (room < 1.7) return;
@@ -379,25 +486,153 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
       const places = q - p > 4.6 ? [p + (q - p) * 0.25, p + (q - p) * 0.75] : q - p > 1.3 ? [(p + q) / 2] : [];
       for (const s of places) {
         if (si === 0 && hearth && hearth.side === side && Math.abs(hearth.s - s) < 1.6) continue;
+        if (reserved.some((r) => r.si === si && r.side === side && r.p < s + 0.55 && r.q > s - 0.55)) continue;
         const kind = st.decor[nDecor % st.decor.length];
         DECOR[kind](KI.sub(wf(side, s, sy.base + (kind === 'banner' ? 1.35 : 1.5))), nDecor++);
       }
     }
   });
 
+  // ---- the church: wall benches, an altar with candles and an advent wreath, a rose window, braced roof trusses ----
+  if (tag === 'church') {
+    const KC = K0.w({ lit: LIT_PROP }), gal = floorRect, wood = 0x5a3a24;
+    // the gallery end is the altar end; the rest of the hall is open to the roof
+    const altarSide: Side = gal ? (near(gal.x1, x1 - 0.012, 0.05) && gal.x0 > x0 + 1 ? 'e' : near(gal.x0, x0 + 0.012, 0.05) && gal.x1 < x1 - 1 ? 'w' : near(gal.z1, z1 - 0.012, 0.05) ? 's' : 'n') : 'e';
+    const hall = { x0: altarSide === 'w' && gal ? gal.x1 : ix0, x1: altarSide === 'e' && gal ? gal.x0 : ix1, z0: altarSide === 'n' && gal ? gal.z1 : iz0, z1: altarSide === 's' && gal ? gal.z0 : iz1 };
+    // benches with a panelled back along the long walls of the hall (0.34 m deep: a body against the wall covers them)
+    for (const side of longSides) {
+      const a = isNS(side) ? hall.x0 - x0 + 0.15 : hall.z0 - z0 + 0.15, b = isNS(side) ? hall.x1 - x0 - 0.15 : hall.z1 - z0 - 0.15;
+      for (const [p, q] of runs(side, a, b, 0, 1.05, 0.12)) {
+        if (q - p < 1.2) continue;
+        const F = KC.w({ mat: MAT.planks }).sub(wf(side, (p + q) / 2, groundY)), L = q - p;
+        F.box('std', 0, 0.44, 0.18, L, 0.05, 0.32, wood);
+        F.box('std', 0, 0.75, 0.025, L, 0.6, 0.03, lerpC(wood, 0x000000, 0.2));
+        F.box('std', 0, 1.06, 0.04, L + 0.04, 0.05, 0.07, lerpC(wood, 0x000000, 0.35));
+        const nl = Math.max(2, Math.round(L / 1.2) + 1);
+        for (let i = 0; i < nl; i++) F.box('std', -L / 2 + 0.06 + ((L - 0.12) * i) / (nl - 1), 0.21, 0.2, 0.06, 0.42, 0.26, lerpC(wood, 0x000000, 0.35));
+      }
+    }
+    // the altar against the end wall, under the gallery
+    const aL = sLen(altarSide) / 2, aRun = runs(altarSide, aL - 0.9, aL + 0.9, 0, 1.6, 0.1).find(([p, q]) => q - p > 1.75);
+    if (aRun) {
+      const F = KC.sub(wf(altarSide, aL, groundY));
+      F.w({ mat: MAT.stone }).box('std', 0, 0.47, 0.2, 1.6, 0.94, 0.38, 0xb4ada4);
+      F.box('std', 0, 0.955, 0.21, 1.7, 0.03, 0.42, 0x9a9389);
+      F.box('std', 0, 0.62, 0.395, 0.9, 0.5, 0.008, 0x1d5c38);
+      F.box('std', 0, 0.62, 0.4, 0.12, 0.5, 0.006, 0xd9b24a);
+      F.box('std', 0, 0.36, 0.4, 0.9, 0.04, 0.006, 0xd9b24a);
+      // the advent wreath: a ring of fir with four candles, one of them pink, two lit
+      const W = F.sub(T(-0.42, 0.97, 0.2));
+      W.w({ mat: MAT.leaf }).g('std', torus(0.17, 0.05, 5, 14), T(0, 0.03, 0, 0, 1, 1, 1, Math.PI / 2), 0x2a6a3c);
+      for (let i = 0; i < 4; i++) {
+        const a = Math.PI / 4 + (i * Math.PI) / 2, cx = Math.cos(a) * 0.17, cz = Math.sin(a) * 0.17, ch = 0.14 + i * 0.015;
+        W.cyl('std', G.cyl8, cx, 0.03, cz, 0.03 + ch, 0.025, i === 2 ? 0xd88aa8 : 0x6a3a7a);
+        if (i < 2) W.g('glow', G.cone6, T(cx, 0.05 + ch, cz, 0, 0.012, 0.05, 0.012), hdr(2.0, 1.25, 0.45), 0.8);
+      }
+      for (let i = 0; i < 3; i++) W.ball('std', G.ico0, Math.cos(i * 2.1) * 0.24, 0.05, Math.sin(i * 2.1) * 0.24, 0.025, 0xc4161c);
+      // a cluster of church candles at the other end
+      [[0.3, 0.28, 0.035], [0.42, 0.2, 0.03], [0.52, 0.34, 0.035], [0.36, 0.14, 0.028], [0.6, 0.22, 0.03]].forEach(([u, ch, rr], i) => {
+        F.cyl('std', G.cyl8, u, 0.97, 0.14 + (i % 2) * 0.12, 0.97 + ch, rr, 0xf1eadb);
+        F.g('glow', G.cone6, T(u, 0.995 + ch, 0.14 + (i % 2) * 0.12, 0, 0.014, 0.055, 0.014), hdr(2.0, 1.25, 0.45), 0.8);
+      });
+      F.box('gloss', 0, 1.3, 0.04, 0.05, 0.6, 0.03, P.gold); F.box('gloss', 0, 1.42, 0.045, 0.32, 0.05, 0.03, P.gold);
+      ctx.halos.push({ p: K0.sub(wf(altarSide, aL, groundY)).pt(0.3, 1.25, 0.3), size: 1.3, c: hdr(1.0, 0.65, 0.3) });
+    }
+    // a rose window high in the wall opposite the altar, on both faces of the wall
+    const rs: Side = altarSide === 'e' ? 'w' : altarSide === 'w' ? 'e' : altarSide === 'n' ? 's' : 'n', rU = sLen(rs) / 2, rY = Math.min(H - 1.0, 4.4);
+    if (runs(rs, rU - 0.9, rU + 0.9, rY - 0.9, rY + 0.9, 0.05, false).some(([p, q]) => q - p > 1.75)) {
+      for (const outside of [false, true]) {
+        const M = outside ? mul(wf(rs, rU, rY), T(0, 0, -t, Math.PI)) : wf(rs, rU, rY);
+        const F = K0.w({ lit: outside ? 0.1 : LIT_PROP }).sub(M);
+        F.g('std', G.cyl20, T(0, 0, 0.02, 0, 0.78, 0.04, 0.78, Math.PI / 2), st.trim);
+        const cols = [hdr(0.9, 0.18, 0.15), hdr(0.2, 0.55, 0.3), hdr(0.95, 0.7, 0.2), hdr(0.25, 0.35, 0.95)];
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          F.g('glow', G.cyl12, T(Math.cos(a) * 0.42, Math.sin(a) * 0.42, 0.045, 0, 0.2, 0.01, 0.2, Math.PI / 2), cols[i % 4], 0.15);
+          F.box('std', Math.cos(a) * 0.4, Math.sin(a) * 0.4, 0.05, 0.035, 0.66, 0.012, 0x2a2c31, 0, 0, a + Math.PI / 2);
+        }
+        F.g('glow', G.cyl12, T(0, 0, 0.045, 0, 0.2, 0.01, 0.2, Math.PI / 2), hdr(1.1, 0.85, 0.35), 0.15);
+        F.g('std', torus(0.7, 0.05, 4, 24), T(0, 0, 0.05), st.trim);
+      }
+    }
+    // braced trusses over the open hall: a corbel on each long wall, a curved brace up to every ceiling beam
+    const from = alongX ? ix0 : iz0, to = alongX ? ix1 : iz1, nb = Math.max(2, Math.round((to - from) / 1.3)), KT = K0.w({ lit: 0.3, slot: roofSlot });
+    for (let i = 1; i < nb; i++) {
+      const u = from + ((to - from) * i) / nb;
+      if (u < (alongX ? hall.x0 : hall.z0) + 0.2 || u > (alongX ? hall.x1 : hall.z1) - 0.2) continue;
+      for (const side of longSides) {
+        const s = u - (alongX ? x0 : z0), Fw = KT.sub(wf(side, s, 0));
+        Fw.box('std', 0, H - 1.55, 0.09, 0.16, 0.5, 0.18, WOOD_DARK);
+        for (let k = 0; k < 4; k++) {
+          const a0 = (k / 4) * Math.PI / 2, a1 = ((k + 1) / 4) * Math.PI / 2, R0 = 1.05;
+          const p0 = [R0 - Math.cos(a0) * R0, Math.sin(a0) * R0], p1 = [R0 - Math.cos(a1) * R0, Math.sin(a1) * R0];
+          const mx = (p0[0] + p1[0]) / 2 + 0.12, my = H - 1.3 + (p0[1] + p1[1]) / 2, len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) + 0.04, ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+          Fw.box('std', 0, my, mx, 0.12, len, 0.12, WOOD_DARK, 0, Math.PI / 2 - ang, 0);
+        }
+      }
+    }
+  }
+
   // ---- roof ----
   const cornice: Face = { c: lerpC(st.trim, st.ext, 0.25) }, ceil: Face = { c: ceilC, mat: MAT.floor, lit: LIT_CEIL };
   for (const r of [...roofs, ...peaks]) {
     const rx0 = r.x - r.hw, rx1 = r.x + r.hw, rz0 = r.z - r.hd, rz1 = r.z + r.hd;
     KR.faces('std', rx0, rx1, r.y0, r.h, rz0, rz1, { ny: ceil, px: cornice, nx: cornice, pz: cornice, nz: cornice });
-    if (r.tag === 'roof') KR.faces('snow', rx0, rx1, r.y0, r.h, rz0, rz1, { py: { c: P.snow } });
+    if (r.tag === 'roof') KR.faces('snow', rx0, rx1, r.y0, r.h, rz0, rz1, { py: { c: ROOF_SNOW } });
     beams(KR.w({ lit: 0.3 }), { x0: rx0, x1: rx1, z0: rz0, z1: rz1 }, r.y0, WOOD_DARK);
   }
+  const hut = tag === 'hut';
   for (const p of parapets) {
     const px0 = p.x - p.hw, px1 = p.x + p.hw, pz0 = p.z - p.hd, pz1 = p.z + p.hd;
-    KR.faces('std', px0, px1, p.y0, p.h, pz0, pz1, { px: ext, nx: ext, pz: ext, nz: ext });
-    KR.faces('snow', px0, px1, p.h - 0.02, p.h, pz0, pz1, { py: { c: P.snow } });
+    if (hut) {
+      // the fishing huts' roofs have a boarded timber rail: plank panels, a post at each end, a cap rail
+      const pf: Face = { c: 0x9a7852, mat: MAT.planks, lit: 0.08 };
+      KR.faces('std', px0, px1, p.y0, p.h - 0.06, pz0, pz1, { px: pf, nx: pf, pz: pf, nz: pf });
+      const alongP = p.hw > p.hd, e = 0.035;
+      KR.bx('std', px0 - (alongP ? 0.01 : e), px1 + (alongP ? 0.01 : e), p.h - 0.07, p.h + 0.01, pz0 - (alongP ? e : 0.01), pz1 + (alongP ? e : 0.01), WOOD_DARK);
+      for (const end of [0, 1]) {
+        const c = alongP ? (end ? px1 - 0.06 : px0 + 0.06) : (end ? pz1 - 0.06 : pz0 + 0.06);
+        if (alongP) KR.bx('std', c - 0.065, c + 0.065, p.y0 - 0.02, p.h + 0.05, pz0 - e, pz1 + e, WOOD_DARK);
+        else KR.bx('std', px0 - e, px1 + e, p.y0 - 0.02, p.h + 0.05, c - 0.065, c + 0.065, WOOD_DARK);
+      }
+      KR.rbox('snow', p.x, p.h + 0.035, p.z, p.hw * 2 + (alongP ? 0 : 0.05), 0.07, p.hd * 2 + (alongP ? 0.05 : 0), 0.03, P.snow);
+      continue;
+    }
+    KR.faces('std', px0, px1, p.y0, p.h - 0.06, pz0, pz1, { px: ext, nx: ext, pz: ext, nz: ext });
+    // a stone coping, a little proud of both faces, so the parapet's top edge reads against the snow
+    const along = p.hw > p.hd, cop: Face = { c: COPING, mat: MAT.stone, lit: 0.05 };
+    KR.faces('std', px0 - (along ? 0.005 : 0.04), px1 + (along ? 0.005 : 0.04), p.h - 0.07, p.h, pz0 - (along ? 0.04 : 0.005), pz1 + (along ? 0.04 : 0.005),
+      { px: cop, nx: cop, pz: cop, nz: cop, ny: cop, py: { c: P.snow } });
     KR.rbox('snow', p.x, p.h + 0.025, p.z, p.hw * 2 - 0.02, 0.09, p.hd * 2 - 0.02, 0.04, P.snow);
+  }
+  // flat roofs: snow banked into the parapet corners and a roof hatch with a vent pipe, both off the walking lines
+  for (const r of roofs) {
+    if (hut || !parapets.length) continue;
+    const rx0 = r.x - r.hw, rx1 = r.x + r.hw, rz0 = r.z - r.hd, rz1 = r.z + r.hd;
+    const inPar = (x: number, z: number) => parapets.some((p) => Math.abs(x - p.x) < p.hw + 0.05 && Math.abs(z - p.z) < p.hd + 0.05);
+    const corners: [number, number, number, number][] = [];
+    for (const [cx, sx] of [[rx0, 1], [rx1, -1]]) for (const [cz, sz] of [[rz0, 1], [rz1, -1]]) {
+      if (!inPar(cx + sx * 0.7, cz + sz * 0.12) || !inPar(cx + sx * 0.12, cz + sz * 0.7)) continue;
+      corners.push([cx, cz, sx, sz]);
+      const R = rng(Math.round(cx * 13 + cz * 7));
+      KR.g('snow', G.ico1, T(cx + sx * 0.3, r.h - 0.02, cz + sz * 0.3, R.range(0, 6), R.range(0.6, 0.8), R.range(0.22, 0.3), R.range(0.6, 0.8)), ROOF_SNOW);
+    }
+    // the hatch goes in the corner furthest from anything walked onto the roof from (stairs, bridges)
+    const ways = ctx.map.obstacles.filter((o): o is Box => o.kind === 'box' && (o.tag === 'stair' || o.tag === 'bridge') && o.h > r.h - 0.6 && Math.abs(o.x - r.x) < r.hw + 3 && Math.abs(o.z - r.z) < r.hd + 3);
+    const far = corners.map((c) => ({ c, d: Math.min(99, ...ways.map((w) => Math.hypot(w.x - c[0], w.z - c[1]))) })).sort((a, b) => b.d - a.d)[0];
+    if (far && rx1 - rx0 > 3.5 && rz1 - rz0 > 3.5) {
+      const [cx, cz, sx, sz] = far.c, hx = cx + sx * 1.45, hz = cz + sz * 1.3, y = r.h;
+      KR.w({ mat: MAT.planks }).bx('std', hx - 0.45, hx + 0.45, y, y + 0.1, hz - 0.35, hz + 0.35, 0x5a4636);
+      KR.bx('std', hx - 0.4, hx + 0.4, y + 0.1, y + 0.13, hz - 0.3, hz + 0.3, 0x6a5440);
+      KR.rbox('snow', hx, y + 0.15, hz, 0.78, 0.05, 0.58, 0.02, ROOF_SNOW);
+      KR.cyl('std', G.cyl8, hx + sx * 0.85, y, hz - sz * 0.15, y + 0.75, 0.055, 0x5a5e66);
+      KR.g('std', G.cone8, T(hx + sx * 0.85, y + 0.8, hz - sz * 0.15, 0, 0.11, 0.08, 0.11), 0x3c3f45);
+      KR.g('snow', G.cone8, T(hx + sx * 0.85, y + 0.86, hz - sz * 0.15, 0, 0.09, 0.04, 0.09), P.snow);
+    }
+  }
+  if (hut) {
+    const pipe = hutDressing(ctx, K, KR, st, { x0, x1, z0, z1 }, H, t, roofKind === 'flat', holes, sb);
+    hutInterior(ctx, K0.w({ lit: LIT_PROP }), { x0, x1, z0, z1 }, groundY, pipe, wf, runs, sLen, index);
   }
   if (roofKind === 'flat' && st.lights && parapets.length) {
     // a string of bulbs along the parapet that faces the middle of the map
@@ -410,6 +645,146 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
   if (peaks.length) { const rise = pitched(ctx, KR, st, tag, x0, x1, z0, z1, H + 0.25, index, roofSlot); roofTop = H + 0.25 + rise + 0.25; eaves = 0.4; }
 
   return { grp, tag, x0, x1, z0, z1, H, roof: roofKind, roofSlot, floorSlot, floorY, floorRect, lamp: new THREE.Vector3((x0 + x1) / 2, H - 0.5, (z0 + z1) / 2), lampUp: null, reach: 9, reachUp: 9, roofTop, eaves };
+}
+
+/**
+ * The fishing huts: a drip edge with a snow lip round the roof, corner boards, a tin stovepipe up the wall with the
+ * fewest openings, and an augered fishing hole with a tip-up flag on the ice outside it. All of it is within a few
+ * centimetres of a wall or flat on the ice (the pipe stands 0.2 m proud at most).
+ */
+type SB = (side: Side, s0: number, s1: number, y0: number, y1: number, d0: number, d1: number) => [number, number, number, number, number, number];
+function hutDressing(ctx: Ctx, K: Kit, KR: Kit, st: Style, r: { x0: number; x1: number; z0: number; z1: number }, H: number, t: number, flatRoof: boolean, holes: Record<Side, Hole[]>, sb: SB): { side: Side; u: number } {
+  const { x0, x1, z0, z1 } = r, SIDES: Side[] = ['n', 's', 'w', 'e'];
+  const len = (s: Side) => (s === 'n' || s === 's' ? x1 - x0 : z1 - z0);
+  const trim: Face = { c: st.trim, lit: 0.05 };
+  // corner boards on both faces of each corner
+  for (const side of SIDES) for (const s of [0, len(side)]) {
+    const a = s === 0 ? -0.035 : s - 0.13, b = s === 0 ? 0.13 : s + 0.035;
+    const [bx0, bx1, by0, by1, bz0, bz1] = sb(side, a, b, -0.05, H - 0.02, -0.005, 0.03);
+    K.faces('std', bx0, bx1, by0, by1, bz0, bz1, { px: trim, nx: trim, pz: trim, nz: trim });
+  }
+  if (flatRoof) {
+    // drip edge: a fascia board round the roof slab and a narrow ledge under the rail with a lip of snow on it
+    for (const side of SIDES) {
+      const L = len(side);
+      K.bx('std', ...sb(side, -0.05, L + 0.05, H - 0.06, H + 0.26, -0.005, 0.04), st.trim);
+      KR.bx('std', ...sb(side, -0.15, L + 0.15, H + 0.2, H + 0.27, 0.0, 0.15), WOOD_DARK);
+      const [qx0, qx1, , , qz0, qz1] = sb(side, -0.12, L + 0.12, 0, 0, 0.0, 0.14);
+      KR.rbox('snow', (qx0 + qx1) / 2, H + 0.29, (qz0 + qz1) / 2, qx1 - qx0, 0.06, qz1 - qz0, 0.025, P.snow);
+    }
+  }
+  // stovepipe up the side with the least opening
+  const open = (s: Side) => holes[s].reduce((a, h) => a + (h.s1 - h.s0) * (h.y1 - h.y0), 0);
+  const side = SIDES.slice().sort((a, b) => open(a) - open(b) || len(b) - len(a))[0];
+  const L = len(side), free = (u: number) => !holes[side].some((h) => u > h.s0 - 0.3 && u < h.s1 + 0.3);
+  const u = [L - 0.55, 0.55, L / 2].find(free) ?? L - 0.55;
+  const [cx0, cx1, , , cz0, cz1] = sb(side, u - 0.07, u + 0.07, 0, 0, 0.06, 0.2), px = (cx0 + cx1) / 2, pz = (cz0 + cz1) / 2;
+  const top = H + (flatRoof ? 1.45 : 0.9), tin = 0x50545c;
+  const [sx0, sx1, , , sz0, sz1] = sb(side, u - 0.07, u + 0.07, 0, 0, -0.01, 0.2);
+  // out of the wall through a square thimble plate, a short run, a rounded elbow, then straight up
+  const ns = side === 'n' || side === 's', rx = ns ? Math.PI / 2 : 0, rz = ns ? 0 : Math.PI / 2;
+  K.g('std', G.cyl8, T((sx0 + sx1) / 2, 1.25, (sz0 + sz1) / 2, 0, 0.068, 0.2, 0.068, rx, rz), tin);
+  K.bx('std', ...sb(side, u - 0.17, u + 0.17, 1.08, 1.42, -0.005, 0.018), 0x2e3137);
+  const [tx0, tx1, , , tz0, tz1] = sb(side, u - 0.02, u + 0.02, 0, 0, 0.035, 0.065);
+  K.g('std', G.cyl8, T((tx0 + tx1) / 2, 1.25, (tz0 + tz1) / 2, 0, 0.078, 0.03, 0.078, rx, rz), 0x3c3f45);
+  K.ball('std', G.ico1, px, 1.25, pz, 0.072, tin);
+  K.cyl('std', G.cyl8, px, 1.25, pz, top, 0.068, tin);
+  for (const y of [1.6, 2.3, H + 0.6]) K.cyl('std', G.cyl8, px, y, pz, y + 0.04, 0.078, 0x3c3f45);
+  for (const y of [1.9, H - 0.3]) K.bx('std', ...sb(side, u - 0.02, u + 0.02, y - 0.02, y + 0.02, -0.005, 0.15), P.iron);
+  K.g('std', G.cone8, T(px, top + 0.12, pz, 0, 0.16, 0.1, 0.16), P.iron);
+  K.cyl('std', G.cyl8, px, top, pz, top + 0.07, 0.035, P.iron);
+  K.g('snow', G.cone8, T(px, top + 0.2, pz, 0, 0.13, 0.06, 0.13), P.snow);
+  // a fishing hole on the ice: the first clear spot out from the walls
+  const map = ctx.map;
+  const clear = (x: number, z: number, rad: number) => map.ice.some((q) => x > q.x0 + 0.5 && x < q.x1 - 0.5 && z > q.z0 + 0.5 && z < q.z1 - 0.5)
+    && !map.obstacles.some((o) => o.kind === 'cyl' ? Math.hypot(o.x - x, o.z - z) < o.r + rad : Math.abs(o.x - x) < o.hw + rad && Math.abs(o.z - z) < o.hd + rad);
+  for (const sd of SIDES) {
+    const Ls = len(sd), [ax0, ax1, , , az0, az1] = sb(sd, Ls * 0.3, Ls * 0.3, 0, 0, 1.4, 1.4), hx = (ax0 + ax1) / 2, hz = (az0 + az1) / 2;
+    if (!clear(hx, hz, 0.9)) continue;
+    const y = 0.012;
+    K.cyl('std', G.cyl20, hx, y - 0.01, hz, y + 0.004, 0.2, 0x0b1520);
+    K.g('snow', torus(0.25, 0.06, 5, 18), T(hx, y + 0.005, hz, 0, 1, 0.35, 1, Math.PI / 2), P.snowBlue);
+    for (let i = 0; i < 5; i++) { const a = i * 1.3 + hx, rr = 0.42 + (i % 2) * 0.1; K.g('snow', G.ico0, T(hx + Math.cos(a) * rr, y + 0.02, hz + Math.sin(a) * rr, a, 0.07, 0.035, 0.06), P.snowBlue); }
+    // tip-up: a cross of slats over the hole and a sprung flag
+    K.box('std', hx, y + 0.02, hz, 0.7, 0.025, 0.045, WOOD, 0.4);
+    K.box('std', hx, y + 0.045, hz, 0.045, 0.025, 0.7, WOOD, 0.4);
+    K.cyl('std', G.cyl6, hx + 0.1, y + 0.05, hz - 0.05, y + 0.62, 0.012, P.iron);
+    K.box('std', hx + 0.17, y + 0.57, hz - 0.05, 0.13, 0.09, 0.008, 0xe0561c);
+    break;
+  }
+  return { side, u };
+}
+
+/**
+ * Inside a fishing hut: a bench against the longest blank wall, a little iron stove under the stovepipe's thimble, a
+ * net hung on another wall, and the reason for the hut, a hole augered through a hatch in the plank floor with a
+ * tip-up over it. Everything stands within 0.4 m of a wall (a body is pushed out to 0.36 m) or lies flat on the floor.
+ */
+function hutInterior(ctx: Ctx, K: Kit, r: { x0: number; x1: number; z0: number; z1: number }, base: number, pipe: { side: Side; u: number },
+  wf: (side: Side, s: number, y: number) => THREE.Matrix4, runs: (side: Side, a: number, b: number, ya: number, yb: number, pad: number, useStairs?: boolean) => [number, number][],
+  sLen: (side: Side) => number, index: number) {
+  const SIDES: Side[] = ['n', 's', 'w', 'e'], t = 0.3, iron = 0x2a2c31, used: Side[] = [];
+  // the stove, if the pipe's wall is clear under the thimble
+  const fit = (side: Side, s: number, w: number, y1: number) => runs(side, t, sLen(side) - t, base, y1, 0.05).some(([p, q]) => p <= s - w / 2 && q >= s + w / 2);
+  if (fit(pipe.side, pipe.u, 0.62, base + 1.3)) {
+    const F = K.sub(wf(pipe.side, pipe.u, base));
+    for (const sx of [-0.15, 0.15]) for (const sz of [0.1, 0.32]) F.box('std', sx, 0.06, sz, 0.04, 0.12, 0.04, iron);
+    F.box('std', 0, 0.36, 0.21, 0.42, 0.48, 0.36, 0x33363c);
+    F.box('std', 0, 0.61, 0.21, 0.46, 0.03, 0.4, 0x1f2125);
+    F.box('std', 0, 0.33, 0.392, 0.26, 0.2, 0.012, 0x1f2125);
+    F.w({ lit: 0 }).box('glow', 0, 0.29, 0.4, 0.2, 0.035, 0.006, hdr(1.8, 0.55, 0.1));
+    F.cyl('std', G.cyl8, 0, 0.625, 0.13, 1.25 - 0.05, 0.06, 0x50545c);
+    F.ball('std', G.ico1, 0, 1.25, 0.13, 0.064, 0x50545c);
+    F.g('std', G.cyl8, T(0, 1.25, 0.065, 0, 0.06, 0.13, 0.06, Math.PI / 2), 0x50545c);
+    F.box('std', 0, 1.25, 0.008, 0.3, 0.3, 0.016, 0x2e3137);
+    ctx.halos.push({ p: K.sub(wf(pipe.side, pipe.u, base)).pt(0, 0.3, 0.5), size: 0.8, c: hdr(0.8, 0.3, 0.08) });
+    used.push(pipe.side);
+  }
+  // the bench along the longest free stretch of another wall
+  const R = rng(index * 17 + 5);
+  const bench = SIDES.filter((sd) => !used.includes(sd)).map((side) => ({ side, run: runs(side, t + 0.05, sLen(side) - t - 0.05, base, base + 0.95, 0.06).sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0] }))
+    .filter((c) => c.run && c.run[1] - c.run[0] > 0.9).sort((a, b) => (b.run[1] - b.run[0]) - (a.run[1] - a.run[0]))[0];
+  if (bench) {
+    const L = Math.min(1.7, bench.run[1] - bench.run[0] - 0.1), F = K.w({ mat: MAT.planks }).sub(wf(bench.side, (bench.run[0] + bench.run[1]) / 2, base));
+    F.box('std', 0, 0.43, 0.17, L, 0.05, 0.32, 0x8a6a46);
+    for (const sx of [-1, 1]) F.box('std', sx * (L / 2 - 0.12), 0.2, 0.17, 0.05, 0.41, 0.26, WOOD_DARK);
+    F.box('std', 0, 0.2, 0.05, L - 0.2, 0.06, 0.03, WOOD_DARK);
+    // a tackle box and a thermos on it
+    F.box('std', -L / 2 + 0.35, 0.53, 0.17, 0.32, 0.15, 0.2, [0x2f5f3a, 0x7a2a22, 0x2a4a6a][index % 3]);
+    F.box('std', -L / 2 + 0.35, 0.615, 0.17, 0.08, 0.02, 0.03, 0x1b1c20);
+    F.cyl('std', G.cyl8, L / 2 - 0.3, 0.455, 0.2, 0.72, 0.045, 0xa83228);
+    F.cyl('std', G.cyl8, L / 2 - 0.3, 0.72, 0.2, 0.76, 0.04, 0x1b1c20);
+    used.push(bench.side);
+  }
+  // a fishing net with cork floats hung on a free wall, high
+  for (const side of SIDES) {
+    if (used.includes(side)) continue;
+    const run = runs(side, t + 0.1, sLen(side) - t - 0.1, base + 1.0, base + 2.0, 0.1).find(([p, q]) => q - p > 1.1);
+    if (!run) continue;
+    const F = K.sub(wf(side, (run[0] + run[1]) / 2, base + 1.55)), W = 0.95, Hn = 0.75;
+    for (let i = 0; i <= 6; i++) { const x = -W / 2 + (W * i) / 6; F.box('std', x, -0.04 * Math.sin((i / 6) * Math.PI), 0.02, 0.012, Hn, 0.008, 0x8d917c, 0, 0, (i - 3) * 0.03); }
+    for (let j = 0; j <= 5; j++) { const y = Hn / 2 - (Hn * j) / 5, sag = 0.05 * Math.sin((j / 5) * Math.PI); F.box('std', 0, y - sag, 0.024, W, 0.012, 0.008, 0x8d917c); }
+    F.box('std', 0, Hn / 2 + 0.03, 0.03, W + 0.12, 0.035, 0.035, WOOD_DARK);
+    for (let i = 0; i < 4; i++) F.g('std', G.cyl8, T(-W / 2 + 0.12 + (i * (W - 0.24)) / 3, Hn / 2 - 0.02, 0.04, 0, 0.045, 0.07, 0.045, Math.PI / 2), 0xc88a3a);
+    break;
+  }
+  // the hole through a hatch in the floor, with a tip-up over it
+  const cx = (r.x0 + r.x1) / 2 + R.range(-0.2, 0.2), cz = (r.z0 + r.z1) / 2 + R.range(-0.2, 0.2), y = base;
+  const KH = K.sub(T(cx, y, cz, R.range(0, 1.5)));
+  for (const [x, z, w, d] of [[0, -0.33, 0.72, 0.06], [0, 0.33, 0.72, 0.06], [-0.33, 0, 0.06, 0.6], [0.33, 0, 0.06, 0.6]]) KH.box('std', x, 0.006, z, w, 0.012, d, WOOD_DARK);
+  KH.box('std', 0, 0.002, 0, 0.6, 0.004, 0.6, 0x3a2a1c);
+  KH.cyl('std', G.cyl20, 0, 0.004, 0, 0.008, 0.19, 0x0b1520);
+  KH.g('snow', torus(0.2, 0.035, 5, 18), T(0, 0.01, 0, 0, 1, 0.3, 1, Math.PI / 2), P.snowBlue);
+  KH.box('std', 0, 0.022, 0, 0.62, 0.022, 0.04, WOOD);
+  KH.cyl('std', G.cyl6, 0.08, 0.03, 0, 0.5, 0.01, P.iron);
+  KH.box('std', 0.14, 0.46, 0, 0.12, 0.08, 0.006, 0xe0561c);
+  // an ice auger leaning in a corner
+  const cs = SIDES.find((sd) => !used.includes(sd) && fit(sd, 0.5, 0.2, base + 1.2));
+  if (!cs) return;
+  const FA = K.sub(wf(cs, 0.5, base));
+  FA.cyl('std', G.cyl6, 0, 0, 0.12, 1.15, 0.022, 0x8a8f99);
+  FA.g('std', G.cyl8, T(0, 0.18, 0.12, 0, 0.06, 0.3, 0.06), 0x6a6e78);
+  FA.box('std', 0, 1.15, 0.12, 0.42, 0.03, 0.03, 0xa83228);
 }
 
 /** a gable roof standing on the slab whose top is at y0 */
@@ -479,7 +854,7 @@ function pitched(ctx: Ctx, K0: Kit, st: Style, tag: string, x0: number, x1: numb
 function lantern(ctx: Ctx, K0: Kit, h: HouseInfo, stairGroups: Box[][]) {
   const t = 0.3, st = STYLES[h.tag];
   const blocked = (x: number, z: number) => stairGroups.some((l) => l.some((b) => Math.abs(x - b.x) < b.hw + 0.5 && Math.abs(z - b.z) < b.hd + 0.5));
-  const floors = ctx.map.obstacles.filter((o): o is Box => o.kind === 'box' && o.grp === h.grp && o.tag === 'floor');
+  const floors = ctx.map.obstacles.filter((o): o is Box => o.kind === 'box' && o.grp === h.grp && o.tag === 'floor' && o.y0 > 0.05);
   const underFloor = (x: number, z: number) => floors.some((o) => Math.abs(x - o.x) < o.hw && Math.abs(z - o.z) < o.hd);
   /** hang one from the ceiling at ceilY over the floor at fy, over (wantFloor) or beside the upper floor */
   const hang = (wantFloor: boolean, slot: number, ceilY: number, fy: number, any = false) => {
@@ -511,7 +886,24 @@ function lantern(ctx: Ctx, K0: Kit, h: HouseInfo, stairGroups: Box[][]) {
         KL.faces('std', cx - hw, cx + hw, 0, 0.045, cz - hd, cz + hd, { py: { c: 0x7a1f24 } });
         KL.faces('std', cx - hw + 0.1, cx + hw - 0.1, 0, 0.053, cz - hd + 0.1, cz + hd - 0.1, { py: { c: 0x93282c } });
       } else if (st.rug === 'straw') {
-        for (const [ox, oz, r] of [[-0.2, 0.1, 0.9], [0.8, -0.5, 0.6], [-1.0, -0.6, 0.5], [0.5, 0.8, 0.45], [-0.9, 0.7, 0.35]]) if (!blocked(x + ox, z + oz)) K0.w({ mat: MAT.hay, lit: 0.12 }).g('std', G.cyl12, T(x + ox, 0.034, z + oz, ox * 3, r, 0.016, r * 0.8), 0x77633a);
+        // loose straw: a few trodden flat patches and thin wisps at random turns, densest under the lamp, each piece a
+        // little higher than the last so no two tops are coplanar; muted so it reads as straw, not as litter
+        const R = rng(Math.round(x * 31 + z * 7)), KS = K0.w({ mat: MAT.hay, lit: 0.3 }), n = ctx.mobile ? 34 : 60;
+        const inside = (px: number, pz: number, m: number) => !blocked(px, pz) && px > h.x0 + t + m && px < h.x1 - t - m && pz > h.z0 + t + m && pz < h.z1 - t - m;
+        let k = 0;
+        for (let i = 0, p = 0; i < 20 && p < 4; i++) {
+          const a = R.range(0, Math.PI * 2), rr = 1.1 * Math.sqrt(R.next()), px = x + Math.cos(a) * rr * 1.2, pz = z + Math.sin(a) * rr, rad = R.range(0.35, 0.6);
+          if (!inside(px, pz, rad)) continue;
+          KS.g('std', G.ico1, T(px, 0.028 + k * 0.0006, pz, R.range(0, 3), rad, 0.014, rad * R.range(0.6, 0.85)), [0x7d6a44, 0x86704a][p % 2]);
+          k++; p++;
+        }
+        for (let i = 0; i < n * 3 && k < n + 4; i++) {
+          const a = R.range(0, Math.PI * 2), rr = 1.9 * Math.sqrt(R.next()), px = x + Math.cos(a) * rr * 1.2, pz = z + Math.sin(a) * rr;
+          if (!inside(px, pz, 0.3)) continue;
+          const L = R.range(0.22, 0.5), W = R.range(0.025, 0.05);
+          KS.g('std', G.box, T(px, 0.036 + k * 0.0006, pz, R.range(0, Math.PI), L, 0.008, W), [0x9c8656, 0x8f7a4c, 0xa89060][k % 3]);
+          k++;
+        }
       } else if (!blocked(x, z)) {
         const rw = Math.min(2.6, W - 2.4), rd = Math.min(1.8, D - 2.4);
         if (rw > 1 && rd > 0.8) {
@@ -544,14 +936,17 @@ function stairs(ctx: Ctx, K0: Kit, l: Box[], houses: HouseInfo[]) {
   else { if (f.hw < f.hd) dx = 1; else dz = 1; }
   const stone = !inside && ctx.plaza && Math.max(f.hw, f.hd) * 2 >= 2.9;
   const lit = inside ? 0.45 : 0;
-  const side: Face = stone ? { c: 0x7b7780, mat: MAT.stone } : { c: inside ? 0x6b4a2e : 0x6a4a30, mat: MAT.planks, lit };
+  // a flight that starts high up (the upper flight of a tower) is solid down to the ground: board it in as a stair
+  // tower in lighter weathered planks with a frame, so it reads as built, not as a dark block
+  const tower = !inside && !stone && f.h - f.y0 > 1.3;
+  const side: Face = stone ? { c: 0x7b7780, mat: MAT.stone } : tower ? { c: 0x86684a, mat: MAT.planks, lit: 0.06 } : { c: inside ? 0x6b4a2e : 0x6a4a30, mat: MAT.planks, lit };
   const tread: Face = inside ? { c: 0xb08552, mat: MAT.floor, lit } : stone ? { c: SNOW_STEP, mat: MAT.none } : { c: 0x9a7248, mat: MAT.snowyFloor };
   const riser: Face = stone ? { c: 0x65616b, mat: MAT.stone } : { c: inside ? 0x5e4028 : WOOD_DARK, lit };
   const K = K0;
   steps.forEach((s, i) => {
     const x0 = s.x - s.hw, x1 = s.x + s.hw, z0 = s.z - s.hd, z1 = s.z + s.hd, prev = i ? steps[i - 1].h : s.y0, end = i === n - 1;
     // the body: its two flanks
-    K.faces('std', x0, x1, s.y0 - (s.y0 < 0.01 ? 0.25 : 0), s.h, z0, z1, dx ? { pz: side, nz: side } : { px: side, nx: side });
+    K.faces('std', x0, x1, s.y0 - (s.y0 < 0.01 ? 0.25 : 0), s.h, z0, z1, dx ? { pz: side, nz: side, ny: s.y0 > 0.01 ? side : null } : { px: side, nx: side, ny: s.y0 > 0.01 ? side : null });
     // the tread and the riser up to it
     K.faces('std', x0, x1, prev, s.h, z0, z1, { py: tread, nx: dx > 0 ? riser : null, px: dx < 0 ? riser : null, nz: dz > 0 ? riser : null, pz: dz < 0 ? riser : null });
     // the back of the top step
@@ -562,6 +957,36 @@ function stairs(ctx: Ctx, K0: Kit, l: Box[], houses: HouseInfo[]) {
     if (dx) KN.bx(nb, dx > 0 ? x0 - e : x1 - 0.1, dx > 0 ? x0 + 0.1 : x1 + e, s.h - 0.045, s.h + 0.012, z0 + 0.01, z1 - 0.01, nc);
     else KN.bx(nb, x0 + 0.01, x1 - 0.01, s.h - 0.045, s.h + 0.012, dz > 0 ? z0 - e : z1 - 0.1, dz > 0 ? z0 + 0.1 : z1 + e, nc);
   });
+  if (tower && n > 1) {
+    // frame on both flanks (a few centimetres proud of the boards): corner and middle posts, a sill, a stringer under
+    // the steps and cross braces between the posts
+    const along = !!dx, sgn = along ? dx : dz;
+    const u0 = along ? (sgn > 0 ? f.x - f.hw : f.x + f.hw) : (sgn > 0 ? f.z - f.hd : f.z + f.hd);
+    const u1 = along ? (sgn > 0 ? last.x + last.hw : last.x - last.hw) : (sgn > 0 ? last.z + last.hd : last.z - last.hd);
+    const half = along ? f.hd : f.hw, c0 = along ? f.z : f.x, base = f.y0 - 0.2, L = Math.abs(u1 - u0);
+    const hAt = (u: number) => { const t = Math.abs(u - u0) / L; return f.h + (last.h - f.h) * Math.min(1, t * n / Math.max(1, n - 1)); };
+    const dark = 0x4a3524, mid = 0x5c412b;
+    for (const sd of [-1, 1]) {
+      const off = c0 + sd * (half + 0.03);
+      // a box with its long axis along the run at (u, y), rotated by `tilt` in the vertical plane of the flank
+      const piece = (u: number, y: number, len: number, hgt: number, tilt: number, c: number) => {
+        if (along) K.box('std', u, y, off, len, hgt, 0.07, c, 0, 0, tilt * sgn);
+        else K.box('std', off, y, u, 0.07, hgt, len, c, 0, -tilt * sgn, 0);
+      };
+      const um = (u0 + u1) / 2;
+      for (const u of [u0 + (u1 - u0) * 0.025, um, u1 - (u1 - u0) * 0.025]) { const top = hAt(u) - 0.02; piece(u, (base + top) / 2, 0.16, top - base, 0, dark); }
+      piece(um, f.y0 + 0.1, L, 0.14, 0, mid);
+      const rise = last.h - f.h, ang = Math.atan2(rise, L * (n - 1) / n);
+      piece(um, (f.h + last.h) / 2 - 0.32, Math.hypot(L, rise), 0.16, ang, mid);
+      // cross braces in each bay, below the stringer
+      for (const [a, b] of [[u0, um], [um, u1]]) {
+        const top = Math.min(hAt(a), hAt(b)) - 0.55, bot = f.y0 + 0.2, w = Math.abs(b - a), hh = top - bot;
+        if (hh < 0.4) continue;
+        const d = Math.hypot(w, hh), t = Math.atan2(hh, w);
+        piece((a + b) / 2, (top + bot) / 2, d - 0.1, 0.11, t, mid); piece((a + b) / 2, (top + bot) / 2, d - 0.1, 0.11, -t, mid);
+      }
+    }
+  }
 }
 
 function deck(ctx: Ctx, K: Kit, l: Box[]) {

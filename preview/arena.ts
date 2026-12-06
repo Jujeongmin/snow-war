@@ -30,6 +30,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(64, innerWidth / innerHeight, 0.1, 1200);
 const sky = buildSky(scene, { snow: mobile ? 2500 : 6000 });
 const tb = performance.now();
+(globalThis as any).__arenaProfile = q.get('profile') === '1';
 const arena = buildArena(scene, map, { mobile });
 const buildMs = Math.round(performance.now() - tb);
 
@@ -259,7 +260,14 @@ function applyView() {
   arena.setView(v.player ? { x: v.player[0], y: v.player[1], z: v.player[2] } : null, camera.position);
   arena.update(1, t); // snap the fades
 }
-function setView(v: string) { view = v; applyView(); settle = 0; }
+/** a named preset, or an ad-hoc one: "cam:x,y,z,lookX,lookY,lookZ" or "pl:x,y,z,yaw[,pitch]" (player with the shoulder camera) */
+function setView(v: string) {
+  if (!VIEWS[v] && /^(cam|pl):/.test(v)) {
+    const a = v.slice(v.indexOf(':') + 1).split(',').map(Number);
+    VIEWS[v] = v.startsWith('cam:') ? { cam: [a[0], a[1], a[2]], look: [a[3], a[4], a[5]] } : { player: [a[0], a[1], a[2]], yaw: a[3], pitch: a[4] ?? 0.08, fixed: true };
+  }
+  view = v; applyView(); settle = 0;
+}
 (window as any).__setView = setView;
 addEventListener('keydown', (e) => {
   const names = Object.keys(VIEWS), i = names.indexOf(view);
@@ -299,6 +307,7 @@ function measure() {
   return info;
 }
 (window as any).__measure = measure;
+(window as any).__scene = scene;
 renderer.info.autoReset = false;
 applyView();
 function frame() {

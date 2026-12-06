@@ -132,6 +132,8 @@ export interface Fx { slot?: number; cone?: number; lit?: number; mat?: number }
 export const MAT = { none: 0, planks: 1, logs: 2, stone: 3, plaster: 4, floor: 5, shingle: 6, brick: 7, leaf: 8, hay: 9, siding: 10, snowyFloor: 11, rock: 12 };
 export class Batch {
   parts = new Map<string, THREE.BufferGeometry[]>();
+  /** triangles added so far (for budget checks) */
+  tris = 0;
   private twSeed = 0;
   private hx: number; private hz: number;
   constructor(hx: number, hz: number) { this.hx = hx; this.hz = hz; }
@@ -159,6 +161,7 @@ export class Batch {
       geo.setAttribute('aTw', new THREE.BufferAttribute(ta, 2));
     }
     if (!geo.index) seqIndex(geo);
+    this.tris += geo.index!.count / 3;
     geo.computeBoundingBox();
     const bb = geo.boundingBox!, cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
     let region = 'in';
@@ -242,7 +245,7 @@ export interface Ctx {
 }
 
 export function strand(ctx: Ctx, a: THREE.Vector3, b: THREE.Vector3, sag: number, step: number, palette: THREE.Color[] | null, size = 0.05, tw = 0.55, fx: Fx | null = null) {
-  const pts = catenary(a, b, sag, step);
+  const pts = catenary(a, b, sag, ctx.mobile ? step * 1.4 : step);
   if (!fx) for (let i = 0; i < pts.length - 1; i++) ctx.wires.push(pts[i], pts[i + 1]);
   pts.forEach((p, i) => {
     const c = palette ? palette[(i + ctx.wires.length) % palette.length] : WARM_BULB;

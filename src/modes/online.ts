@@ -179,31 +179,37 @@ export class Online implements Session {
     // players
     const ids = new Set<string>();
     for (const row of s.p) {
-      const [id, name, team, bot, skin, ball, x, y, z, yaw, face, hp, alive, carrying, sh, st, charge, flags, score, hits, kos, caps, rets, walls, tackles, resp, looks] = row;
+      const [id, name, team, bot, skin, ball, x, y, z, yaw, face, hp, alive, carrying, sh, st, charge, flags, score, hits, kos, caps, rets, walls, tackles, resp, looks, downs] = row;
       ids.add(id);
       let p = m.get(id);
       if (!p) { p = m.addPlayer(id, name, team, !!bot, BALL_LIST[ball]); p.remote = id !== this.meId; p.skin = skin; if (looks) p.looks = looks; }
       if (p.team !== team) p.team = team;
       if (p.remote && (bot || now - (this.lastSt.get(id) ?? -9) > 1)) this.push(id, [x, y, z, yaw, face, charge, flags]);
       p.hp = hp; p.carrying = carrying; p.score = score;
-      Object.assign(p.stats, { hits, kos, captures: caps, returns: rets, walls, tackles });
+      Object.assign(p.stats, { hits, kos, captures: caps, returns: rets, walls, tackles, downs: downs ?? 0 });
       p.shieldUntil = t + sh; p.stunUntil = Math.max(p.stunUntil, t + st);
       if (id === this.meId) {
         if (!alive && p.alive) { p.alive = false; p.charge = -1; p.scooping = false; }
         else if (alive && !p.alive) { m.spawn(p, false); p.shieldUntil = t + sh; }
-        p.respawnAt = t + resp;
       } else p.alive = !!alive;
+      // (for everyone: should this client take over as host, the knocked-out come back when they were due to)
+      p.respawnAt = t + resp;
     }
     for (const p of [...m.players]) if (!ids.has(p.id) && p.id !== this.meId) { p.carrying = -1; m.removePlayer(p.id); this.buf.delete(p.id); }
     // sacks
-    s.s.forEach((row: any[], i: number) => { const k = m.sacks[i]; k.state = (['home', 'carried', 'dropped'] as const)[row[0]]; k.x = row[1]; k.z = row[2]; k.carrier = row[3] || null; k.y = row[4] ?? 0; });
+    // (a dropped sack also says how long until it goes home: should this client take over as host, it goes then)
+    s.s.forEach((row: any[], i: number) => {
+      const k = m.sacks[i]; k.state = (['home', 'carried', 'dropped'] as const)[row[0]]; k.x = row[1]; k.z = row[2]; k.carrier = row[3] || null; k.y = row[4] ?? 0;
+      k.droppedAt = t - (R.sackReturn - (row[5] ?? R.sackReturn));
+    });
     // walls
     const live = new Set<number>(), list: Wall[] = [];
     for (const [id, team, owner, x, z, yaw, hp, left] of s.wl) {
       const key = id + 1e6; live.add(key);
       let w = this.wallIds.get(key);
       if (!w) {
-        w = { id: key, team, owner, x, z, yaw, hp, until: t + left, born: t, ...wallBox(m.map, x, z, yaw) };
+        const { o, y } = wallBox(m.map, x, z, yaw);
+        w = { id: key, team, owner, x, z, yaw, hp, until: t + left, born: t, o, y };
         this.wallIds.set(key, w);
         // my own wall just arrived from the host: the local stand-in goes
         const mine = this.pending.findIndex((q) => owner === this.meId && Math.hypot(q.x - x, q.z - z) < 0.6);
@@ -302,8 +308,8 @@ export class Online implements Session {
       ru: RULE_LIST.indexOf(m.rule), ph: PHASES.indexOf(m.phase), pt: r2(m.phaseT), tl: r2(m.timeLeft), ot: m.overtime ? 1 : 0, sc: m.score, w: m.winner,
       p: m.players.map((p) => [p.id, p.name, p.team, p.bot ? 1 : 0, p.skin, BALL_LIST.indexOf(p.ball), r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.face),
         p.hp, p.alive ? 1 : 0, p.carrying, r2(Math.max(0, p.shieldUntil - t)), r2(Math.max(0, p.stunUntil - t)), r2(p.charge), this.flags(p),
-        p.score, p.stats.hits, p.stats.kos, p.stats.captures, p.stats.returns, p.stats.walls, p.stats.tackles, r2(Math.max(0, p.respawnAt - t)), p.looks ?? null]),
-      s: m.sacks.map((k) => [['home', 'carried', 'dropped'].indexOf(k.state), r2(k.x), r2(k.z), k.carrier ?? '', r2(k.y)]),
+        p.score, p.stats.hits, p.stats.kos, p.stats.captures, p.stats.returns, p.stats.walls, p.stats.tackles, r2(Math.max(0, p.respawnAt - t)), p.looks ?? null, p.stats.downs]),
+      s: m.sacks.map((k) => [['home', 'carried', 'dropped'].indexOf(k.state), r2(k.x), r2(k.z), k.carrier ?? '', r2(k.y), r2(Math.max(0, R.sackReturn - (t - k.droppedAt)))]),
       wl: m.walls.map((w) => [w.id, w.team, w.owner, r2(w.x), r2(w.z), r2(w.yaw), w.hp, r2(Math.max(0, w.until - t))]),
       ev: this.ring.slice(-24),
     };

@@ -4,10 +4,10 @@
 // region, so the village can be culled), lights are few, and everything is procedural (no downloads, no text).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { MapDef, Box, Cyl } from '../sim/map.ts';
+import type { MapDef, Box, Cyl, Obstacle } from '../sim/map.ts';
 import {
   rng, T, mul, hdr, col, lerpC, seqIndex, flat, smooth, vnoise3, G, torus, rbox, PRISM, STAR, P, FACADES, BULBS, WARM_BULB, warmGlass, CURTAINS,
-  Batch, Kit, strand, MAT,
+  Batch, Kit, strand, MAT, catenary,
 } from './arenakit.ts';
 import type { Rng, BK, Ctx } from './arenakit.ts';
 import { makeTerrain } from './terrain.ts';
@@ -66,6 +66,32 @@ function stall(ctx: Ctx, K: Kit, hw: number, hd: number, h: number, style: numbe
     const x = -hw + (i + 0.5) * (w / np);
     K.box('std', x, (h - 0.3) / 2, -hd + 0.06, w / np - 0.015, h - 0.3, 0.1, i % 2 ? P.plank : lerpC(P.plank, P.woodDark, 0.25));
   }
+  // the back, seen from the square: a fir swag with bows along the top, a painted sign, a lashed canvas tarp
+  {
+    const zb = -hd - 0.012, top = h - 0.36;
+    const n = Math.max(10, Math.round(w / 0.11));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, x = -hw + 0.08 + t * (w - 0.16), y = top - Math.sin(t * Math.PI * 2) ** 2 * 0.16 - 0.04;
+      K.g('std', G.cone6, T(x, y, zb - 0.04, i * 1.7, 0.09, 0.2, 0.06, Math.PI / 2 + 0.3, (i % 2 ? 0.5 : -0.5)), i % 2 ? P.needle : P.needleTip);
+    }
+    for (const t of [0, 0.5, 1]) {
+      const x = -hw + 0.08 + t * (w - 0.16);
+      K.box('std', x - 0.06, top - 0.02, zb - 0.07, 0.12, 0.08, 0.03, 0xc4161c, 0, 0, 0.5);
+      K.box('std', x + 0.06, top - 0.02, zb - 0.07, 0.12, 0.08, 0.03, 0xc4161c, 0, 0, -0.5);
+      K.box('std', x, top - 0.14, zb - 0.07, 0.05, 0.2, 0.025, 0xa01218, 0, 0, 0.15);
+    }
+    const sw = Math.min(1.5, w * 0.5);
+    K.box('std', 0, top - 0.42, zb - 0.02, sw, 0.36, 0.03, lerpC(aw1, 0x000000, 0.15));
+    K.box('std', 0, top - 0.42, zb - 0.036, sw - 0.08, 0.28, 0.006, aw2);
+    K.g('std', STAR, T(0, top - 0.42, zb - 0.045, 0, 0.1, 0.1, 0.08), P.gold);
+    for (const sx of [-0.32, 0.32]) K.g('std', G.ico0, T(sx * sw, top - 0.42, zb - 0.045, 0, 0.05, 0.05, 0.02), P.gold);
+    // tarp over one side of the lower back, tied with rope
+    const tx = (style % 2 ? 1 : -1) * hw * 0.45, tw = w * 0.42;
+    K.box('std', tx, 0.62, zb - 0.015, tw, 1.0, 0.02, [0x56624a, 0x6a5a44, 0x4a5a66][style % 3], 0, 0.02, 0.015);
+    K.box('std', tx, 1.08, zb - 0.03, tw + 0.04, 0.06, 0.03, lerpC([0x56624a, 0x6a5a44, 0x4a5a66][style % 3], 0x000000, 0.3));
+    for (const s of [-1, 1]) K.box('std', tx + s * (tw / 2 - 0.08), 0.62, zb - 0.03, 0.025, 1.04, 0.02, 0xb89a68);
+    K.rbox('snow', tx, 1.13, zb - 0.02, tw, 0.04, 0.05, 0.018, P.snow);
+  }
   // side panels (lower) and corner posts
   for (const s of [-1, 1]) {
     K.box('std', s * (hw - 0.045), 0.55, 0, 0.09, 1.1, d - 0.1, P.wood);
@@ -117,7 +143,9 @@ interface HouseOpts {
 }
 
 function windowAt(ctx: Ctx, F: Kit, ww: number, wh: number, lit: boolean, o: HouseOpts, glass: THREE.Color) {
-  F.box('std', 0, 0, 0.025, ww + 0.14, wh + 0.14, 0.07, o.trim);
+  // the frame: a flat plate on phones (it is only ever seen from 10 m and more)
+  if (ctx.mobile && o.detail <= 1) F.quad('std', 0, 0, 0.04, ww + 0.14, wh + 0.14, o.trim);
+  else F.box('std', 0, 0, 0.025, ww + 0.14, wh + 0.14, 0.07, o.trim);
   if (lit) F.quad('glow', 0, 0, 0.062, ww, wh, glass);
   else F.quad('std', 0, 0, 0.062, ww, wh, 0x1a2234);
   if (o.detail >= 1) {
@@ -129,9 +157,12 @@ function windowAt(ctx: Ctx, F: Kit, ww: number, wh: number, lit: boolean, o: Hou
     F.quad('std', 0, 0, 0.07, 0.045, wh, 0x2a1d14);
     F.quad('std', 0, wh * 0.12, 0.071, ww, 0.045, 0x2a1d14);
   }
-  F.box('std', 0, -wh / 2 - 0.08, 0.07, ww + 0.3, 0.07, 0.17, o.trim);
+  // on phones the far rows keep the frame and the glass only, the near row drops the trim under the snowy sill
+  if (o.detail < 0) return;
+  if (o.detail >= 2 || !ctx.mobile) F.box('std', 0, -wh / 2 - 0.08, 0.07, ww + 0.3, 0.07, 0.17, o.trim);
   F.box('snow', 0, -wh / 2 - 0.02, 0.08, ww + 0.24, 0.06, 0.15, P.snow);
   if (o.detail >= 2) for (const s of [-1, 1]) F.box('std', s * (ww / 2 + 0.07 + ww * 0.24), 0, 0.04, ww * 0.46, wh + 0.12, 0.04, o.shutter);
+  else if (o.detail >= 1 && ctx.mobile) for (const s of [-1, 1]) F.quad('std', s * (ww / 2 + 0.07 + ww * 0.24), 0, 0.045, ww * 0.46, wh + 0.12, o.shutter);
 }
 
 /** a house in its local frame: footprint w x d centred, walls to H, front face at +z, ridge along x */
@@ -144,7 +175,7 @@ function house(ctx: Ctx, K: Kit, w: number, d: number, H: number, o: HouseOpts) 
   if (o.style === 'log') for (let y = 0.45; y < H - 0.1; y += 0.3) K.box('std', 0, y, 0, w + 0.03, 0.035, d + 0.03, lerpC(o.facade, 0x000000, 0.45));
   if (o.style === 'timber' && o.storeys > 1) {
     const dark = 0x3a2618;
-    for (const sz of [-1, 1]) for (let s = 1; s < o.storeys; s++) {
+    for (const sz of o.faces === 'front' ? [1] : [-1, 1]) for (let s = 1; s < o.storeys; s++) {
       const n = Math.max(2, Math.round(w / 1.3));
       for (let i = 0; i <= n; i++) K.box('std', -w / 2 + (i * w) / n, s * sh + sh / 2, sz * (d / 2 + 0.012), 0.1, sh, 0.03, dark);
       K.box('std', 0, (s + 1) * sh - 0.06, sz * (d / 2 + 0.012), w, 0.08, 0.03, dark);
@@ -202,12 +233,13 @@ function house(ctx: Ctx, K: Kit, w: number, d: number, H: number, o: HouseOpts) 
     const c = new THREE.Vector3(0, H + rh, 0).addScaledVector(dir, slope / 2).addScaledVector(nrm, th / 2);
     K.box('std', c.x, c.y, c.z, w + ov * 2, th, slope, o.roof, 0, side * a);
     const sc = c.clone().addScaledVector(nrm, th / 2 + 0.07);
-    K.rbox('snow', sc.x, sc.y, sc.z, w + ov * 2 - 0.04, 0.17, slope - 0.02, 0.08, P.snow, 0, side * a);
+    if (ctx.mobile) K.box('snow', sc.x, sc.y, sc.z, w + ov * 2 - 0.04, 0.17, slope - 0.02, P.snow, 0, side * a);
+    else K.rbox('snow', sc.x, sc.y, sc.z, w + ov * 2 - 0.04, 0.17, slope - 0.02, 0.08, P.snow, 0, side * a);
     const e = new THREE.Vector3(0, H + rh, 0).addScaledVector(dir, slope).addScaledVector(nrm, th + 0.05);
     K.g('snow', G.cyl8, T(e.x, e.y, e.z, 0, 0.1, w + ov * 2 - 0.02, 0.1, 0, Math.PI / 2), P.snow);
     if (side === 1 && o.detail >= 1) {
       // icicles along the front eave
-      for (let x = -w / 2 - ov + 0.12; x < w / 2 + ov - 0.1; x += 0.2) {
+      if (!ctx.mobile || o.detail >= 2) for (let x = -w / 2 - ov + 0.12; x < w / 2 + ov - 0.1; x += 0.2) {
         if (!R.chance(0.7)) continue;
         const L = R.range(0.08, 0.32);
         K.g('gloss', G.cone6, T(x, e.y - 0.1 - L / 2, e.z - 0.04, 0, 0.03, L, 0.03, Math.PI), P.icicle);
@@ -217,7 +249,7 @@ function house(ctx: Ctx, K: Kit, w: number, d: number, H: number, o: HouseOpts) 
   }
   K.g('snow', G.cyl8, T(0, H + rh + th + 0.02, 0, 0, 0.13, w + ov * 2, 0.13, 0, Math.PI / 2), P.snow);
   K.g('std', PRISM, T(0, H, 0, 0, w, rh, d), o.facade);
-  if (o.detail >= 1) for (const sx of [-1, 1]) {
+  if (o.detail >= (ctx.mobile ? 2 : 1)) for (const sx of [-1, 1]) {
     // round attic window on each gable
     K.g('std', G.cyl12, T(sx * (w / 2 + 0.03), H + rh * 0.38, 0, 0, Math.min(0.3, rh * 0.22), 0.06, Math.min(0.3, rh * 0.22), 0, Math.PI / 2), o.trim);
     K.g(R.chance(o.lit) ? 'glow' : 'std', G.cyl12, T(sx * (w / 2 + 0.05), H + rh * 0.38, 0, 0, Math.min(0.22, rh * 0.16), 0.04, Math.min(0.22, rh * 0.16), 0, Math.PI / 2), R.chance(o.lit) ? warmGlass(R) : col(0x1a2234));
@@ -227,10 +259,11 @@ function house(ctx: Ctx, K: Kit, w: number, d: number, H: number, o: HouseOpts) 
     const cx = (R.chance(0.5) ? 1 : -1) * w * 0.28, cz = -d * 0.18, cy0 = H + rh * 0.3, cy1 = H + rh + 0.55;
     K.box('std', cx, (cy0 + cy1) / 2, cz, 0.5, cy1 - cy0, 0.5, P.brick);
     K.box('std', cx, cy1 + 0.04, cz, 0.6, 0.08, 0.6, P.stoneDark);
-    K.rbox('snow', cx, cy1 + 0.12, cz, 0.58, 0.12, 0.58, 0.05, P.snow);
+    if (ctx.mobile) K.box('snow', cx, cy1 + 0.12, cz, 0.58, 0.12, 0.58, P.snow);
+    else K.rbox('snow', cx, cy1 + 0.12, cz, 0.58, 0.12, 0.58, 0.05, P.snow);
   }
   // snow drifted against the walls
-  if (o.detail >= 1) for (const sz of [-1, 1]) K.rbox('snow', 0, 0.06, sz * (d / 2 + 0.04), w + 0.1, 0.2, 0.16, 0.07, P.snowBlue);
+  if (o.detail >= (ctx.mobile ? 2 : 1)) for (const sz of [-1, 1]) K.rbox('snow', 0, 0.06, sz * (d / 2 + 0.04), w + 0.1, 0.2, 0.16, 0.07, P.snowBlue);
 }
 
 function crate(ctx: Ctx, K: Kit, hw: number, hd: number, h: number, gift: boolean, cap = true) {
@@ -296,7 +329,8 @@ function lampPost(ctx: Ctx, K: Kit, h: number, prio: number, garland: boolean) {
   K.g('snow', G.cone6, T(0, h - 0.01, 0, 0, 0.17, 0.12, 0.17), P.snow);
   K.ball('gloss', G.ico0, 0, h + 0.07, 0, 0.035, P.gold);
   if (garland) {
-    for (let i = 0; i < 16; i++) { const t = i / 15, a = t * Math.PI * 5, y = 0.55 + t * (h - 1.2); K.ball('std', G.ico0, Math.cos(a) * 0.08, y, Math.sin(a) * 0.08, 0.07, i % 2 ? P.needle : P.needleTip); if (i % 3 === 0) K.ball('glow', G.oct, Math.cos(a) * 0.13, y, Math.sin(a) * 0.13, 0.025, BULBS[i % BULBS.length], 0.6); }
+    const ng = ctx.mobile ? 7 : 16;
+    for (let i = 0; i < ng; i++) { const t = i / (ng - 1), a = t * Math.PI * 5, y = 0.55 + t * (h - 1.2); K.ball('std', G.ico0, Math.cos(a) * 0.08, y, Math.sin(a) * 0.08, 0.07, i % 2 ? P.needle : P.needleTip); if (i % 3 === 0) K.ball('glow', G.oct, Math.cos(a) * 0.13, y, Math.sin(a) * 0.13, 0.025, BULBS[i % BULBS.length], 0.6); }
     for (const s of [-1, 1]) K.g('std', torus(0.06, 0.025, 5, 10), T(s * 0.06, h - 0.62, 0.07, 0, 1, 1, 0.5, 0, s * 0.4), 0xc4161c);
     for (const s of [-1, 1]) K.box('std', s * 0.04, h - 0.75, 0.08, 0.035, 0.16, 0.01, 0xc4161c, 0, 0, s * 0.3);
   }
@@ -353,11 +387,11 @@ function bigTree(ctx: Ctx, K: Kit) {
     K.box('gloss', Math.cos(a) * 1.35, 0.62 + s / 2, Math.sin(a) * 1.35, s + 0.01, s + 0.01, 0.05, P.gold, a);
   }
   // layered foliage
-  pr.tiers.forEach((t, i) => K.g('std', tierGeo(t.R, t.H, 30 - i * 2, i * 7.1, 0.38, P.needleDark, P.needleTip), T(0, t.yb, 0, i * 0.7), 0xffffff));
+  pr.tiers.forEach((t, i) => K.g('std', tierGeo(t.R, t.H, (ctx.mobile ? 20 : 30) - i * 2, i * 7.1, 0.38, P.needleDark, P.needleTip), T(0, t.yb, 0, i * 0.7), 0xffffff));
   // gold tinsel garland spiralling up
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i <= 240; i++) { const t = i / 240, y = 1.0 + t * (pr.top - 1.6), a = t * Math.PI * 2 * 4.5; const rr = pr.r(y) * 0.92 + 0.06; pts.push(new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr)); }
-  K.g('gloss', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 360, 0.045, 5, false), new THREE.Matrix4(), P.gold);
+  K.g('gloss', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), ctx.mobile ? 220 : 360, 0.045, ctx.mobile ? 4 : 5, false), new THREE.Matrix4(), P.gold);
   // baubles near the tier edges
   const BAUB = [0xd42020, 0xe8b830, 0xd8dee8, 0x2a62d0, 0xb02a8a, 0xd42020, 0xe8b830];
   const nb = ctx.mobile ? 46 : 80;
@@ -365,7 +399,7 @@ function bigTree(ctx: Ctx, K: Kit) {
     const t = pr.tiers[Math.min(6, Math.floor(Math.pow(R.next(), 1.3) * 7))];
     const y = t.yb + R.range(0.05, 0.55) * t.H * 0.6, a = R.range(0, Math.PI * 2), rr = t.R * (1 - (y - t.yb) / t.H) + 0.02;
     const s = R.range(0.09, 0.15) * (t.R / 2.15 * 0.5 + 0.5);
-    K.ball('gloss', G.ico1, Math.cos(a) * rr, y - s, Math.sin(a) * rr, s, BAUB[i % BAUB.length]);
+    K.ball('gloss', ctx.mobile ? G.ico0 : G.ico1, Math.cos(a) * rr, y - s, Math.sin(a) * rr, s, BAUB[i % BAUB.length]);
   }
   // string lights: two interleaved spirals of bulbs
   for (let sp = 0; sp < 2; sp++) {
@@ -387,6 +421,8 @@ function bigTree(ctx: Ctx, K: Kit) {
 }
 
 const pineTiers = new Map<string, THREE.BufferGeometry>();
+/** a low half sphere (radius 1, flat side down at y 0): a snow cap that reads round with few triangles */
+const DOME = new THREE.SphereGeometry(1, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2);
 function pine(ctx: Ctx, K: Kit, h: number, rad: number, segs: number, seed: number, low = 0.16, taper = 0.62) {
   K.cyl('std', G.cyl6, 0, 0, 0, h * 0.25, rad * 0.14, 0x3a2a1e);
   const n = h > 3.5 ? 4 : 3;
@@ -437,20 +473,20 @@ function outcrops(ctx: Ctx, avoid: (x: number, z: number, r: number) => boolean,
   for (const h of map.hills) {
     if (h.h < 1.4) continue;
     const cy = Math.cos(h.yaw ?? 0), sy = Math.sin(h.yaw ?? 0);
-    const want = Math.round((h.rx * h.rz) / 5), f = h.flat ?? 0;
+    const big = h.h >= 3, want = Math.round((h.rx * h.rz) / (big ? 3 : 5)), f = h.flat ?? 0;
     for (let tries = 0, n = 0; tries < want * 20 && n < want; tries++) {
       const a = R.range(0, Math.PI * 2), d = R.range(f + 0.12, 0.9), lx = Math.cos(a) * d * h.rx, lz = Math.sin(a) * d * h.rz;
       const x = h.x + lx * cy + lz * sy, z = h.z - lx * sy + lz * cy;
       // only where the ground shows bare rock
-      if (rockAt(x, z) < 0.55) continue;
-      const L = R.range(0.8, 1.7), W = R.range(0.7, 1.2);
+      if (rockAt(x, z) < (big ? 0.42 : 0.55)) continue;
+      const L = R.range(0.8, 1.7) * (big ? 1.45 : 1), W = R.range(0.7, 1.2) * (big ? 1.2 : 1);
       if (Math.abs(Math.abs(x) - map.hx) < 1.6 + L / 2 || Math.abs(Math.abs(z) - map.hz) < 1.6 + L / 2) continue; // the boundary fence
       if (avoid(x, z, L / 2 + 0.6) || placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + L / 2 + 0.3)) continue;
       // the slope here: the slab lies along the contour
       const e = 0.4, gx = (gy(x + e, z) - gy(x - e, z)) / (2 * e), gz = (gy(x, z + e) - gy(x, z - e)) / (2 * e);
       if (Math.hypot(gx, gz) < 0.18) continue;
       const yaw = Math.atan2(gx, gz) + Math.PI / 2;
-      const geo = new THREE.IcosahedronGeometry(1, 2);
+      const geo = new THREE.IcosahedronGeometry(1, ctx.mobile ? 1 : 2);
       geo.deleteAttribute('uv'); geo.deleteAttribute('normal');
       const pos = geo.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3(), seed = R.range(0, 100);
       const M = T(x, gy(x, z) - 0.25, z, yaw, L / 2, 0.9, W / 2);
@@ -480,10 +516,26 @@ function outcrops(ctx: Ctx, avoid: (x: number, z: number, r: number) => boolean,
   }
 }
 
-function iceBlock(K: Kit, hw: number, hd: number, h: number) {
-  K.rbox('gloss', 0, h / 2, 0, hw * 2, h, hd * 2, 0.08, 0x8cc8ec, 0, 0, 0, 2);
-  K.rbox('gloss', 0, h * 0.45, 0, hw * 2 - 0.24, h * 0.6, hd * 2 + 0.005, 0.05, 0xb8e2fa);
-  K.rbox('snow', -hw * 0.15, h + 0.01, hd * 0.1, hw * 1.3, 0.05, hd * 1.2, 0.025, P.snow);
+/** a block of lake ice cut with a saw: pale, a little turned inside its collision box, layered, cracked, snow on top */
+function iceBlock(K0: Kit, hw: number, hd: number, h: number, seed: number) {
+  const R = rng(Math.abs(Math.round(seed * 97)) + 3), rot = R.range(-0.07, 0.07);
+  // shrink so the turned block stays inside the box it collides as
+  const c = Math.cos(Math.abs(rot)), sn = Math.sin(Math.abs(rot)), k = Math.min(hw / (hw * c + hd * sn), hd / (hd * c + hw * sn));
+  const w = hw * k, d = hd * k, K = K0.sub(T(0, 0, 0, rot));
+  K.rbox('gloss', 0, h / 2, 0, w * 2, h, d * 2, 0.06, lerpC(0x8fbfd6, 0xa9d2e3, R.next()), 0, 0, 0, 2);
+  // saw layers: pale seams round the block
+  for (let y = R.range(0.28, 0.4); y < h - 0.15; y += R.range(0.32, 0.45)) K.box('gloss', 0, y, 0, w * 2 + 0.008, 0.018, d * 2 + 0.008, 0xd4e9f2);
+  // cracks on the four faces
+  for (const [fx, fz, len] of [[0, 1, w], [0, -1, w], [1, 0, d], [-1, 0, d]] as const) {
+    for (let i = 0; i < 2; i++) {
+      const u = R.range(-len * 0.6, len * 0.6), y = R.range(h * 0.25, h * 0.75), L = R.range(0.25, 0.5) * Math.min(1, h + 0.3), a = R.range(-1.1, 1.1);
+      const x = fx ? fx * (w + 0.004) : u, z = fz ? fz * (d + 0.004) : u;
+      K.box('gloss', x, y, z, fx ? 0.004 : L, 0.012, fz ? 0.004 : L, 0xeaf6fb, 0, fx ? a : 0, fz ? a : 0);
+    }
+  }
+  // snow dusting over the top, softening the edges, with a small drift on one side
+  K.rbox('snow', 0, h + 0.012, 0, w * 2 + 0.02, 0.07, d * 2 + 0.02, 0.034, P.snow);
+  K.rbox('snow', R.range(-w, w) * 0.3, h + 0.05, R.range(-d, d) * 0.3, w * 1.1, 0.07, d * 1.0, 0.034, P.snow, R.range(0, 3));
 }
 
 function snowman(ctx: Ctx, K: Kit, team: number | null) {
@@ -551,8 +603,11 @@ ${NOISE_GLSL}`)
   float pd = 1e3;
   for (int i = 0; i < ${NPATH}; i++) { vec4 s = uPaths[i]; vec2 pa = p - s.xy, ba = s.zw - s.xy; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0); pd = min(pd, length(pa - ba * h)); }
   float trail = 1.0 - smoothstep(0.35, 1.15, pd + (n3 - 0.5) * 0.9);
-  tramp = max(tramp, trail * 1.25);
   c = mix(c, c * vec3(0.86, 0.88, 0.94), tramp * 0.6);
+  // the trails: packed, foot-trodden snow, clearly darker than the drifts either side, with a scuffed edge
+  float tcore = 1.0 - smoothstep(0.25, 0.85, pd + (n3 - 0.5) * 0.7 + (n4 - 0.5) * 0.25);
+  c = mix(c, c * vec3(0.7, 0.73, 0.83), tcore * 0.9);
+  c = mix(c, c * vec3(1.06, 1.06, 1.04), (trail - tcore) * 0.6);
   // footprints: little ovals in cells
   vec2 fc = floor(p * 2.2), ff = fract(p * 2.2) - 0.5;
   float fp = step(0.72 - trail * 0.3, ah(fc)) * (1.0 - smoothstep(0.12, 0.2, length(ff * vec2(1.0, 0.55))));
@@ -740,7 +795,7 @@ function glowMaterial(uTime: { value: number }, U: FxUniforms) {
 }
 
 /** a canvas night-sky panorama used as a reflection map by glossy things (ice, baubles, ribbons) */
-function makeEnvTexture() {
+function makeEnvTexture(moonR = 26) {
   const W = 512, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d')!;
   const gr = g.createLinearGradient(0, 0, 0, H);
@@ -752,8 +807,8 @@ function makeEnvTexture() {
     g.fillStyle = `rgba(255,${R.int(150, 200)},${R.int(70, 120)},${R.range(0.6, 1)})`; g.fillRect(x, y, w, h);
   }
   const mx = 0.813 * W, my = (1 - 0.638) * H;
-  const mg = g.createRadialGradient(mx, my, 0, mx, my, 26); mg.addColorStop(0, 'rgba(255,250,235,1)'); mg.addColorStop(0.15, 'rgba(230,235,255,0.9)'); mg.addColorStop(1, 'rgba(120,140,220,0)');
-  g.fillStyle = mg; g.fillRect(mx - 30, my - 30, 60, 60);
+  const mg = g.createRadialGradient(mx, my, 0, mx, my, moonR); mg.addColorStop(0, 'rgba(255,250,235,1)'); mg.addColorStop(0.15, 'rgba(230,235,255,0.9)'); mg.addColorStop(1, 'rgba(120,140,220,0)');
+  g.fillStyle = mg; g.fillRect(mx - moonR - 4, my - moonR - 4, moonR * 2 + 8, moonR * 2 + 8);
   const t = new THREE.CanvasTexture(cv);
   t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -770,14 +825,37 @@ ${NOISE_GLSL}
 float iceFrost(vec2 q){ float n = an(q * 0.9 + 4.0) * 0.6 + an(q * 3.0) * 0.4;
   return max(1.0 - smoothstep(0.1, 1.5, vShore + (n - 0.5) * 1.2), smoothstep(0.7, 0.85, an(q * 0.35 + 11.0) * 0.8 + n * 0.25) * 0.8); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+float iceDrift = 0.0;
 {
   vec2 q = vIW.xz;
   float n = an(q * 0.22), n2 = an(q * 0.9 + 2.0);
   vec3 deep = vec3(0.1, 0.24, 0.42), light = vec3(0.42, 0.62, 0.82);
   vec3 c = mix(deep, light, 0.3 + 0.5 * n + 0.15 * n2);
+  // dark clear ice where the wind has swept it bare, in a few big soft patches
+  float clear = smoothstep(0.58, 0.78, an(q * 0.07 + 31.0) * 0.75 + an(q * 0.31 + 5.0) * 0.25);
+  c = mix(c, vec3(0.05, 0.13, 0.27), clear * 0.7);
+  // the cell cracks survive only in patches and with uneven weight: most edges fade out
   float cr = avor(q * 0.55 + vec2(n2 * 0.6));
+  float keep = smoothstep(0.62, 0.88, an(q * 0.16 + 17.0)) * (0.35 + 0.65 * an(q * 1.3 + 3.0));
   float cr2 = avor(q * 1.7 + 9.0);
-  c = mix(c, vec3(0.85, 0.93, 1.0), (1.0 - smoothstep(0.0, 0.025, cr)) * 0.75 + (1.0 - smoothstep(0.0, 0.015, cr2)) * 0.25 * n);
+  c = mix(c, vec3(0.85, 0.93, 1.0), (1.0 - smoothstep(0.0, 0.02 + 0.02 * n2, cr)) * 0.6 * keep + (1.0 - smoothstep(0.0, 0.012, cr2)) * 0.18 * keep * n);
+  // a few long pressure cracks across the sheet: wandering, a white core in a darker trough, widening and fading
+  for (int k = 0; k < 3; k++) {
+    float fk = float(k);
+    float ang = 0.35 + fk * 1.15, ca = cos(ang), sa = sin(ang);
+    vec2 o = vec2(-6.0 + fk * 7.0, 3.5 - fk * 4.0);
+    vec2 r = q - o; float along = dot(r, vec2(ca, sa)), across = dot(r, vec2(-sa, ca));
+    across += (an(vec2(along * 0.18, fk * 7.0)) - 0.5) * 3.2 + (an(vec2(along * 0.9, fk * 3.0 + 1.0)) - 0.5) * 0.5;
+    float len = 9.0 + fk * 3.0, fade = 1.0 - smoothstep(len * 0.6, len, abs(along));
+    float w = 0.012 + 0.03 * an(vec2(along * 0.35, fk));
+    float core = 1.0 - smoothstep(w * 0.4, w, abs(across)), trough = 1.0 - smoothstep(w, w * 6.0, abs(across));
+    c = mix(c, c * 0.55, trough * fade * 0.6);
+    c = mix(c, vec3(0.9, 0.96, 1.0), core * fade * (0.55 + 0.4 * an(vec2(along * 0.6, 3.0 + fk))));
+  }
+  // wind-blown snow lying in long streaks over the ice (the wind blows along +x)
+  float drift = smoothstep(0.6, 0.85, an(vec2(q.x * 0.09, q.y * 0.45) + 51.0) * 0.7 + an(q * 0.8 + 9.0) * 0.3);
+  c = mix(c, vec3(0.8, 0.86, 0.95), drift * 0.85);
+  iceDrift = drift;
   // skate scratches: long arcs
   float s1 = abs(sin(length(q - vec2(3.0, -5.0)) * 1.3 + n * 2.0));
   c += vec3(0.25) * (1.0 - smoothstep(0.0, 0.02, s1)) * step(0.45, n2);
@@ -787,11 +865,12 @@ float iceFrost(vec2 q){ float n = an(q * 0.9 + 4.0) * 0.6 + an(q * 3.0) * 0.4;
   c = mix(c, vec3(0.86, 0.9, 0.97), iceFrost(q));
   diffuseColor.rgb = c;
 }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.17, 0.85, iceFrost(vIW.xz));');
-    // the moon's glint on the ice stays a glint: without this it blows out to a white disc at low angles
-    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.3;');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.24, 0.85, max(iceFrost(vIW.xz), iceDrift));');
+    // the moon's glint on the ice stays a glint: the direct highlight and the reflected env moon are both capped
+    // under the bloom threshold, or they blow out into a soft white disc at low angles
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular = min(reflectedLight.directSpecular * 0.12, vec3(0.14));\nreflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular, vec3(0.32, 0.34, 0.4));');
   };
-  m.customProgramCacheKey = () => 'arena-ice';
+  m.customProgramCacheKey = () => 'arena-ice-2';
   return m;
 }
 
@@ -828,8 +907,8 @@ function conform(g: THREE.BufferGeometry, gy: (x: number, z: number) => number) 
 }
 
 /** a soft snow mound (the refill piles), base at y = 0 */
-function moundGeo(r: number, h: number, seed: number) {
-  const rings = 6, segs = 30, P2: number[] = [], I: number[] = [];
+function moundGeo(r: number, h: number, seed: number, lo = false) {
+  const rings = lo ? 4 : 6, segs = lo ? 20 : 30, P2: number[] = [], I: number[] = [];
   P2.push(0, h, 0);
   for (let k = 1; k <= rings; k++) {
     const t = k / rings;
@@ -849,8 +928,8 @@ function moundGeo(r: number, h: number, seed: number) {
 }
 
 /** a long lumpy snowbank from a to b (in xz), with a semi-elliptic cross-section */
-function bankGeo(ax: number, az: number, bx: number, bz: number, width: number, height: number, seed: number) {
-  const len = Math.hypot(bx - ax, bz - az), n = Math.max(2, Math.ceil(len / 0.6)), m = 7;
+function bankGeo(ax: number, az: number, bx: number, bz: number, width: number, height: number, seed: number, lean = false) {
+  const len = Math.hypot(bx - ax, bz - az), n = Math.max(2, Math.ceil(len / (lean ? 1.1 : 0.6))), m = lean ? 5 : 7;
   const dx = (bx - ax) / len, dz = (bz - az) / len, px = -dz, pz = dx;
   const P2: number[] = [], I: number[] = [];
   for (let i = 0; i <= n; i++) {
@@ -1171,7 +1250,12 @@ function fenceAndBanks(ctx: Ctx) {
     const len = Math.hypot(bx - ax, bz - az), n = Math.round(len / 2.4), dx = (bx - ax) / len, dz = (bz - az) / len, ry = Math.atan2(dx, dz), seg = len / n;
     for (let i = 0; i <= n; i++) {
       const x = ax + (bx - ax) * (i / n), z = az + (bz - az) * (i / n), y = gy(x, z);
-      if (plaza) { K.box('std', x, y + 0.45, z, 0.11, 1.3, 0.11, post); K.ball('gloss', G.ico0, x, y + 1.16, z, 0.07, P.gold); K.ball('snow', G.ico1, x, y + 1.23, z, 0.07, P.snow); }
+      if (plaza) {
+        K.box('std', x, y + 0.45, z, 0.11, 1.3, 0.11, post);
+        // a gilt knob with a cap of snow (on phones the cap alone: a low dome that still reads round)
+        if (ctx.mobile) K.g('snow', DOME, T(x, y + 1.1, z, 0, 0.075, 0.1, 0.075), P.snow);
+        else { K.ball('gloss', G.ico0, x, y + 1.16, z, 0.07, P.gold); K.ball('snow', G.ico1, x, y + 1.23, z, 0.07, P.snow); }
+      }
       else { K.cyl('std', G.cyl6, x, y - 0.2, z, y + 1.05, 0.09, post); K.g('snow', G.cone6, T(x, y + 1.1, z, 0, 0.1, 0.1, 0.1), P.snow); }
       if (i === n) break;
       // rails to the next post, following the ground
@@ -1182,13 +1266,14 @@ function fenceAndBanks(ctx: Ctx) {
         else K.g('std', G.cyl6, T(mx, my + h, mz, ry, 0.055, L, 0.055, Math.PI / 2 + pitch), rail);
       }
       K.box('snow', mx, my + 0.96, mz, 0.06, 0.05, L, P.snow, ry, pitch);
-      if (plaza) for (let k = 1; k < 6; k++) { const t = k / 6; K.box('std', x + (x2 - x) * t, y + (y2 - y) * t + 0.67, z + (z2 - z) * t, 0.03, 0.45, 0.03, post, ry); }
+      const pk = ctx.mobile ? 2 : 6;
+      if (plaza) for (let k = 1; k < pk; k++) { const t = k / pk; K.box('std', x + (x2 - x) * t, y + (y2 - y) * t + 0.67, z + (z2 - z) * t, 0.03, 0.45, 0.03, post, ry); }
     }
     // snowbank outside the fence
     const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = -dz, nz = dx;
     const sgn = (nx * mx + nz * mz) > 0 ? 1 : -1;
     const o = 1.0 * sgn;
-    B.add('snow', conform(bankGeo(ax + nx * o - dx * 1.2, az + nz * o - dz * 1.2, bx + nx * o + dx * 1.2, bz + nz * o + dz * 1.2, 1.8, 0.55, ax + az), gy), null, P.snowBlue);
+    B.add('snow', conform(bankGeo(ax + nx * o - dx * 1.2, az + nz * o - dz * 1.2, bx + nx * o + dx * 1.2, bz + nz * o + dz * 1.2, 1.8, 0.55, ax + az, ctx.mobile), gy), null, P.snowBlue);
   }
 }
 
@@ -1242,14 +1327,15 @@ function placeHouseRow(ctx: Ctx, nx: number, nz: number, off: number, from: numb
     const o: HouseOpts = {
       storeys, facade: fac, trim: R.pick([0xf0e6d2, 0xe8dcc0, 0x3a2a20, 0xf6f0e4]), roof: R.pick([0x5a2a22, 0x3a3e4a, 0x4a3a30, 0x6a2e28]),
       door: R.pick([0x7a1e1e, 0x1e4a2e, 0x2a3a5a, 0x5a3a22]), shutter: R.pick([0x2a5a3a, 0x7a2222, 0x2a3e6a, 0x5a4030]),
-      lit: row === 0 ? 0.75 : 0.5, detail: ctx.mobile ? 0 : row === 0 ? 2 : 0, lights: row === 0 && R.chance(ctx.mobile ? 0.4 : 0.7),
+      // phones: the rows behind the two bases (seen at every respawn) keep shutters, curtains and eave lights
+      lit: row === 0 ? 0.75 : 0.5, detail: ctx.mobile ? (row === 0 ? (nx !== 0 ? 1 : 0) : -1) : row === 0 ? 2 : 0, lights: row === 0 && R.chance(ctx.mobile ? (nx !== 0 ? 0.85 : 0.35) : 0.7),
       style: R.chance(0.35) ? 'timber' : 'plain', step: row === 0, shop: row === 0 && storeys >= 2 && R.chance(0.3), roofH: R.range(0.38, 0.6) * d,
-      faces: row === 0 && !ctx.mobile ? 'all' : row === 0 ? 'noback' : 'front',
+      faces: row === 0 && !ctx.mobile ? 'all' : 'front',
     };
     house(ctx, K0.sub(T(cx, ctx.ground(cx, cz) - 0.05, cz, ry)), w, d, storeys * sh, o);
     // something in the gap: a small pine or a lamp
     const gap = R.range(0.4, 2.6);
-    if (row === 0 && gap > 1.6 && R.chance(0.6)) {
+    if (row === 0 && gap > 1.6 && R.chance(ctx.mobile && nx === 0 ? 0.25 : 0.6)) {
       const pu = u + w + gap / 2;
       pine(ctx, K0.sub(T(nx * (off + 1.5) + tx * pu, ctx.ground(nx * (off + 1.5) + tx * pu, nz * (off + 1.5) + tz * pu), nz * (off + 1.5) + tz * pu, R.range(0, 6))), R.range(3, 4.5), R.range(0.9, 1.2), 9, R.range(0, 100));
     }
@@ -1267,8 +1353,9 @@ function plazaSurroundings(ctx: Ctx) {
   placeHouseRow(ctx, -1, 0, hx + street, -hz - 2, hz + 2, 0);
   // the second row (taller, simpler), with a church on the +z side
   const back = street + 12;
-  placeHouseRow(ctx, 0, 1, hz + back, -hx - (ctx.mobile ? 8 : 16), hx + (ctx.mobile ? 8 : 16), 1, (u) => Math.abs(u) < 8);
-  placeHouseRow(ctx, 0, -1, hz + back, -hx - (ctx.mobile ? 8 : 16), hx + (ctx.mobile ? 8 : 16), 1);
+  // (phones: one back row, round the church, which pays for the richer row facing each base)
+  placeHouseRow(ctx, 0, 1, hz + back, -hx - (ctx.mobile ? -2 : 16), hx + (ctx.mobile ? -2 : 16), 1, (u) => Math.abs(u) < 8);
+  if (!ctx.mobile) placeHouseRow(ctx, 0, -1, hz + back, -hx - 16, hx + 16, 1);
   if (!ctx.mobile) {
     placeHouseRow(ctx, 1, 0, hx + back, -hz - 8, hz + 8, 1);
     placeHouseRow(ctx, -1, 0, hx + back, -hz - 8, hz + 8, 1);
@@ -1312,6 +1399,61 @@ function plazaSurroundings(ctx: Ctx) {
   }
   for (const [x, z, t] of [[-hx - 3.2, -hz + 7, 0], [hx + 3.2, hz - 7, 1], [-8, hz + 3.4, null], [9, -hz - 3.4, null]] as [number, number, number | null][]) {
     snowman(ctx, K0.sub(T(x, ctx.ground(x, z), z, Math.atan2(-x, -z))), t);
+  }
+}
+
+/**
+ * Light strings from the top of the plaza tree out to the town: the parapets of the houses round the square, the
+ * pavilion roof and the lamp posts. A string is only hung if nothing built stands in its way.
+ */
+function plazaFestoons(ctx: Ctx) {
+  const { map } = ctx, tree = map.obstacles.find((o) => o.tag === 'tree');
+  if (!tree) return;
+  const ends: { p: THREE.Vector3; own: Obstacle[] }[] = [];
+  // buildings: the middle of each face that looks towards the tree, at the top of the wall (or the parapet)
+  const groups = new Map<string, Box[]>();
+  for (const o of map.obstacles) if (o.kind === 'box' && o.grp && o.grp.startsWith('house')) { let l = groups.get(o.grp); if (!l) groups.set(o.grp, (l = [])); l.push(o); }
+  for (const l of groups.values()) {
+    const walls = l.filter((b) => b.tag !== 'floor' && b.tag !== 'roof' && b.tag !== 'peak' && b.tag !== 'parapet');
+    if (!walls.length) continue;
+    const x0 = Math.min(...walls.map((b) => b.x - b.hw)), x1 = Math.max(...walls.map((b) => b.x + b.hw)), z0 = Math.min(...walls.map((b) => b.z - b.hd)), z1 = Math.max(...walls.map((b) => b.z + b.hd));
+    const H = Math.max(...walls.map((b) => b.h)), par = l.filter((b) => b.tag === 'parapet'), y = par.length ? Math.max(...par.map((b) => b.h)) : H + 0.2;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, dx = tree.x - cx, dz = tree.z - cz;
+    if (Math.hypot(dx, dz) > 30) continue;
+    const p = Math.abs(dx) * (z1 - z0) > Math.abs(dz) * (x1 - x0)
+      ? new THREE.Vector3(dx > 0 ? x1 + 0.05 : x0 - 0.05, y, THREE.MathUtils.clamp(tree.z, z0 + 0.8, z1 - 0.8))
+      : new THREE.Vector3(THREE.MathUtils.clamp(tree.x, x0 + 0.8, x1 - 0.8), y, dz > 0 ? z1 + 0.05 : z0 - 0.05);
+    ends.push({ p, own: l });
+  }
+  for (const o of map.obstacles) {
+    const d = Math.hypot(o.x - tree.x, o.z - tree.z);
+    if (o.tag === 'lamp' && d < 16) ends.push({ p: new THREE.Vector3(o.x, o.h + 0.1, o.z), own: [o] });
+    if (o.tag === 'canopy' && o.kind === 'box' && d < 25) {
+      const cx = THREE.MathUtils.clamp(tree.x, o.x - o.hw + 0.2, o.x + o.hw - 0.2), cz = THREE.MathUtils.clamp(tree.z, o.z - o.hd + 0.2, o.z + o.hd - 0.2);
+      ends.push({ p: new THREE.Vector3(cx, o.h, cz), own: [o] });
+    }
+  }
+  const hit = (p: THREE.Vector3, skip: Obstacle[]) => map.obstacles.some((o) => {
+    if (o === tree || skip.includes(o) || p.y < o.y0 - 0.1 || p.y > o.h + 0.15) return false;
+    return o.kind === 'cyl' ? Math.hypot(p.x - o.x, p.z - o.z) < o.r + 0.1 : Math.abs(p.x - o.x) < o.hw + 0.1 && Math.abs(p.z - o.z) < o.hd + 0.1;
+  });
+  // at most six strings, well spread round the tree, each tied into the boughs at 60 to 80 % of the height (not at
+  // the tip, which reads as a maypole) and hanging in a visible curve
+  const base = (tree as { base?: number }).base ?? 0, th = tree.h - base;
+  const picked: number[] = [];
+  let n = 0;
+  ends.sort((p, q) => Math.hypot(p.p.x - tree.x, p.p.z - tree.z) - Math.hypot(q.p.x - tree.x, q.p.z - tree.z));
+  for (const e of ends) {
+    if (n >= 6) break;
+    const az = Math.atan2(e.p.z - tree.z, e.p.x - tree.x);
+    if (picked.some((b) => Math.abs(Math.atan2(Math.sin(az - b), Math.cos(az - b))) < Math.PI / 4.2)) continue;
+    const k = 0.6 + 0.2 * ((n * 0.618) % 1), ay = base + th * k, ar = (tree as Cyl).r * (1 - k) * 1.15 + 0.12;
+    const a = new THREE.Vector3(tree.x + Math.cos(az) * ar, ay, tree.z + Math.sin(az) * ar), L = a.distanceTo(e.p), sag = THREE.MathUtils.clamp(L * 0.07, 0.6, 1.0);
+    const pts = catenary(a, e.p, sag, 0.5);
+    // the string must stay over heads and clear of anything built (but its own anchor)
+    if (pts.some((p, i) => p.y < 2.6 || (i < pts.length - 2 && hit(p, e.own)))) continue;
+    strand(ctx, a, e.p, sag, 0.8, n++ % 2 ? null : BULBS, 0.065, 0.6);
+    picked.push(az);
   }
 }
 
@@ -1362,7 +1504,7 @@ function lakeSurroundings(ctx: Ctx) {
   }
   // the forest: pines in a band round the lake, denser further out, clear of the cabins and fires
   const placed: [number, number, number][] = [];
-  const tries = ctx.mobile ? 900 : 1800;
+  const tries = ctx.mobile ? 400 : 1800;
   for (let i = 0; i < tries; i++) {
     const a = R.range(0, Math.PI * 2), dist = 3 + Math.pow(R.next(), 0.8) * (ctx.mobile ? 22 : 34);
     const ex = Math.cos(a), ez = Math.sin(a);
@@ -1385,6 +1527,48 @@ function lakeSurroundings(ctx: Ctx) {
   for (const [x, z, t] of [[-hx - 3, -6, 0], [hx + 3, 6, 1], [6, hz + 3.5, null]] as [number, number, number | null][]) snowman(ctx, K0.sub(T(x, ctx.ground(x, z), z, Math.atan2(-x, -z))), t);
 }
 
+/**
+ * A summit worth climbing gets a marker that reads from across the map (a stone cairn and a lantern on a pole with a
+ * pale pennant, off the standing spot on the far side of the top) and wooden snow poles with red bands along the trail
+ * up. Poles and lantern pole are a few centimetres thick and stand clear of the paths, so they are left without collision.
+ */
+function summitMarks(ctx: Ctx, h: MapDef['hills'][number], ux: number, uz: number, r: number) {
+  const gy = ctx.ground, K0 = new Kit(ctx.B, new THREE.Matrix4()), R = rng(Math.round(h.x * 13 + h.z));
+  const clear = (x: number, z: number, rad: number) => !ctx.map.obstacles.some((o) => o.kind === 'cyl' ? Math.hypot(o.x - x, o.z - z) < o.r + rad : Math.abs(o.x - x) < o.hw + rad && Math.abs(o.z - z) < o.hd + rad);
+  // the marker, to one side of the top (behind it is where the camera of a player looking out from the summit sits)
+  const px = -uz, pz = ux;
+  // (if the map gives the cairn a collision cylinder, tagged 'cairn', it stands there instead)
+  const cairn = ctx.map.obstacles.find((o) => o.tag === 'cairn' && Math.hypot(o.x - h.x, o.z - h.z) < Math.max(h.rx, h.rz));
+  const mx = cairn ? cairn.x : h.x + px * 1.75 - ux * 0.4, mz = cairn ? cairn.z : h.z + pz * 1.75 - uz * 0.4, K = K0.sub(T(mx, gy(mx, mz) - 0.05, mz, Math.atan2(-ux, -uz)));
+  let y = 0;
+  for (const [sr, sh] of [[0.36, 0.22], [0.3, 0.2], [0.24, 0.18], [0.17, 0.15]]) {
+    K.g('std', G.ico1, T(R.range(-0.03, 0.03), y + sh / 2, R.range(-0.03, 0.03), R.range(0, 6), sr, sh / 1.6, sr * 0.9), lerpC(0x55535e, 0x6e6b77, R.next()));
+    y += sh * 0.82;
+  }
+  K.rbox('snow', 0, y + 0.02, 0, 0.26, 0.06, 0.22, 0.025, P.snow);
+  K.cyl('std', G.cyl6, 0.22, -0.2, 0.05, 2.7, 0.04, P.woodDark);
+  K.box('std', 0.22, 2.42, -0.12, 0.04, 0.04, 0.36, P.woodDark);
+  K.cyl('std', G.cyl6, 0.22, 2.35, -0.28, 2.42, 0.012, P.iron);
+  K.cyl('glow', G.cyl6, 0.22, 2.12, -0.28, 2.3, 0.06, hdr(1.35, 0.85, 0.38));
+  K.g('std', G.cone6, T(0.22, 2.36, -0.28, 0, 0.11, 0.09, 0.11), P.iron);
+  const lp = K.pt(0.22, 2.2, -0.28);
+  ctx.halos.push({ p: lp, size: 2.0, c: hdr(0.9, 0.6, 0.27) });
+  ctx.pools.push([lp.x, lp.z, 2.4, 0.5]);
+  K.box('std', 0.22, 2.6, 0.24, 0.012, 0.22, 0.42, 0xe8e2d0, 0, 0, 0);
+  K.box('std', 0.22, 2.6, 0.24, 0.014, 0.05, 0.42, 0xc8a040);
+  // snow poles along the trail, alternately left and right of it
+  for (let i = 0; i < 5; i++) {
+    const t = 0.18 + i * 0.17, along = r * (1.1 - t), side = i % 2 ? 1 : -1;
+    const x = h.x + ux * along + px * side * 1.0, z = h.z + uz * along + pz * side * 1.0;
+    if (!clear(x, z, 0.4)) continue;
+    const KP = K0.sub(T(x, gy(x, z), z, R.range(0, 6), 1, 1, 1, R.range(-0.05, 0.05), R.range(-0.05, 0.05)));
+    KP.cyl('std', G.cyl6, 0, -0.2, 0, 1.45, 0.035, 0x8a6a46);
+    for (const by of [1.05, 1.3]) KP.cyl('std', G.cyl6, 0, by, 0, by + 0.12, 0.038, 0xc4161c);
+    KP.g('snow', G.cone6, T(0, 1.48, 0, 0, 0.045, 0.06, 0.045), P.snow);
+    KP.rbox('snow', 0, 0.03, 0, 0.3, 0.08, 0.26, 0.035, P.snowBlue, R.range(0, 3));
+  }
+}
+
 // ------------------------------------------------------------------------------------------------------------------
 // the arena
 // ------------------------------------------------------------------------------------------------------------------
@@ -1393,7 +1577,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   const mobile = !!opts.mobile;
   const plaza = map.id !== 'lake' && (map.id === 'plaza' || map.id === 'square' || map.obstacles.some((o) => o.tag === 'tree' || o.tag === 'stall'));
   const group = new THREE.Group(); group.name = 'arena'; scene.add(group);
-  const terrain = makeTerrain(map, { mobile, rolling: plaza ? 0 : 1, rock: plaza ? 0.55 : 1 });
+  const terrain = makeTerrain(map, { mobile, rolling: plaza ? 0 : 1, rock: plaza ? 0.55 : 1, smoothIce: !plaza });
   const gy = terrain.heightAt;
   const B = new Batch(map.hx, map.hz);
   const ctx: Ctx = { B, R: rng(map.id === 'lake' ? 2024 : 1225), map, mobile, plaza, ground: gy, wires: [], halos: [], pools: [], lampLights: [], flags: [], fires: [] };
@@ -1404,7 +1588,8 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   const fxU: FxUniforms = { uCut: { value: new Float32Array(CUT_SLOTS) }, uCutP: { value: new THREE.Vector4(0, 0, 0, 0) } };
 
   // ---------------- buildings, stairs, bridges, fences ----------------
-  const structures = buildStructures(ctx);
+  const prof: [string, number][] = []; const mark = (k: string) => prof.push([k, B.tris]);
+  const structures = buildStructures(ctx); mark('structures');
 
   // ---------------- loose obstacles ----------------
   let stallN = 0, crateN = 0;
@@ -1419,9 +1604,14 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     if (!cur || o.y0 < cur.y0) { treeStack.set(k, o); treeTop.set(o, Math.max(o.h, cur ? treeTop.get(cur)! : 0)); if (cur) treeTop.delete(cur); }
     else treeTop.set(cur, Math.max(treeTop.get(cur)!, o.h));
   }
+  const byTag = new Map<string, number>();
+  let lastTag = '', lastT = 0;
   for (const o of map.obstacles) {
     if (structures.handled.has(o)) continue;
+    if (lastTag) byTag.set(lastTag, (byTag.get(lastTag) ?? 0) + B.tris - lastT);
+    lastTag = o.tag; lastT = B.tris;
     if (o.kind === 'cyl' && treeTags.has(o.tag) && !treeTop.has(o)) continue;
+    if (o.tag === 'cairn') continue; // drawn with the summit marker
     const base = (o as { base?: number }).base ?? 0, h = (treeTop.get(o as Cyl) ?? o.h) - base;
     if (o.kind === 'box') {
       const b = o as Box;
@@ -1455,7 +1645,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
           break;
         }
         case 'rock': boulder(new Kit(B, T(b.x, base - 0.25, b.z, b.yaw), CUT), b.hw, b.hd, h + 0.25, b.x * 1.7 + b.z); break;
-        case 'ice': iceBlock(K, b.hw, b.hd, h); break;
+        case 'ice': iceBlock(K, b.hw, b.hd, h, b.x * 1.3 + b.z); break;
         case 'snowman': buildProp(ctx, new Kit(B, mul(M, T(0, 0, 0, faceToCentre(b, b.yaw, true))), CUT), b.tag, { hw: b.hw, hd: b.hd, h, y0: b.y0, r: 0 }); break;
         default: {
           if (buildProp(ctx, K, b.tag, { hw: b.hw, hd: b.hd, h, y0: b.y0, r: 0 })) break;
@@ -1481,8 +1671,8 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
           const ph = h * 1.12, rad = c.r * 1.25; // the lowest boughs reach a hand's width past the trunk's collision, never a body's
           const low = 0.09;
           pine(ctx, K.sub(T(0, -0.2, 0)), ph + 0.2, rad, 14, c.x * 3.3 + c.z, low, 0.5);
-          for (let i = 0; i < (mobile ? 28 : 46); i++) {
-            const t = i / (mobile ? 28 : 46), y = ph * 0.14 + t * ph * 0.76, a = t * Math.PI * 2 * 4 + c.x;
+          for (let i = 0; i < (mobile ? 20 : 46); i++) {
+            const t = i / (mobile ? 20 : 46), y = ph * 0.14 + t * ph * 0.76, a = t * Math.PI * 2 * 4 + c.x;
             const tier = Math.max(0, Math.min(3, Math.floor(((y - ph * low) / (ph * (0.82 - low))) * 4))), tt = tier / 4, yb = ph * low + tt * ph * (0.82 - low), Hh = ph * 0.42 * (1 - tt * 0.25), R0 = rad * (1 - tt * 0.5);
             const rr = Math.max(0.2, R0 * (1 - (y - yb) / Hh)) + 0.06;
             K.ball('glow', G.oct, Math.cos(a) * rr, y - 0.05, Math.sin(a) * rr, 0.05, i % 3 ? WARM_BULB : BULBS[(i / 3) % BULBS.length | 0], 0.5);
@@ -1495,15 +1685,19 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     }
   }
 
+  if (lastTag) byTag.set(lastTag, (byTag.get(lastTag) ?? 0) + B.tris - lastT);
+  mark('obstacles');
   // ---------------- piles, home zones, summits ----------------
   const decals = new Decals(gy);
   const pileC = hdr(0.45, 0.95, 1.3), pileFill = hdr(0.6, 0.85, 1.0);
   map.piles.forEach((p, i) => {
-    const mg = moundGeo(p.r * 0.86, 0.24, i * 2.7); mg.translate(p.x, 0, p.z);
+    const mg = moundGeo(p.r * 0.86, 0.24, i * 2.7, mobile); mg.translate(p.x, 0, p.z);
     B.add('snow', conform(mg, gy), null, P.snow);
     const R = rng(300 + i);
-    for (let k = 0; k < 7; k++) {
-      const a = (k / 7) * Math.PI * 2 + R.range(0, 0.6), rr = k ? p.r * R.range(0.18, 0.45) : 0, sr = R.range(0.1, 0.14);
+    // packed snowballs on the mound: round on every device (the pile is the first thing a player looks at), fewer on phones
+    const nb = mobile ? 5 : 7;
+    for (let k = 0; k < nb; k++) {
+      const a = (k / nb) * Math.PI * 2 + R.range(0, 0.6), rr = k ? p.r * R.range(0.18, 0.45) : 0, sr = R.range(0.1, 0.14);
       const y = 0.24 * Math.pow(Math.max(0, 1 - (rr / (p.r * 0.86)) ** 2), 1.3), x = p.x + Math.cos(a) * rr, z = p.z + Math.sin(a) * rr;
       B.add('snow', G.ico1, T(x, gy(x, z) + y + sr * 0.35, z, 0, sr), 0xffffff);
     }
@@ -1526,6 +1720,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     paths.push([h.x + ux * r * 1.1, h.z + uz * r * 1.1, h.x + ux * r * 0.1, h.z + uz * r * 0.1]);
     const gold = hdr(1.3, 1.0, 0.5);
     decals.dashes(h.x, h.z, 1.25, 1.33, 16, 0.5, gold, 0.5, h.x);
+    if (h.h >= 3) summitMarks(ctx, h, ux, uz, r);
   }
   for (let team = 0; team < 2; team++) {
     const h = map.home[team];
@@ -1539,10 +1734,42 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
       || map.piles.some((p) => Math.hypot(p.x - x, p.z - z) < r + p.r + 0.5) || paths.some((s) => nearSeg(x, z, s) < r + 1.0)
       || map.home.some((h) => Math.hypot(h.x - x, h.z - z) < r + 3.5) || map.hills.some((h) => h.h >= 1.4 && Math.hypot(h.x - x, h.z - z) < r + 2.2), terrain.rockAt);
   }
+  // dead reeds in clumps along the lake shore (thin enough to walk through), clear of everything else
+  if (!plaza && map.ice.length) {
+    const R = rng(77), K0 = new Kit(B, new THREE.Matrix4());
+    let n = 0;
+    for (let i = 0; i < 1400 && n < (mobile ? 14 : 40); i++) {
+      const x = R.range(-map.hx + 1, map.hx - 1), z = R.range(-map.hz + 1, map.hz - 1), s = terrain.shore(x, z);
+      if (s > -0.25 || s < -1.1) continue;
+      if (map.obstacles.some((o) => o.kind === 'cyl' ? Math.hypot(o.x - x, o.z - z) < o.r + 0.6 : Math.abs(o.x - x) < o.hw + 0.6 && Math.abs(o.z - z) < o.hd + 0.6)) continue;
+      if (map.piles.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 0.8) || map.home.some((h) => Math.hypot(h.x - x, h.z - z) < 4)) continue;
+      n++;
+      const K = K0.sub(T(x, gy(x, z) - 0.03, z, R.range(0, 6)));
+      const m = R.int(5, 9);
+      for (let k = 0; k < m; k++) {
+        const a = R.range(0, Math.PI * 2), rr = R.range(0, 0.22), h = R.range(0.35, 0.8);
+        K.g('std', G.cone6, T(Math.cos(a) * rr, h / 2, Math.sin(a) * rr, a, 0.018, h, 0.018, R.range(-0.18, 0.18), R.range(-0.18, 0.18)), R.chance(0.3) ? 0x8a7348 : 0x6a5634);
+        if (R.chance(0.4)) K.g('std', G.cyl6, T(Math.cos(a) * rr * 1.1, h * 0.8, Math.sin(a) * rr * 1.1, 0, 0.026, 0.1, 0.026), 0x4a3422);
+      }
+      // a little drifted snow at the foot of the clump: flattened lumps sunk into the bank, each set on the ground
+      // under its own centre so none of them floats on the low side of the slope
+      const nl = R.int(2, 3);
+      for (let k = 0; k < nl; k++) {
+        const a = R.range(0, Math.PI * 2), rr = R.range(0.05, 0.2), lx = x + Math.cos(a) * rr, lz = z + Math.sin(a) * rr, sr = R.range(0.16, 0.26);
+        B.add('snow', G.ico1, T(lx, gy(lx, lz) - sr * 0.25 * 0.6, lz, R.range(0, 6), sr, sr * 0.25, sr * R.range(0.7, 1)), P.snow);
+      }
+    }
+  }
+
+  mark('piles-reeds');
   // ---------------- surroundings ----------------
-  fenceAndBanks(ctx);
-  teamDressing(ctx);
+  fenceAndBanks(ctx); mark('fence-banks');
+  teamDressing(ctx); mark('team');
   if (plaza) plazaSurroundings(ctx); else lakeSurroundings(ctx);
+  mark('surroundings');
+  if (map.id === 'plaza') plazaFestoons(ctx);
+  mark('festoons');
+  if ((globalThis as { __arenaProfile?: boolean }).__arenaProfile) console.log('arena-profile ' + prof.map(([k, v], i) => k + ' ' + Math.round(v - (i ? prof[i - 1][1] : 0))).join(', ') + ' | ' + [...byTag].map(([k, v]) => k + ' ' + v).join(', '));
 
   // ---------------- merge batches into meshes ----------------
   const mats: Record<BK, THREE.Material> = {
@@ -1571,7 +1798,10 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   ground.receiveShadow = true; ground.castShadow = !mobile && map.hills.length > 0; ground.name = 'ground'; group.add(ground);
   // frozen water
   if (terrain.ice) {
-    const m = new THREE.Mesh(own(terrain.ice), own(iceMaterial(env))); m.receiveShadow = true; m.name = 'ice'; group.add(m);
+    // the ice reflects a sky with a moon its real size: the big soft moon of the shared env map (it gives the baubles
+    // their glint) would spread into a white disc on a surface this smooth
+    const iceEnv = own(makeEnvTexture(5));
+    const m = new THREE.Mesh(own(terrain.ice), own(iceMaterial(iceEnv))); m.receiveShadow = true; m.name = 'ice'; group.add(m);
   }
 
   // decals

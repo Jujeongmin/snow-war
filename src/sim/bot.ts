@@ -1,10 +1,10 @@
 // Bot players. Each bot has a personality (rusher, guard, sniper) and a difficulty, and produces the same
 // PlayerInput a person would, so bots and people follow exactly the same rules.
-import { R, BALLS, flightTime } from './rules.ts';
-import { sees, segment, pileAt, floorAt, groundAt, onIce, STEP } from './map.ts';
+import { R, BALLS, flightTime, launch } from './rules.ts';
+import { sees, segment, sphereHit, groundHit, pileAt, floorAt, groundAt, onIce, STEP } from './map.ts';
 import type { MapDef, Obstacle } from './map.ts';
 import { Nav } from './nav.ts';
-import type { WP } from './nav.ts';
+import type { WP, Search } from './nav.ts';
 import type { Match, Player, PlayerInput, Team, Wall } from './match.ts';
 
 export type Role = 'rush' | 'guard' | 'snipe';
@@ -15,6 +15,8 @@ export const SKILLS: Record<Skill, SkillDef> = {
   normal: { aimErr: 0.075, react: 0.42, wallUse: 0.45, chargeMul: 0.9, dodge: 0.65, sight: 26 },
   hard: { aimErr: 0.035, react: 0.22, wallUse: 0.8, chargeMul: 1, dodge: 1, sight: 32 },
 };
+/** how far from the hand a throw is checked against the map before it is let go (metres) */
+const NEAR = 3;
 export const ROLE_NAME: Record<Role, string> = { rush: '돌격형', guard: '수비형', snipe: '저격형' };
 const BOT_NAMES = ['루돌', '진저', '토피', '모찌', '코코', '베리', '눈송', '호두', '꼬마솔', '방울', '쿠키', '민트'];
 export const botName = (i: number) => BOT_NAMES[i % BOT_NAMES.length];
@@ -36,6 +38,8 @@ export class Bot {
   /** the way being walked, where it ends (the goal as far as it can be reached), and the goal it was made for */
   path: WP[] = []; goal: number[] | null = null; want: number[] | null = null; repathAt = 0;
   target: string | null = null; seenAt = 0; holdCharge = 0; strafe = 1; strafeAt = 0;
+  /** where the last throw was aimed while the target was in view, and when (a packed ball goes there if it hides) */
+  private lastAim: number[] | null = null; private lastAimAt = -9; private heldAt = -1;
   post: number[] | null = null; postAt = 0; wing: number;
   id: string; role: Role; skill: Skill; nav: Nav;
   // one life: set again after every respawn
@@ -59,10 +63,14 @@ export class Bot {
     const inp: PlayerInput = { mx: 0, mz: 0, yaw: me ? me.yaw : 0, aim: null, fire: false, scoop: false, wall: false, dash: false, jump: false, drop: false };
     if (!me || !me.alive || m.phase !== 'play') { this.target = null; this.fresh = true; return inp; }
     if (this.fresh) {
-      this.fresh = false; this.path = []; this.want = null; this.lane = null; this.rallyAt = -1; this.goingIn = false; this.detourUntil = 0;
+      this.fresh = false; this.path = []; this.want = null; this.goal = null; this.finding = null; this.lane = null; this.rallyAt = -1; this.goingIn = false; this.detourUntil = 0;
       this.anchor = this.area = [me.x, me.z]; this.anchorAt = this.areaAt = m.t; this.hops = 0;
       this.intel.roles.set(this.id, this.role);
+      // the first way of a life is planned a frame or two apart from bot to bot: when play starts, every bot needs
+      // one at once and the long searches would all land in the same frame
+      this.repathAt = m.t + Math.max(0, m.players.indexOf(me)) / 30;
     }
+    if (!this.goal && m.t < this.repathAt) return inp;
     const enemy = (1 - me.team) as Team, home = m.map.home[me.team], foeHome = m.map.home[enemy];
     // direction towards the enemy base, and across it
     const fl = Math.hypot(foeHome.x - home.x, foeHome.z - home.z) || 1;
@@ -80,7 +88,11 @@ export class Bot {
 
     // ---- path ----
     // (not in the air: half way up a jump the body is level with a ledge it is not on)
-    if (!this.path.length || (me.ground && (!this.want || Math.hypot(goal[0] - this.want[0], goal[1] - this.want[1]) > 1.5 || m.t > this.repathAt))) this.route(m, me, goal);
+    // (with no way at all, a new try now and then, not every frame)
+    // (a search already under way is carried on)
+    if (this.finding || m.t >= this.repathAt && (!this.path.length || (me.ground && (!this.want || m.t > this.repathAt)))
+      || (me.ground && this.want && Math.hypot(goal[0] - this.want[0], goal[1] - this.want[1]) > 1.5)) this.route(m, me, goal);
+    if (!this.goal) return inp; // (the first way of this life is still being looked for)
     const go = steer(m.map, me, this.path), wp = this.path[0], end = this.goal!;
     let mx = go.mx, mz = go.mz;
     inp.jump = go.jump;
@@ -88,6 +100,7 @@ export class Bot {
 
     // ---- combat ----
     const def = BALLS[me.ball];
+    let knock = false;
     if (foe) {
       if (this.target !== foe.id) { this.target = foe.id; this.seenAt = m.t; this.holdCharge = this.chargePlan(me, foe); }
       const d = dist(me, foe);
@@ -97,7 +110,7 @@ export class Bot {
       for (let k = 0; k < 2; k++) { const tf = flightTime(Math.hypot(px - me.x, pz - me.z), v, def.g); px = foe.x + foe.vx * tf; pz = foe.z + foe.vz * tf; }
       const err = this.sk.aimErr * d;
       const aim = [px + (this.rand() - 0.5) * 2 * err, foe.y + 0.75 + (this.rand() - 0.5) * err, pz + (this.rand() - 0.5) * 2 * err];
-      inp.yaw = Math.atan2(aim[0] - me.x, aim[2] - me.z); inp.aim = aim;
+      inp.yaw = Math.atan2(aim[0] - me.x, aim[2] - me.z); inp.aim = aim; this.lastAim = aim; this.lastAimAt = m.t;
       const reacted = m.t - this.seenAt > this.sk.react;
       const maxRange = rangeOf(def.speed[1], def.g) * 0.85;
       if (reacted && d < maxRange && me.snow >= def.cost) {
@@ -115,16 +128,43 @@ export class Bot {
         const k = atGoal ? 0.8 : this.role === 'rush' && me.hp >= 2 ? 0.2 : 0.45; mx = mx * (1 - k) + sx * k; mz = mz * (1 - k) + sz * k;
       }
       // a snow wall when hurt and under fire
-      if (me.hp <= 1 && d < 16 && me.snow >= R.wallCost + 1 && this.rand() < this.sk.wallUse * dt * 3 && me.charge < 0) { inp.wall = true; inp.yaw = Math.atan2(foe.x - me.x, foe.z - me.z); }
+      // (not while the last ball is still on its way out, nor as one leaves the hand: the wall would stand in its path)
+      if (me.hp <= 1 && d < 16 && me.snow >= R.wallCost + 1 && this.rand() < this.sk.wallUse * dt * 3 && m.t - me.throwAt > 0.2 && (me.charge < 0 || inp.fire)) { inp.wall = true; inp.yaw = Math.atan2(foe.x - me.x, foe.z - me.z); }
     } else {
       this.target = null;
       if (mx || mz) inp.yaw = Math.atan2(mx, mz);
       // a snow wall shuts the only way: knock it down
       const w = this.shut && me.snow >= def.cost ? this.wallAhead(m, me) : null;
+      knock = !!w;
       if (w) { inp.aim = [w.x, w.o.h - 0.5, w.z]; inp.yaw = Math.atan2(w.x - me.x, w.z - me.z); inp.fire = me.charge < 0 && m.t >= me.throwReady; }
+      // the target ducked out of view with a ball packed: keep it a moment for them to show again, then throw it
+      // where they were (never at nothing)
+      else if (me.charge >= 0) {
+        if (this.lastAim) { inp.aim = this.lastAim; inp.yaw = Math.atan2(this.lastAim[0] - me.x, this.lastAim[2] - me.z); }
+        inp.fire = !!this.lastAim && m.t - this.lastAimAt < 1.0;
+      }
       // guards build a wall at their post when they have spare snow
-      else if (this.role === 'guard' && atGoal && me.snow >= 9 && this.rand() < this.sk.wallUse * dt) { inp.wall = true; inp.yaw = Math.atan2(fwd[0], fwd[1]); }
+      else if (this.role === 'guard' && atGoal && me.snow >= 9 && m.t - me.throwAt > 0.2 && this.rand() < this.sk.wallUse * dt) { inp.wall = true; inp.yaw = Math.atan2(fwd[0], fwd[1]); }
     }
+
+    // about to throw with a wall of our own in the way (the ball leaves the hand lower and to the right of the eye that
+    // saw the target): keep the ball and step out from behind it, one way and then the other (with the target in
+    // view not for ever: a throw now beats none). Something of the map right in front of the hand (a fence, a fort,
+    // the edge of a roof) is no use throwing into at all: the ball is kept, and with the target in view the bot steps
+    // aside and hops to throw over it from the top of the jump
+    let aside = false;
+    const blocked = !inp.fire && me.charge >= 0 && inp.aim && !knock ? this.arcBlocked(m, me, inp.aim, inp.yaw) : 0;
+    if (blocked) {
+      if (this.heldAt < 0) { this.heldAt = m.t; this.strafe = this.rand() < 0.5 ? -1 : 1; }
+      const held = m.t - this.heldAt;
+      if (blocked === 2 || !foe || held < 2.5) inp.fire = true;
+      if (foe && held < (blocked === 2 ? 4 : 2.5)) {
+        aside = true;
+        const k = this.strafe * (held % 2.4 < 1.2 ? 1 : -1), sx = -Math.cos(inp.yaw) * k, sz = Math.sin(inp.yaw) * k;
+        mx = mx * 0.3 + sx * 0.7; mz = mz * 0.3 + sz * 0.7;
+        if (blocked === 2 && me.ground && held > 0.3 && Math.floor(held / 0.9) !== Math.floor((held - dt) / 0.9)) inp.jump = true;
+      }
+    } else if (me.charge < 0) this.heldAt = -1;
 
     // refill: stand on a pile, or scoop where it is quiet; with nothing left to throw, scoop a couple right here
     // even under fire (two enemies facing each other empty-handed would dance for ever)
@@ -148,7 +188,7 @@ export class Bot {
     // carrier passes the sack to a team mate when nearly knocked out and a mate is right there
     if (me.carrying !== -1 && me.hp === 1 && foe && m.teamOf(me.team).some((q) => q !== me && q.alive && dist(q, me) < 2.2)) inp.drop = true;
 
-    if (atGoal && !foe && !urgent) { mx *= 0.2; mz *= 0.2; }
+    if (atGoal && !foe && !urgent && !aside) { mx *= 0.2; mz *= 0.2; }
 
     // ---- unstick ----
     // no headway although walking: hop and look for the way again, then a step to the side, and so on in turns
@@ -173,18 +213,35 @@ export class Bot {
     return inp;
   }
 
-  /** find the way to a goal, around the snow walls; when they shut every way, the way through them */
-  private route(m: Match, me: Player, goal: number[]) {
+  /**
+   * find the way to a goal, around the snow walls; when they shut every way, the way through them. A long search is
+   * spread over a few frames (the old way is walked meanwhile): call again each frame until it returns true
+   */
+  private route(m: Match, me: Player, goal: number[]): boolean {
     const walls = m.walls.map((w) => w.o), gy = goal[2] ?? -1;
-    let path = this.nav.path(me.x, me.z, goal[0], goal[1], me.y, gy, walls);
-    this.shut = !path.length && walls.length > 0;
-    if (this.shut) path = this.nav.path(me.x, me.z, goal[0], goal[1], me.y, gy);
-    // nothing leads to that height (someone seen up on a thing nobody can climb): the ground below it will do
-    if (!path.length && gy >= 0) path = this.nav.path(me.x, me.z, goal[0], goal[1], me.y, -1);
-    this.want = goal; this.path = path; this.repathAt = m.t + 0.7 + this.rand() * 0.3;
-    const end = path[path.length - 1];
-    this.goal = end ? [end[0], end[1], end[2]] : [me.x, me.z, me.y];
+    let q = this.finding;
+    // (a new search when the goal has moved on, not for every small shift of it)
+    if (!q || Math.hypot(goal[0] - q.goal[0], goal[1] - q.goal[1]) > 2.5 || Math.abs((goal[2] ?? -1) - (q.goal[2] ?? -1)) > 0.5) {
+      q = this.finding = { goal, stage: 0, it: this.nav.search(me.x, me.z, goal[0], goal[1], me.y, gy, walls), x: me.x, z: me.z, y: me.y };
+      this.shut = false;
+    }
+    for (;;) {
+      const path = this.nav.run(q.it, m.t);
+      if (!path) return false;
+      // (shut by the walls only when there is a way without them)
+      if (!path.length && q.stage === 0 && walls.length) { q.stage = 1; q.it = this.nav.search(q.x, q.z, goal[0], goal[1], q.y, gy); continue; }
+      if (q.stage === 1) this.shut = path.length > 0;
+      // nothing leads to that height (someone seen up on a thing nobody can climb): the ground below it will do
+      if (!path.length && q.stage < 2 && gy >= 0) { q.stage = 2; q.it = this.nav.search(q.x, q.z, goal[0], goal[1], q.y, -1); continue; }
+      this.finding = null;
+      this.want = goal; this.path = path; this.repathAt = m.t + 0.7 + this.rand() * 0.3;
+      const end = path[path.length - 1];
+      this.goal = end ? [end[0], end[1], end[2]] : [me.x, me.z, me.y];
+      return true;
+    }
   }
+  /** a search under way: for which goal, how far the fallbacks have got, and from where it set out */
+  private finding: { goal: number[]; stage: number; it: Search; x: number; z: number; y: number } | null = null;
   /** the snow wall standing across the next stretch of the path (else the nearest one close by) */
   private wallAhead(m: Match, me: Player): Wall | null {
     let px = me.x, pz = me.z;
@@ -192,7 +249,33 @@ export class Bot {
       for (const w of m.walls) if (dist(me, w) < 9 && segment([w.o], px, w.o.h - 0.3, pz, wp[0], w.o.h - 0.3, wp[1], 0.45) < 1) return w;
       px = wp[0]; pz = wp[1];
     }
-    return m.walls.filter((w) => dist(me, w) < 4).sort((a, b) => dist(me, a) - dist(me, b))[0] ?? null;
+    return m.walls.filter((w) => w.team !== me.team && dist(me, w) < 4).sort((a, b) => dist(me, a) - dist(me, b))[0] ?? null;
+  }
+
+  /**
+   * would a ball thrown now at `aim` be stopped on its way? 1: by a snow wall of our own team; 2: by the map (or the
+   * ground) within the first few metres from the hand. 0: neither. (The arc as thrown, from the hand)
+   */
+  private arcBlocked(m: Match, me: Player, aim: number[], yaw: number): number {
+    const walls = m.walls.filter((w) => w.team === me.team && dist(me, w) < 30).map((w) => w.o);
+    const def = BALLS[me.ball], v = def.speed[0] + (def.speed[1] - def.speed[0]) * Math.min(1, Math.max(0, me.charge) / R.chargeTime);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const o = [me.x + fx * 0.45 - fz * 0.25, me.y + R.hand, me.z + fz * 0.45 + fx * 0.25];
+    const vel = launch(o, aim, v, def.g), hs = Math.hypot(vel[0], vel[2]) || 1;
+    const T = Math.min(2, Math.hypot(aim[0] - o[0], aim[2] - o[2]) / hs), near = Math.min(T, NEAR / hs);
+    const solid = m.map.obstacles;
+    // (the hand itself in something: pressed against a wall)
+    if (sphereHit(solid, o[0], o[1], o[2], def.r)) return 2;
+    let px = o[0], py = o[1], pz = o[2];
+    for (let t = 0.05; t <= T + 0.05; t += 0.05) {
+      const tt = Math.min(t, T), x = o[0] + vel[0] * tt, y = o[1] + vel[1] * tt - 0.5 * def.g * tt * tt, z = o[2] + vel[2] * tt;
+      if (walls.length && segment(walls, px, py, pz, x, y, z, def.r) < 1) return 1;
+      if (tt - 0.05 < near && (segment(solid, px, py, pz, x, y, z, def.r) < 1 || groundHit(m.map, px, py, pz, x, y, z) < 1)) return 2;
+      if (!walls.length && tt >= near) break;
+      px = x; py = y; pz = z;
+      if (tt >= T) break;
+    }
+    return 0;
   }
 
   /** how many more of us are standing than of them */
@@ -243,7 +326,8 @@ export class Bot {
    */
   private attackGoal(m: Match, me: Player, sack: Spot & { y: number; state: string }): number[] {
     const it = this.intel, own = m.map.home[me.team], toSack = dist(me, sack), in_ = [sack.x, sack.z, sack.y];
-    if (this.goingIn || sack.state !== 'home' || toSack < 12) { this.goingIn = true; return in_; }
+    // (the last stretch in is a run for the sack, no stopping to trade throws: whoever stops at the door is knocked out)
+    if (this.goingIn || sack.state !== 'home' || toSack < 12) { this.goingIn = true; if (toSack < 14) this.urgent = true; return in_; }
     if (!it.lane || (m.t - it.laneAt > 35 && dist(me, own) < 15)) {
       // waypoints that lie on the way: nearer to the sack than our base is, without a big detour, and not at its door
       const d0 = dist(own, sack);
@@ -259,7 +343,9 @@ export class Bot {
       const role = it.roles.get(q.id);
       return role ? role !== 'guard' && (!q.alive || dist(q, me) > 9) : q.alive && dist(q, me) > 9 && dist(q, me) < 25;
     });
-    if (!late || m.t - this.rallyAt > 10 || m.t - it.goAt < 6) { this.goingIn = true; it.goAt = m.t; return in_; }
+    // (waiting long enough for a mate who was knocked out on the way to come back and catch up: one at a time, the
+    // attackers only walk into the guard)
+    if (!late || m.t - this.rallyAt > 18 || m.t - it.goAt < 6) { this.goingIn = true; it.goAt = m.t; return in_; }
     return toLane > 3.5 ? [me.x, me.z] : [lx, lz];
   }
 
