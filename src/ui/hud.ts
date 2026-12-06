@@ -29,6 +29,21 @@ export class Hud {
   }
   name(p: Player | undefined) { return p ? `<span class="${p.team ? 'g' : 'r'}">${esc(p.name)}</span>` : '?'; }
   hurt() { $('hurt').classList.add('on'); this.hurtT = 0.12; }
+  /** a number (or word) popping out of a point in the world */
+  pop(at: number[], text: string, cls: string, cam: THREE.Camera) {
+    this.v.set(at[0], at[1], at[2]).project(cam); if (this.v.z > 1) return;
+    const d = document.createElement('div'); d.className = 'pop ' + cls; d.textContent = text;
+    d.style.left = (this.v.x * 0.5 + 0.5) * innerWidth + 'px'; d.style.top = (-this.v.y * 0.5 + 0.5) * innerHeight + 'px';
+    document.body.appendChild(d); setTimeout(() => d.remove(), 800);
+  }
+  /** the line under the crosshair after my knock-outs */
+  streak(html: string) { const e = $('streak'); e.innerHTML = html; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
+  /** a red arc on the side a hit came from (angle relative to where the camera looks, 0 = ahead) */
+  private dirN = 0;
+  hitFrom(angle: number) {
+    const els = $('hitdir').children, e = els[this.dirN++ % els.length] as HTMLElement;
+    e.style.transform = `rotate(${angle}rad)`; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on');
+  }
   hitMark(ko: boolean) { const c = $('cross'); c.classList.remove('hit', 'ko'); c.classList.add(ko ? 'ko' : 'hit'); this.hitT = ko ? 0.4 : 0.18; }
   private noSnowText = '눈이 없어요. R을 누르고 있으면 모읍니다';
   noSnow() { this.tip(this.noSnowText); }

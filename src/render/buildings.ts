@@ -378,24 +378,29 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
   let nDecor = index, hearth: { side: Side; s: number } | null = null;
   // wall stretches taken by furniture (things hung on the walls keep clear of them)
   const reserved: { si: number; side: Side; p: number; q: number }[] = [];
+  /** a stretch of len along a wall of storey sy, free up to yb above its floor, not yet used; claims and returns its middle */
+  const freeOn = (sy: (typeof storeys)[number], used: { side: Side; p: number; q: number }[]) => (side: Side, len: number, yb: number) => {
+    for (const [a, b] of spans(sy, side)) for (const [p0, q0] of runs(side, a + 0.1, b - 0.1, sy.base, sy.base + yb, 0.12)) {
+      let gaps: [number, number][] = [[p0, q0]];
+      for (const u of used) if (u.side === side) gaps = gaps.flatMap(([p, q]): [number, number][] => (u.q + 0.2 <= p || u.p - 0.2 >= q ? [[p, q]] : [[p, u.p - 0.2], [u.q + 0.2, q]]));
+      const g = gaps.find(([p, q]) => q - p >= len);
+      if (g) { used.push({ side, p: g[0], q: g[0] + len }); reserved.push({ si: storeys.indexOf(sy), side, p: g[0], q: g[0] + len }); return g[0] + len / 2; }
+    }
+    return null;
+  };
   // ---- the workshop's upper floor: a workbench under a tool board, stacked toy crates, sleigh runners on the wall ----
   if (tag === 'house' && floors.length && storeys.length > 1 && x1 - x0 < 8.5 && z1 - z0 < 8.5) {
     const sy = storeys[1], KW = K0.w({ lit: LIT_PROP, slot: roofSlot }), used: { side: Side; p: number; q: number }[] = [];
-    const free = (side: Side, len: number, yb: number) => {
-      for (const [a, b] of spans(sy, side)) for (const [p0, q0] of runs(side, a + 0.1, b - 0.1, sy.base, sy.base + yb, 0.12)) {
-        let gaps: [number, number][] = [[p0, q0]];
-        for (const u of used) if (u.side === side) gaps = gaps.flatMap(([p, q]): [number, number][] => (u.q + 0.2 <= p || u.p - 0.2 >= q ? [[p, q]] : [[p, u.p - 0.2], [u.q + 0.2, q]]));
-        const g = gaps.find(([p, q]) => q - p >= len);
-        if (g) { used.push({ side, p: g[0], q: g[0] + len }); reserved.push({ si: 1, side, p: g[0], q: g[0] + len }); return g[0] + len / 2; }
-      }
-      return null;
-    };
+    const free = freeOn(sy, used);
     const order: Side[] = ['n', 'e', 's', 'w'];
+    let benchAt: { side: Side; s: number } | null = null;
     // workbench: top at 0.9, 0.42 deep, a vise, a tool board above it
     for (const side of order) {
       const s = free(side, 1.8, 2.0); if (s === null) continue;
       const F = KW.w({ mat: MAT.planks }).sub(wf(side, s, sy.base));
-      F.box('std', 0, 0.88, 0.22, 1.7, 0.06, 0.42, 0x9a7650);
+      benchAt = { side, s };
+      // (the top sits in the work lamp's pool of light)
+      KW.w({ mat: MAT.planks, lit: 0.95 }).sub(wf(side, s, sy.base)).box('std', 0, 0.88, 0.22, 1.7, 0.06, 0.42, 0xa8804f);
       for (const sx of [-0.78, 0.78]) F.box('std', sx, 0.43, 0.22, 0.07, 0.85, 0.36, WOOD_DARK);
       F.box('std', 0, 0.22, 0.22, 1.5, 0.04, 0.34, WOOD_DARK);
       F.box('std', 0.6, 0.96, 0.36, 0.16, 0.1, 0.12, 0x3a4a5a); F.box('std', 0.6, 0.96, 0.44, 0.03, 0.03, 0.14, 0x9aa0a8);
@@ -426,15 +431,122 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
       F.cyl('std', G.cyl8, -0.12, 0.86, 0.3, 1.0, 0.05, 0x2a6a3c); F.ball('std', G.ico1, -0.12, 1.05, 0.3, 0.05, 0xe8c8a8);
       break;
     }
-    // a pair of sleigh runners leaned flat against a wall
+    // a pair of sleigh runners hung on the wall on iron hooks, 1.35 to 1.8 m up, curls at the front
     for (const side of order) {
-      const s = free(side, 1.9, 1.9); if (s === null) continue;
+      const s = free(side, 1.9, 1.95); if (s === null) continue;
       const F = KW.sub(wf(side, s, sy.base));
-      for (const [dy, dz] of [[0, 0.05], [0.12, 0.11]]) {
-        F.box('std', 0, 0.12 + dy, dz, 1.5, 0.06, 0.04, 0x9a2a24);
-        for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI / 2, a1 = ((k + 1) / 4) * Math.PI / 2, r = 0.3; F.box('std', 0.75 + (Math.sin(a) + Math.sin(a1)) / 2 * r, 0.12 + dy + (1 - (Math.cos(a) + Math.cos(a1)) / 2) * r, dz, 0.09, 0.06, 0.04, 0x9a2a24, 0, 0, (a + a1) / 2); }
-        F.box('std', -0.05, 0.085 + dy, dz, 1.6, 0.015, 0.045, 0x9aa0a8);
+      for (const [dy, dz] of [[1.38, 0.05], [1.56, 0.1]]) {
+        F.box('std', -0.05, dy, dz, 1.5, 0.06, 0.04, 0x9a2a24);
+        for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI / 2, a1 = ((k + 1) / 4) * Math.PI / 2, r = 0.2; F.box('std', 0.7 + (Math.sin(a) + Math.sin(a1)) / 2 * r, dy + (1 - (Math.cos(a) + Math.cos(a1)) / 2) * r, dz, 0.07, 0.06, 0.04, 0x9a2a24, 0, 0, (a + a1) / 2); }
+        F.box('std', -0.05, dy - 0.035, dz, 1.5, 0.015, 0.045, 0x9aa0a8);
       }
+      for (const hx of [-0.5, 0.35]) { F.box('std', hx, 1.33, 0.07, 0.03, 0.03, 0.14, P.iron); F.box('std', hx, 1.37, 0.135, 0.03, 0.08, 0.02, P.iron); }
+      break;
+    }
+    // a shelf of painted toys waiting for Christmas: two boards on brackets, soldiers, drums, a rocking horse, tops
+    for (const side of order) {
+      const s = free(side, 1.7, 2.0); if (s === null) continue;
+      const F = KW.w({ mat: MAT.planks }).sub(wf(side, s, sy.base)), R = rng(Math.round(s * 17) + index);
+      const toy = KW.sub(wf(side, s, sy.base));
+      for (const y of [1.15, 1.6]) {
+        F.box('std', 0, y, 0.13, 1.6, 0.035, 0.26, 0x8a6a46);
+        for (const bx of [-0.65, 0.65]) F.box('std', bx, y - 0.1, 0.03, 0.04, 0.17, 0.06, WOOD_DARK, 0, -0.6);
+        let u = -0.72;
+        while (u < 0.66) {
+          const kind = R.int(0, 3), top = y + 0.0175;
+          if (kind === 0) { // a nutcracker soldier
+            const c = R.pick([0xb8242a, 0x2c4f8a, 0x1d5c38]);
+            toy.cyl('std', G.cyl8, u + 0.04, top, 0.14, top + 0.12, 0.032, 0x1a1a22);
+            toy.cyl('std', G.cyl8, u + 0.04, top + 0.12, 0.14, top + 0.2, 0.038, c);
+            toy.ball('std', G.ico1, u + 0.04, top + 0.225, 0.14, 0.03, 0xe8c8a8);
+            toy.cyl('std', G.cyl8, u + 0.04, top + 0.245, 0.14, top + 0.3, 0.033, 0x1a1a22);
+            u += 0.12;
+          } else if (kind === 1) { // a drum
+            const r = R.range(0.06, 0.08);
+            toy.cyl('std', G.cyl12, u + r, top, 0.14, top + r * 1.3, r, R.pick([0xb8242a, 0x2c5f9a]));
+            toy.cyl('std', G.cyl12, u + r, top + r * 1.3, 0.14, top + r * 1.3 + 0.01, r * 1.02, 0xe9e2d2);
+            u += r * 2 + 0.05;
+          } else if (kind === 2) { // a little rocking horse
+            const c = R.pick([0xe9e2d2, 0x8a5a34]);
+            toy.box('std', u + 0.11, top + 0.012, 0.14, 0.22, 0.024, 0.03, 0xb8242a);
+            toy.box('std', u + 0.11, top + 0.1, 0.14, 0.15, 0.06, 0.05, c);
+            toy.box('std', u + 0.19, top + 0.15, 0.14, 0.05, 0.09, 0.04, c, 0, 0, -0.4);
+            for (const lx of [0.06, 0.16]) toy.box('std', u + lx, top + 0.045, 0.14, 0.02, 0.06, 0.04, c);
+            u += 0.27;
+          } else { // a spinning top
+            toy.g('std', G.cone8, T(u + 0.05, top + 0.04, 0.14, 0, 0.05, 0.06, 0.05, Math.PI), R.pick([0xd9b24a, 0xb8242a, 0x2a6a3c]));
+            toy.cyl('std', G.cyl6, u + 0.05, top + 0.07, 0.14, top + 0.11, 0.008, WOOD_DARK);
+            u += 0.12;
+          }
+        }
+      }
+      break;
+    }
+    // a hanging work lamp over the bench throws a warm pool on it
+    const bench = benchAt as { side: Side; s: number } | null;
+    if (bench && sy.top - sy.base > 2.4) {
+      const M = wf(bench.side, bench.s, sy.base), L = KW.sub(M);
+      L.bx('std', -0.006, 0.006, 2.12, sy.top - sy.base, 0.314, 0.326, P.iron);
+      L.g('std', G.cone8, T(0, 2.09, 0.32, 0, 0.16, 0.1, 0.16), 0x2a4a3a);
+      L.cyl('glow', G.cyl6, 0, 2.0, 0.32, 2.05, 0.05, hdr(1.8, 1.2, 0.55));
+      ctx.halos.push({ p: new THREE.Vector3(0, 1.98, 0.32).applyMatrix4(M), size: 0.8, c: hdr(1.0, 0.62, 0.28) });
+    }
+  }
+
+  // ---- the lodge's upper room: a blanket chest under the eaves, a peg rail with coats and scarves, snowshoes on the wall ----
+  if (tag === 'lodge' && floors.length && storeys.length > 1) {
+    const sy = storeys[1], KW = K0.w({ lit: LIT_PROP, slot: roofSlot }), used: { side: Side; p: number; q: number }[] = [];
+    const free = freeOn(sy, used), order: Side[] = ['w', 'n', 's', 'e'], R = rng(index * 7 + 3);
+    // the chest: 0.4 m deep, folded blankets and a pillow on its lid
+    for (const side of order) {
+      const s = free(side, 1.3, 1.0); if (s === null) continue;
+      const F = KW.w({ mat: MAT.planks }).sub(wf(side, s, sy.base)), wood = 0x7a4a2c;
+      F.box('std', 0, 0.24, 0.2, 1.2, 0.46, 0.38, wood);
+      F.box('std', 0, 0.485, 0.2, 1.24, 0.04, 0.4, lerpC(wood, 0x000000, 0.25));
+      for (const bx of [-0.45, 0.45]) F.box('std', bx, 0.24, 0.392, 0.06, 0.46, 0.008, P.iron);
+      F.box('std', 0, 0.36, 0.396, 0.08, 0.1, 0.01, 0xc8a040);
+      const KB = KW.sub(wf(side, s, sy.base));
+      [[0xa8242a, 0.11, 0.0], [0x2c5a3c, 0.09, 0.02], [0xb8322c, 0.08, -0.01]].forEach(([c, hh, dx], i) => {
+        const y = 0.505 + [0, 0.11, 0.2][i];
+        KB.rbox('std', -0.22 + dx, y + hh / 2, 0.2, 0.62, hh, 0.34, 0.03, c);
+        KB.box('std', -0.22 + dx, y + hh / 2, 0.2, 0.63, 0.018, 0.345, 0xe9e2d2);
+      });
+      KB.rbox('std', 0.33, 0.56, 0.2, 0.42, 0.1, 0.3, 0.045, 0xe9e2d2);
+      break;
+    }
+    // a peg rail at 1.6 m: a long red coat, a striped scarf, a knitted cap, a lantern
+    for (const side of order) {
+      const s = free(side, 1.5, 1.9); if (s === null) continue;
+      const F = KW.sub(wf(side, s, sy.base));
+      F.w({ mat: MAT.planks }).box('std', 0, 1.62, 0.015, 1.4, 0.1, 0.03, 0x5a3a24);
+      for (let i = 0; i < 5; i++) F.cyl('std', G.cyl6, -0.56 + i * 0.28, 1.6, 0.03, 1.64, 0.015, 0x3d281a, 0), F.box('std', -0.56 + i * 0.28, 1.6, 0.07, 0.025, 0.025, 0.08, 0x3d281a);
+      // coat: shoulders, a long body, fur trim at the hem
+      F.rbox('std', -0.56, 1.25, 0.1, 0.42, 0.7, 0.12, 0.05, 0xa8242a);
+      F.rbox('std', -0.56, 0.86, 0.1, 0.46, 0.1, 0.13, 0.04, 0xe9e2d2);
+      // scarf: two striped tails
+      for (const dx of [-0.05, 0.05]) for (let k = 0; k < 6; k++) F.box('std', -0.28 + dx, 1.52 - k * 0.09, 0.06 + Math.abs(dx) * 0.2, 0.09, 0.09, 0.02, k % 2 ? 0xe9e2d2 : 0x2c5a3c);
+      // knitted cap with a bobble
+      F.g('std', G.ico1, T(0.0, 1.53, 0.09, 0, 0.11, 0.13, 0.09), 0x2c4f8a); F.ball('std', G.ico1, 0.0, 1.67, 0.09, 0.045, 0xe9e2d2);
+      F.box('std', 0.0, 1.5, 0.09, 0.25, 0.04, 0.2, 0xe9e2d2);
+      // a second scarf, red, and a pair of mittens on a string
+      for (let k = 0; k < 7; k++) F.box('std', 0.28, 1.53 - k * 0.085, 0.06, 0.1, 0.085, 0.02, k % 2 ? 0xb8242a : 0x8a1a1f);
+      for (const dx of [-0.07, 0.07]) F.rbox('std', 0.56 + dx, 1.38, 0.06, 0.1, 0.14, 0.04, 0.03, 0xb8242a);
+      F.box('std', 0.56, 1.5, 0.06, 0.005, 0.2, 0.005, 0xe9e2d2);
+      break;
+    }
+    // snowshoes: a pair of ash frames with rawhide lacing, crossed on the wall
+    for (const side of order) {
+      const s = free(side, 0.9, 2.0); if (s === null) continue;
+      const F = KW.sub(wf(side, s, sy.base + 1.3));
+      for (const sx of [-1, 1]) {
+        const S = F.sub(T(sx * 0.16, 0, 0.03 + (sx > 0 ? 0.02 : 0), 0, 1, 1, 1, 0, sx * 0.25));
+        S.g('std', torus(0.18, 0.016, 4, 16), T(0, 0.05, 0, 0, 0.75, 1.55, 1), 0x9a7650);
+        S.box('std', 0, -0.33, 0, 0.03, 0.22, 0.02, 0x9a7650);
+        for (let k = -3; k <= 3; k++) S.box('std', 0, 0.05 + k * 0.07, 0, 0.24 * Math.sqrt(1 - (k / 4) ** 2), 0.008, 0.006, 0xd8c8a0);
+        for (let k = -2; k <= 2; k++) S.box('std', k * 0.045, 0.05, 0, 0.008, 0.48 * Math.sqrt(1 - (k / 3) ** 2), 0.006, 0xd8c8a0);
+        S.box('std', 0, 0.02, 0.012, 0.16, 0.035, 0.01, 0x5a3a24);
+      }
+      R.next();
       break;
     }
   }
@@ -615,7 +727,12 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
       if (!inPar(cx + sx * 0.7, cz + sz * 0.12) || !inPar(cx + sx * 0.12, cz + sz * 0.7)) continue;
       corners.push([cx, cz, sx, sz]);
       const R = rng(Math.round(cx * 13 + cz * 7));
-      KR.g('snow', G.ico1, T(cx + sx * 0.3, r.h - 0.02, cz + sz * 0.3, R.range(0, 6), R.range(0.6, 0.8), R.range(0.22, 0.3), R.range(0.6, 0.8)), ROOF_SNOW);
+      // centred 0.7 m in from both outer faces with a reach of at most 0.6 m, so its outer edge stays buried in the
+      // 0.25 m parapet (never through the outside wall) and its bottom stays above the ceiling under the roof slab
+      const ex = R.range(0.45, 0.6), ez = R.range(0.45, 0.6), ey = R.range(0.15, 0.2), ccx = cx + sx * 0.7, ccz = cz + sz * 0.7;
+      if (Math.min(ccx - rx0, rx1 - ccx) < Math.max(ex, ez) + 0.05 || Math.min(ccz - rz0, rz1 - ccz) < Math.max(ex, ez) + 0.05 || r.h - 0.03 - ey < r.y0 + 0.01)
+        throw new Error(`roof drift leaves the roof at ${cx},${cz}`);
+      KR.g('snow', G.ico1, T(ccx, r.h - 0.03, ccz, R.range(0, 6), ex, ey, ez), ROOF_SNOW);
     }
     // the hatch goes in the corner furthest from anything walked onto the roof from (stairs, bridges)
     const ways = ctx.map.obstacles.filter((o): o is Box => o.kind === 'box' && (o.tag === 'stair' || o.tag === 'bridge') && o.h > r.h - 0.6 && Math.abs(o.x - r.x) < r.hw + 3 && Math.abs(o.z - r.z) < r.hd + 3);
@@ -625,9 +742,10 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
       KR.w({ mat: MAT.planks }).bx('std', hx - 0.45, hx + 0.45, y, y + 0.1, hz - 0.35, hz + 0.35, 0x5a4636);
       KR.bx('std', hx - 0.4, hx + 0.4, y + 0.1, y + 0.13, hz - 0.3, hz + 0.3, 0x6a5440);
       KR.rbox('snow', hx, y + 0.15, hz, 0.78, 0.05, 0.58, 0.02, ROOF_SNOW);
-      KR.cyl('std', G.cyl8, hx + sx * 0.85, y, hz - sz * 0.15, y + 0.75, 0.055, 0x5a5e66);
-      KR.g('std', G.cone8, T(hx + sx * 0.85, y + 0.8, hz - sz * 0.15, 0, 0.11, 0.08, 0.11), 0x3c3f45);
-      KR.g('snow', G.cone8, T(hx + sx * 0.85, y + 0.86, hz - sz * 0.15, 0, 0.09, 0.04, 0.09), P.snow);
+      // a vent stub, low enough (0.28 m with its cap) to stand for nothing a player or a snowball would hit
+      KR.cyl('std', G.cyl8, hx + sx * 0.85, y, hz - sz * 0.15, y + 0.2, 0.06, 0x5a5e66);
+      KR.g('std', G.cone8, T(hx + sx * 0.85, y + 0.23, hz - sz * 0.15, 0, 0.12, 0.06, 0.12), 0x3c3f45);
+      KR.g('snow', G.cone8, T(hx + sx * 0.85, y + 0.28, hz - sz * 0.15, 0, 0.1, 0.03, 0.1), P.snow);
     }
   }
   if (hut) {
@@ -725,8 +843,8 @@ function hutInterior(ctx: Ctx, K: Kit, r: { x0: number; x1: number; z0: number; 
   sLen: (side: Side) => number, index: number) {
   const SIDES: Side[] = ['n', 's', 'w', 'e'], t = 0.3, iron = 0x2a2c31, used: Side[] = [];
   // the stove, if the pipe's wall is clear under the thimble
-  const fit = (side: Side, s: number, w: number, y1: number) => runs(side, t, sLen(side) - t, base, y1, 0.05).some(([p, q]) => p <= s - w / 2 && q >= s + w / 2);
-  if (fit(pipe.side, pipe.u, 0.62, base + 1.3)) {
+  const fit = (side: Side, s: number, w: number, y1: number) => runs(side, t, sLen(side) - t, base, y1, 0.05).some(([p, q]) => p <= s - w / 2 + 0.01 && q >= s + w / 2 - 0.01);
+  if (fit(pipe.side, pipe.u, 0.48, base + 1.3)) {
     const F = K.sub(wf(pipe.side, pipe.u, base));
     for (const sx of [-0.15, 0.15]) for (const sz of [0.1, 0.32]) F.box('std', sx, 0.06, sz, 0.04, 0.12, 0.04, iron);
     F.box('std', 0, 0.36, 0.21, 0.42, 0.48, 0.36, 0x33363c);
@@ -886,24 +1004,53 @@ function lantern(ctx: Ctx, K0: Kit, h: HouseInfo, stairGroups: Box[][]) {
         KL.faces('std', cx - hw, cx + hw, 0, 0.045, cz - hd, cz + hd, { py: { c: 0x7a1f24 } });
         KL.faces('std', cx - hw + 0.1, cx + hw - 0.1, 0, 0.053, cz - hd + 0.1, cz + hd - 0.1, { py: { c: 0x93282c } });
       } else if (st.rug === 'straw') {
-        // loose straw: a few trodden flat patches and thin wisps at random turns, densest under the lamp, each piece a
-        // little higher than the last so no two tops are coplanar; muted so it reads as straw, not as litter
-        const R = rng(Math.round(x * 31 + z * 7)), KS = K0.w({ mat: MAT.hay, lit: 0.3 }), n = ctx.mobile ? 34 : 60;
+        // loose hay swept against the walls: three or four drifts, each a couple of low flattened mounds hard against
+        // the boards (under 0.15 m, inside 0.4 m of the wall, so nothing reads as cover) with wisps thinning out
+        // into the room. Muted towards the floor colour; each wisp a little higher than the last so no tops coplanar.
+        const R = rng(Math.round(x * 31 + z * 7)), KS = K0.w({ mat: MAT.hay, lit: 0.45 }), nW = ctx.mobile ? 26 : 64;
+        const walls = ctx.map.obstacles.filter((o): o is Box => o.kind === 'box' && o.grp === h.grp && o.y0 < 0.3 && o.h > 1.2 && !['floor', 'roof', 'peak', 'stair', 'parapet'].includes(o.tag));
+        const solid = (px: number, pz: number) => walls.some((o) => Math.abs(px - o.x) < o.hw - 0.01 && Math.abs(pz - o.z) < o.hd - 0.01);
         const inside = (px: number, pz: number, m: number) => !blocked(px, pz) && px > h.x0 + t + m && px < h.x1 - t - m && pz > h.z0 + t + m && pz < h.z1 - t - m;
+        // candidate spots on the four inner faces: (point on the face, inward normal, along-wall direction)
+        const faces: [number, number, number, number][] = [];
+        const ix0 = h.x0 + t, ix1 = h.x1 - t, iz0 = h.z0 + t, iz1 = h.z1 - t;
+        for (let u = ix0 + 0.9; u <= ix1 - 0.9; u += 0.3) { faces.push([u, iz0, 0, 1]); faces.push([u, iz1, 0, -1]); }
+        for (let v = iz0 + 0.9; v <= iz1 - 0.9; v += 0.3) { faces.push([ix0, v, 1, 0]); faces.push([ix1, v, -1, 0]); }
+        const ok = (f: [number, number, number, number]) => {
+          const [fx, fz, nx, nz] = f, ax = -nz, az = nx;
+          for (const s of [-0.8, -0.4, 0, 0.4, 0.8]) {
+            const px = fx + ax * s, pz = fz + az * s;
+            if (!solid(px - nx * 0.12, pz - nz * 0.12) || !inside(px + nx * 0.45, pz + nz * 0.45, -0.2)) return false;
+          }
+          return true;
+        };
+        const spots: [number, number, number, number][] = [];
+        for (const f of faces.filter(ok).sort(() => R.next() - 0.5)) {
+          if (spots.length >= (ctx.mobile ? 3 : 4)) break;
+          if (spots.some((q) => Math.hypot(q[0] - f[0], q[1] - f[1]) < 2.2)) continue;
+          spots.push(f);
+        }
         let k = 0;
-        for (let i = 0, p = 0; i < 20 && p < 4; i++) {
-          const a = R.range(0, Math.PI * 2), rr = 1.1 * Math.sqrt(R.next()), px = x + Math.cos(a) * rr * 1.2, pz = z + Math.sin(a) * rr, rad = R.range(0.35, 0.6);
-          if (!inside(px, pz, rad)) continue;
-          KS.g('std', G.ico1, T(px, 0.028 + k * 0.0006, pz, R.range(0, 3), rad, 0.014, rad * R.range(0.6, 0.85)), [0x7d6a44, 0x86704a][p % 2]);
-          k++; p++;
-        }
-        for (let i = 0; i < n * 3 && k < n + 4; i++) {
-          const a = R.range(0, Math.PI * 2), rr = 1.9 * Math.sqrt(R.next()), px = x + Math.cos(a) * rr * 1.2, pz = z + Math.sin(a) * rr;
-          if (!inside(px, pz, 0.3)) continue;
-          const L = R.range(0.22, 0.5), W = R.range(0.025, 0.05);
-          KS.g('std', G.box, T(px, 0.036 + k * 0.0006, pz, R.range(0, Math.PI), L, 0.008, W), [0x9c8656, 0x8f7a4c, 0xa89060][k % 3]);
-          k++;
-        }
+        spots.forEach(([fx, fz, nx, nz], si) => {
+          const ax = -nz, az = nx, yaw = Math.atan2(ax, az) - Math.PI / 2;
+          // the mounds: long along the wall, shallow, sunk into the floor
+          const nm = R.int(2, 3);
+          for (let m = 0; m < nm; m++) {
+            const s = R.range(-0.55, 0.55), L = R.range(0.4, 0.65), Dp = R.range(0.22, 0.3), Hh = R.range(0.1, 0.14);
+            const px = fx + ax * s + nx * (Dp * 0.55), pz = fz + az * s + nz * (Dp * 0.55);
+            KS.g('std', G.ico1, T(px, -Hh * 0.15 + m * 0.004, pz, yaw + R.range(-0.25, 0.25), L, Hh, Dp), [0x95804f, 0x8a7548, 0xa08a5a][(m + si) % 3]);
+          }
+          // the wisps: densest at the wall, thinning out over about a metre
+          const per = Math.round(nW / Math.max(1, spots.length));
+          for (let i = 0, made = 0; i < per * 3 && made < per; i++) {
+            const d = 0.12 + Math.min(1.1, -Math.log(1 - R.next() * 0.98) * 0.32), s = R.range(-1, 1) * (0.9 - d * 0.3);
+            const px = fx + ax * s + nx * d, pz = fz + az * s + nz * d;
+            if (!inside(px, pz, 0.05)) continue;
+            const L = R.range(0.16, 0.36), W = R.range(0.02, 0.04);
+            KS.g('std', G.box, T(px, 0.037 + k * 0.0005, pz, yaw + R.range(-0.7, 0.7), L, 0.008, W), [0x9a845a, 0x8f7a52, 0xa38d60][k % 3]);
+            k++; made++;
+          }
+        });
       } else if (!blocked(x, z)) {
         const rw = Math.min(2.6, W - 2.4), rd = Math.min(1.8, D - 2.4);
         if (rw > 1 && rd > 0.8) {

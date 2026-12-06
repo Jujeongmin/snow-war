@@ -260,12 +260,18 @@ export function groundClear(m: MapDef, obs: Obstacle[], ax: number, az: number, 
  * lowest ground under it, so it still sticks out by its own height (it stays solid down to 0, under the snow)
  */
 export function settle(m: MapDef): MapDef {
+  const lifted = new Map<string, number>(), key = (o: Obstacle) => o.x.toFixed(2) + ',' + o.z.toFixed(2);
   for (const o of m.obstacles) {
     if (o.y0 > 0) continue;
     const pts: [number, number][] = o.kind === 'cyl' ? [[o.x, o.z], [o.x + o.r, o.z], [o.x - o.r, o.z], [o.x, o.z + o.r], [o.x, o.z - o.r]]
       : [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => [o.x + a * o.hw * o.c + b * o.hd * o.s, o.z - a * o.hw * o.s + b * o.hd * o.c]);
     const g = Math.min(...pts.map(([x, z]) => groundAt(m, x, z)));
-    if (g > 0.01) { o.h += g; (o as Obstacle & { base?: number }).base = g; }
+    if (g > 0.01) { o.h += g; (o as Obstacle & { base?: number }).base = g; if (o.kind === 'cyl') lifted.set(key(o), g); }
+  }
+  // the upper parts of a tree (a stack of narrower cylinders) go up with its trunk
+  for (const o of m.obstacles) {
+    const g = o.kind === 'cyl' && o.y0 > 0 && o.tag.endsWith('-top') ? lifted.get(key(o)) : undefined;
+    if (g) { o.y0 += g; o.h += g; }
   }
   return m;
 }

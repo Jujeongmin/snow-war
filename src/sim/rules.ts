@@ -52,8 +52,8 @@ export interface RuleDef { name: string; time: number; toWin: number; respawn: n
 /** players on a team (every arena has six spawn points a side) */
 export const TEAM = 3;
 export const RULES: Record<Rule, RuleDef> = {
-  // (10 s: a knocked-out defence stays out long enough for an attack to get the sack away; at 7 s, bots on hard
-  // drew more than half their sack matches 0:0)
+  // (10 s: a knocked-out defence stays out long enough for an attack to get the sack away. At 7 s, hard bots on
+  // the lake still ended about half their sack matches 0:0, against one in seven at 10 s)
   sack: { name: '선물 쟁탈', time: 300, toWin: 3, respawn: 10 },
   // 50 knock-outs at three a side: bot matches end at the target after about five minutes. More players knock each
   // other out faster, so the target grows with the team

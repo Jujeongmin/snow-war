@@ -26,6 +26,8 @@ const inside = (o: Obstacle, x: number, z: number, g: number) => {
 export class Nav {
   readonly cell = 0.5; nx: number; nz: number; ox: number; oz: number;
   obs: Obstacle[]; map: MapDef; jump: boolean;
+  /** how far each obstacle reaches from its middle, sideways */
+  private ext: Float32Array;
   /** node heights, and for each cell the range of its nodes in `ny` (nodes of a cell are stored together) */
   ny: Float32Array; first: Int32Array; count: Uint8Array; cellOfNode: Int32Array;
   /** 1 for a node that is the ground itself (it may slope) */
@@ -48,6 +50,7 @@ export class Nav {
     const pad = opts.pad ?? 0.42;
     this.map = map; this.jump = opts.jump ?? true;
     this.obs = map.obstacles;
+    this.ext = Float32Array.from(this.obs, (o) => o.kind === 'cyl' ? o.r : Math.hypot(o.hw, o.hd));
     this.nx = Math.round(map.hx * 2 / this.cell); this.nz = Math.round(map.hz * 2 / this.cell);
     this.ox = -map.hx; this.oz = -map.hz;
     const N = this.nx * this.nz;
@@ -315,11 +318,23 @@ export class Nav {
    */
   private straight(ax: number, az: number, bx: number, bz: number, y: number, yb: number, ground: number): boolean {
     if (this.extra.length && !this.clear(ax, az, bx, bz, ground ? -1 : y, 0.42, this.extra)) return false;
-    if (ground) return this.clear(ax, az, bx, bz); // the ground has no gaps
-    if (Math.abs(yb - y) > 0.05 || !this.clear(ax, az, bx, bz, y)) return false;
+    if (!ground && Math.abs(yb - y) > 0.05) return false;
+    const obs = this.alongSeg(ax, az, bx, bz, 0.6);
+    if (ground) return this.clear(ax, az, bx, bz, -1, 0.42, obs); // the ground has no gaps
+    if (!this.clear(ax, az, bx, bz, y, 0.42, obs)) return false;
     const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.3);
-    for (let k = 1; k < n; k++) { const t = k / n; if (Math.abs(floorAt(this.obs, ax + (bx - ax) * t, az + (bz - az) * t, y + 0.1, 0.3) - y) > 0.05) return false; }
+    for (let k = 1; k < n; k++) { const t = k / n; if (Math.abs(floorAt(obs, ax + (bx - ax) * t, az + (bz - az) * t, y + 0.1, 0.3) - y) > 0.05) return false; }
     return true;
+  }
+  /** the obstacles whose footprint (grown by pad) reaches the box around a stretch from a to b */
+  private alongSeg(ax: number, az: number, bx: number, bz: number, pad: number): Obstacle[] {
+    const x0 = Math.min(ax, bx) - pad, x1 = Math.max(ax, bx) + pad, z0 = Math.min(az, bz) - pad, z1 = Math.max(az, bz) + pad, out: Obstacle[] = [];
+    const ext = this.ext;
+    for (let i = 0; i < this.obs.length; i++) {
+      const r = ext[i], o = this.obs[i];
+      if (o.x + r >= x0 && o.x - r <= x1 && o.z + r >= z0 && o.z - r <= z1) out.push(o);
+    }
+    return out;
   }
 }
 

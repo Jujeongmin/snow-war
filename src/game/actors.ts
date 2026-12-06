@@ -32,6 +32,7 @@ export class Actor {
   root = new THREE.Group(); body: THREE.Group; anim: Animator; rig: SantaRig;
   plate: ReturnType<typeof makeNameplate>; held: THREE.Object3D; sack: [THREE.Object3D, THREE.Object3D];
   private wasAlive = true; private fall = 0; private wasCharge = false; private face = 0;
+  private squash = 0;
   private plateKey = ''; private mobile: boolean; private stars: ReturnType<typeof makeStunStars>;
   constructor(scene: THREE.Scene, data: SantaMeshData | null, step: number, env: THREE.Texture, team: 0 | 1, looks: Looks, mobile: boolean) {
     this.mobile = mobile;
@@ -84,6 +85,8 @@ export class Actor {
     a.setScoop?.(p.scooping);
     a.setStun?.(stunned);
     this.anim.update(dt);
+    // squash when hit
+    if (this.squash > 0) { this.squash = Math.max(0, this.squash - dt * 6); const k = Math.sin(this.squash * Math.PI) * 0.22; this.body.scale.set(S * (1 + k), S * (1 - k * 0.8), S * (1 + k)); }
     this.stars.update(dt, stunned && p.alive);
     furLod(this.body, camDist, this.mobile);
     this.held.visible = charging;
@@ -93,5 +96,7 @@ export class Actor {
     const key = `${p.name}|${p.team}|${p.hp}`;
     if (key !== this.plateKey) { this.plateKey = key; this.plate.set(p.name, p.team, p.hp, R.hp); }
   }
+  /** a snowball landed on this one */
+  hit(full: boolean) { this.squash = full ? 1 : 0.7; }
   dispose(scene: THREE.Scene) { scene.remove(this.root); }
 }

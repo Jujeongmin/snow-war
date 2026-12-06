@@ -12,6 +12,7 @@ import type { Arena } from './render/arena.ts';
 import { createAudio } from './audio.ts';
 import { createInput } from './game/input.ts';
 import { ShoulderCam } from './game/camera.ts';
+import { AimLock } from './game/aimlock.ts';
 import { Actor, loadSantaData } from './game/actors.ts';
 import { loadProfile, saveProfile, applyGame, levelOf, missionText, ballUnlocked, unlockedLooks } from './game/profile.ts';
 import type { Tally } from './game/profile.ts';
@@ -19,7 +20,7 @@ import { Hud, scoreTable } from './ui/hud.ts';
 import { createTips } from './game/tips.ts';
 import { R, BALLS, RULES, TEAM, launch } from './sim/rules.ts';
 import type { BallType, Rule } from './sim/rules.ts';
-import { segment, groundAt } from './sim/map.ts';
+import { segment, groundAt, floorAt, STEP as RISE } from './sim/map.ts';
 import { ALL_MAPS } from './sim/arenas.ts';
 import { idleInput } from './sim/match.ts';
 import type { GameEvent, Player, PlayerInput, Wall } from './sim/match.ts';
@@ -61,6 +62,8 @@ const audio = createAudio();
 const cam = new ShoulderCam(camera);
 const input = createInput(renderer.domElement, cam);
 const hud = new Hud();
+const lock = new AimLock();
+if (MOBILE) { cam.dist = 3.9; cam.fovBase = 70; }
 
 function applySettings() {
   const s = profile.settings;
@@ -157,11 +160,20 @@ function myInput(): PlayerInput {
   for (const k of ['wall', 'dash', 'jump', 'drop'] as const) if (c[k]) pendingEdges[k] = true;
   const [mx, mz] = cam.moveDir(c.x, c.y);
   const aim = cam.aim(m.obstacles(), m.players, me);
-  const inp: PlayerInput = { mx, mz, yaw: cam.yaw, aim: aim.point, fire: c.fire, scoop: c.scoop, ...pendingEdges };
+  // touch: hop up a knee-high ledge by walking into it (stairs need no jump)
+  if (c.touch && me.ground && Math.hypot(mx, mz) > 0.5 && !pendingEdges.jump) {
+    const l = Math.hypot(mx, mz), ahead = floorAt(m.obstacles(), me.x + mx / l * 0.6, me.z + mz / l * 0.6, me.y + 1.0 - RISE, 0.1);
+    if (ahead > me.y + RISE && ahead < me.y + 1.0) pendingEdges.jump = true;
+  }
+  const inp: PlayerInput = { mx, mz, yaw: cam.yaw, aim: lock.lead(me) ?? aim.point, fire: c.fire, scoop: c.scoop, ...pendingEdges };
   return inp;
 }
 
 // ---------------- events -> sound, effects, HUD ----------------
+let chargeRang = false;
+/** my knock-outs: n since I last went down, chain = in quick succession */
+const streak = { n: 0, chain: 0, last: -99 };
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const SNOW: number[][] = [[0.95, 0.97, 1.0], [0.85, 0.9, 1.0], [1, 1, 1]];
 function onEvents(evs: GameEvent[]) {
   const s = session!, m = s.match, me = m.get(s.meId)!;
@@ -170,8 +182,16 @@ function onEvents(evs: GameEvent[]) {
       case 'throw': if (e.id === me.id) { audio.throw(); cam.kick = 1; } else if (near(e.ball, 14)) audio.throw(); break;
       case 'hit': {
         fx.burst([e.x, e.y, e.z], e.full ? 40 : 22, SNOW, e.full ? 6 : 4, 0.6, 9, 0.12);
-        if (e.id === me.id) { hud.hurt(); cam.shake = e.full ? 0.9 : 0.5; audio.hit(); }
-        else if (e.by === me.id) { hud.hitMark(false); audio.ring(e.full ? 3 : 1); if (e.full && tally) tally.hitsFull++; }
+        actors.get(e.id)?.hit(e.full);
+        if (e.id === me.id) {
+          hud.hurt(); cam.shake = e.full ? 0.9 : 0.5; audio.hit();
+          const by = m.get(e.by); if (by) { let a = Math.atan2(by.x - me.x, by.z - me.z) - cam.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); hud.hitFrom(-a); }
+        }
+        else if (e.by === me.id) {
+          hud.hitMark(false); audio.ring(e.full ? 3 : 1); if (e.full && tally) tally.hitsFull++;
+          hud.pop([e.x, e.y + 0.3, e.z], String(e.dmg), e.full ? 'big' : '', camera);
+          if (s.kind !== 'quick') acc -= e.full ? 0.07 : 0.035; // a short freeze sells the hit (not online)
+        }
         else if (near(e, 16)) audio.hit();
         break;
       }
@@ -179,8 +199,15 @@ function onEvents(evs: GameEvent[]) {
         const v = m.get(e.id), by = m.get(e.by);
         if (v) fx.burst([v.x, v.y + 0.8, v.z], 60, SNOW, 7, 0.9, 7, 0.16);
         hud.feed(`${hud.name(by)} <span style="opacity:.6">쓰러뜨림</span> ${hud.name(v)}`);
-        if (e.by === me.id) { hud.hitMark(true); audio.boom(0.4); }
-        if (e.id === me.id) audio.fail();
+        if (e.by === me.id && e.id !== me.id) {
+          hud.hitMark(true); audio.boom(0.4); cam.punch = 1;
+          if (v) hud.pop([v.x, v.y + 1.7, v.z], '쓰러뜨림', 'ko', camera);
+          streak.n++; streak.chain = m.t - streak.last < 5 ? streak.chain + 1 : 1; streak.last = m.t;
+          const chainWord = ['', '', '2연속', '3연속', '4연속', '싹쓸이'][Math.min(5, streak.chain)];
+          hud.streak(streak.chain >= 2 ? `<b>${chainWord}</b> 쓰러뜨림` : streak.n >= 3 ? `연속 <b>${streak.n}</b>명 쓰러뜨림` : `${esc(v?.name ?? '')} 쓰러뜨림`);
+          if (streak.chain >= 2) audio.fanfare();
+        }
+        if (e.id === me.id) { audio.fail(); streak.n = 0; streak.chain = 0; }
         break;
       }
       case 'splat': if (near(e, 25)) { fx.burst([e.x, e.y + 0.05, e.z], e.type === 'glitter' ? 50 : 10, e.type === 'glitter' ? [[2, 1.6, 0.6], [1.6, 0.6, 1.4], [0.8, 1.6, 2]] : SNOW, e.type === 'glitter' ? 6 : 2.5, 0.5, 8, 0.09); if (near(e, 12)) audio.splat(); } break;
@@ -259,8 +286,14 @@ function draw(dt: number) {
     for (const [id, a] of actors) if (!m.get(id)) { a.dispose(scene); actors.delete(id); }
     // camera
     const c = input.read(0);
-    if ((c.touch || c.pad) && me.charge >= 0) cam.assist(m.players, me, dt, c.pad ? 1 : 0.6);
+    const helped = c.touch || c.pad;
+    lock.update(helped && mode === 'play', cam, me, m.players, m.obstacles());
+    if (helped) lock.steer(cam, me, dt, me.charge >= 0, c.pad ? 1 : 0.9);
+    if (c.touch && me.alive && me.charge < 0) { const [mx, mz] = cam.moveDir(c.x, c.y); cam.follow(dt, mx, mz, c.idleLook); }
+    if (me.charge >= R.chargeTime && !chargeRang) { chargeRang = true; audio.ring(2); } else if (me.charge < 0) chargeRang = false;
     cam.update(dt, me, m.obstacles(), me.charge >= 0);
+    arena?.setView(me.alive ? me : null, camera.position);
+    lock.draw(camera, me, mode === 'play' && m.phase === 'play');
     // balls
     let n = 0;
     for (const b of m.balls) {
@@ -290,6 +323,7 @@ function draw(dt: number) {
     // menu backdrop: a slow orbit over the arena
     if (!arena) useArena('plaza');
     const a = tSec * 0.05; camera.position.set(Math.sin(a) * 30, 14, Math.cos(a) * 30); camera.lookAt(0, 1.5, 0);
+    arena?.setView(null, camera.position);
   }
   arena?.update(dt, tSec);
   sky.update(tSec, camera, 0);
@@ -325,7 +359,7 @@ function drawArc(me: Player, m: typeof session.match) {
   const v = def.speed[0] + (def.speed[1] - def.speed[0]) * c;
   const fx0 = Math.sin(me.yaw), fz0 = Math.cos(me.yaw);
   const o = [me.x + fx0 * 0.45 - fz0 * 0.25, me.y + R.hand, me.z + fz0 * 0.45 + fx0 * 0.25];
-  const aim = cam.aim(m.obstacles(), m.players, me).point;
+  const aim = lock.lead(me) ?? cam.aim(m.obstacles(), m.players, me).point;
   const vel = launch(o, aim, v, def.g);
   const pos = arcGeo.attributes.position as THREE.BufferAttribute;
   let x = o[0], y = o[1], z = o[2], vx = vel[0], vy = vel[1], vz = vel[2], last = 0;
@@ -525,5 +559,5 @@ refreshTitle();
 santaData.then(() => $('loading').classList.add('off'));
 window.__start = (kind: ModeKind = 'bots', map = 'plaza', skill: Skill = 'normal', rule: Rule = 'tdm') => { lastSetup = { kind, map, skill, rule }; runMode(kind); };
 window.__frame = (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) { const now = performance.now(); lastT = now - dt * 1000; frame(now); } };
-window.__cam = cam; window.__results = showResults; window.__input = input; window.__renderer = renderer;
+window.__cam = cam; window.__lock = lock; window.__results = showResults; window.__input = input; window.__renderer = renderer; window.__scene = scene;
 if (!CAP) requestAnimationFrame(frame);

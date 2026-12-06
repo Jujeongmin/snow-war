@@ -534,13 +534,27 @@ export class Match {
     p.carrying = -1; s.state = 'dropped'; s.carrier = null; s.x = p.x; s.z = p.z; s.droppedAt = this.t;
     // a dropped sack lands on whatever floor is under the carrier, clear of anything that rises above that floor
     // (walls, and on a stair the next step up), on the floor it ends up over
-    const obs = this.obstacles(), q = { x: s.x, y: standAt(this.map, obs, s.x, s.z, p.y + 0.1, 0.3), z: s.z };
-    for (let k = 0; k < 3; k++) {
-      const moved = pushOut(obs, q, 0.4, 0.6);
-      q.x = Math.max(-this.map.hx + 0.4, Math.min(this.map.hx - 0.4, q.x)); q.z = Math.max(-this.map.hz + 0.4, Math.min(this.map.hz - 0.4, q.z));
-      q.y = standAt(this.map, obs, q.x, q.z, q.y + 0.05, 0.3);
-      if (!moved) break;
+    // (wedged where it does not fit, as on a narrow step against a wall: the nearest spot around where it does)
+    const obs = this.obstacles(), y0 = p.y + 0.1;
+    const fit = (x: number, z: number): { x: number; y: number; z: number } | null => {
+      const q = { x, y: standAt(this.map, obs, x, z, y0, 0.3), z };
+      for (let k = 0; k < 3; k++) {
+        const moved = pushOut(obs, q, 0.4, 0.6);
+        q.x = Math.max(-this.map.hx + 0.4, Math.min(this.map.hx - 0.4, q.x)); q.z = Math.max(-this.map.hz + 0.4, Math.min(this.map.hz - 0.4, q.z));
+        q.y = standAt(this.map, obs, q.x, q.z, q.y + 0.05, 0.3);
+        if (!moved) return q;
+      }
+      return null;
+    };
+    // (a spot on the floor the carrier was on first, then one below it)
+    const floor = standAt(this.map, obs, p.x, p.z, y0, 0.3);
+    let q = fit(p.x, p.z), low: typeof q = null;
+    if (q && q.y < floor - STEP) { low = q; q = null; }
+    for (let r = 0.3; !q && r <= 2.1; r += 0.3) for (let a = 0; a < 12 && !q; a++) {
+      q = fit(p.x + Math.cos(a * Math.PI / 6) * r, p.z + Math.sin(a * Math.PI / 6) * r);
+      if (q && q.y < floor - STEP) { low ??= q; q = null; }
     }
+    q ??= low ?? { x: p.x, y: floor, z: p.z };
     s.x = q.x; s.z = q.z; s.y = q.y;
     this.events.push({ e: 'drop', id: p.id, team: s.team });
     void pass;

@@ -102,10 +102,11 @@ export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: numbe
       if (r > 1.02 || r < 0.15) return;
       const band = smooth01(0.2, 0.4, r) * (1 - smooth01(0.84, 1.0, r));
       const e = 0.35, gx = (groundAt(map, x + e, z) - groundAt(map, x - e, z)) / (2 * e), gz = (groundAt(map, x, z + e) - groundAt(map, x, z - e)) / (2 * e);
-      const steep = smooth01(0.22, 0.42, Math.hypot(gx, gz));
+      // (the mountain shows more rock: its steep third bares at a lower slope)
+      const steep = h.h >= 3 ? smooth01(0.15, 0.34, Math.hypot(gx, gz)) : smooth01(0.22, 0.42, Math.hypot(gx, gz));
       const cx = dx / (rm || 1), cz = dz / (rm || 1);
       const n = vnoise3(cx * 3.2 + i * 7.3, cz * 3.2, rm / 4.5) * 0.62 + vnoise3(cx * 8 + 2.1, cz * 8 + i, rm / 1.8) * 0.38;
-      best = Math.max(best, band * steep * smooth01(0.5, 0.63, n));
+      best = Math.max(best, band * steep * (h.h >= 3 ? smooth01(0.44, 0.58, n) : smooth01(0.5, 0.63, n)));
     });
     return best * opts.rock;
   };

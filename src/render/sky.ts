@@ -65,14 +65,19 @@ export function buildSky(scene: THREE.Scene, opts: { snow?: number } = {}) {
         // a slow warp so the curtain folds instead of repeating, then two octaves of rays with uneven spacing
         float warp = noise(vec2(x * 0.35 + uTime * 0.02, 3.7)) * 2.4;
         float wave = noise(vec2(x * 0.6 + uTime * 0.05, uTime * 0.03)) * 0.35;
-        float lowEdge = 0.08 + 0.22 * noise(vec2(x * 2.5 + warp, 7.1));
-        float band = smoothstep(lowEdge, lowEdge + 0.22, vUv.y - wave * 0.3) * (1. - smoothstep(0.3, 1., vUv.y));
-        float rays = 0.6 * noise(vec2((x + warp) * 1.7 + uTime * 0.08, 1.)) + 0.4 * noise(vec2((x + warp * 0.6) * 4.3 - uTime * 0.05, 5.));
-        float streak = smoothstep(0.25, 0.95, rays);
-        float amp = 0.25 + 0.75 * smoothstep(0.15, 0.7, noise(vec2(x * 0.4 + 11.3, uTime * 0.01)));
-        vec3 c = mix(vec3(0.1, 1.0, 0.55), vec3(0.55, 0.2, 1.0), smoothstep(0.35, 0.95, vUv.y));
+        float lowEdge = 0.1 + 0.2 * noise(vec2(x * 2.5 + warp, 7.1));
+        float yy = vUv.y - wave * 0.3;
+        // one continuous curtain: a crisp bright hem at the bottom, fading upwards
+        float up = clamp((yy - lowEdge) / (1. - lowEdge), 0., 1.);
+        float band = smoothstep(lowEdge - 0.01, lowEdge + 0.04, yy) * pow(1. - up, 1.5) * (0.65 + 0.35 * exp(-up * 9.));
+        // vertical striations: only the brightness is rayed, the band itself never breaks into blobs
+        float s1 = noise(vec2((x + warp) * 18. + uTime * 0.12, yy * 0.6));
+        float s2 = noise(vec2((x + warp * 0.7) * 47. - uTime * 0.07, yy * 0.4 + 3.));
+        float rays = 0.3 + 0.7 * (0.55 * pow(s1, 1.6) + 0.45 * pow(s2, 2.2)) * 1.6;
+        float amp = 0.3 + 0.7 * smoothstep(0.15, 0.7, noise(vec2(x * 0.4 + 11.3, uTime * 0.01)));
+        vec3 c = mix(vec3(0.1, 1.0, 0.55), vec3(0.45, 0.25, 1.0), smoothstep(0.25, 0.9, up));
         float edge = smoothstep(0., 0.15, vUv.x) * smoothstep(1., 0.85, vUv.x);
-        float k = band * streak * amp * edge * uFade;
+        float k = band * rays * amp * edge * uFade * 0.75;
         gl_FragColor = vec4(c * k * 0.7, k * 0.45);
       }`,
   });

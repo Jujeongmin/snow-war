@@ -9,6 +9,21 @@ import { house, stairs, deck, posts, fence } from './kit.ts';
 // one storey: walls 3.0 m, walkable roof top 3.25 m
 const ROOF1 = 3.25;
 
+/**
+ * trees collide like they are drawn: a pine is a cone, so its cylinder is split into a wide lower part and two
+ * narrower ones on top ('pine-top' / 'tree-top'; the renderer draws the stack once, as tall as the whole of it)
+ */
+function treeStacks(list: Obstacle[]): Obstacle[] {
+  const out: Obstacle[] = [];
+  for (const t of list) {
+    if (t.kind !== 'cyl' || t.y0 > 0 || (t.tag !== 'pine' && t.tag !== 'tree')) { out.push(t); continue; }
+    const h = t.h;
+    if (t.tag === 'pine') out.push(cyl(t.x, t.z, t.r, 0.5 * h, 'pine'), cyl(t.x, t.z, 0.7 * t.r, 0.78 * h, 'pine-top', 0.5 * h), cyl(t.x, t.z, 0.35 * t.r, h, 'pine-top', 0.78 * h));
+    else out.push(cyl(t.x, t.z, t.r, 2.7 / 7 * h, 'tree'), cyl(t.x, t.z, 1.2 / 1.7 * t.r, 4.7 / 7 * h, 'tree-top', 2.7 / 7 * h), cyl(t.x, t.z, 0.7 / 1.7 * t.r, h, 'tree-top', 4.7 / 7 * h));
+  }
+  return out;
+}
+
 export function plazaMap(): MapDef {
   const hx = 38, hz = 26.5, o: Obstacle[] = [];
   const add = (...l: (Obstacle | Obstacle[])[]) => { for (const a of l) Array.isArray(a) ? o.push(...a) : o.push(a); };
@@ -129,7 +144,7 @@ export function plazaMap(): MapDef {
   add(cyl(22, -12, 0.18, 3.2, 'lamp'), cyl(29.5, -15.5, 0.18, 3.2, 'lamp'));
 
   return settle({
-    id: 'plaza', name: '트리 광장', hx, hz, obstacles: o,
+    id: 'plaza', name: '트리 광장', hx, hz, obstacles: treeStacks(o),
     hills: [
       // pine hill in the north-west corner, behind the shed
       { x: -29.5, z: -22, rx: 6.5, rz: 6, h: 2.0, flat: 0.25 },
@@ -240,9 +255,12 @@ export function lakeMap(): MapDef {
   add(box(28, -17.5, 0.8, 2.6, 1.0, 'fort'), box(31.5, -13.2, 2.6, 0.8, 1.0, 'fort'));
   add(box(24, -10, 3.2, 1.6, 1.2, 'sleigh', -0.5), box(26, -14, 1.1, 1.1, 0.9, 'crate'), cyl(33, 2, 1.0, 5, 'pine'), cyl(38, 5, 1.0, 5, 'pine'), cyl(26, 6, 1.1, 5.5, 'pine'));
   add(cyl(29, 14, 1.0, 5, 'pine'), cyl(35, 18, 1.1, 5.5, 'pine'), box(31, 22, 6, 3.5, 2.2, 'rock', 0.2));
+  // the summit cairn, and tall rocks on the mountain's outer flank (away from the trail up from the lake)
+  add(cyl(28.42, 20.9, 0.38, 0.7, 'cairn'));
+  add(box(33.5, 24.0, 0.9, 0.7, 1.6, 'rock', 0.4), box(36.0, 19.5, 0.8, 0.9, 1.4, 'rock', -0.3), box(30.0, 25.5, 1.0, 0.6, 1.2, 'rock', 0.9));
 
   return settle({
-    id: 'lake', name: '얼음 호수', hx, hz, obstacles: o,
+    id: 'lake', name: '얼음 호수', hx, hz, obstacles: treeStacks(o),
     hills: [
       // the mountain in the south-east: a summit that sees the whole lake
       { x: 27, z: 22, rx: 13, rz: 12, h: 4.5, flat: 0.15 },

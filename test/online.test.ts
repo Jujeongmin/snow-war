@@ -6,7 +6,7 @@ import type { Net, OnlineOptions } from '../src/modes/online.ts';
 import { Bot } from '../src/sim/bot.ts';
 import { Nav } from '../src/sim/nav.ts';
 import { MAPS } from '../src/sim/arenas.ts';
-import { RULES, TEAM } from '../src/sim/rules.ts';
+import { R, RULES, TEAM } from '../src/sim/rules.ts';
 
 const DT = 1 / 60, LAT = 0.06;
 
@@ -110,6 +110,16 @@ function makeRoom(roomId: string, mapId: string) {
   assert.deepEqual(G.match.score, H.match.score, 'same score');
   assert.ok(Math.abs(G.match.timeLeft - H.match.timeLeft) < 0.5, 'same clock');
   assert.equal(H.match.respawn, RULES.sack.respawn);
+
+  // a dropped sack: the guest knows how long until it goes home (it rules on that once it is the host)
+  {
+    const k = H.match.sacks[1], c = k.carrier ? H.match.get(k.carrier) : null;
+    if (c) c.carrying = -1;
+    k.state = 'dropped'; k.carrier = null; k.droppedAt = H.match.t - 5;
+    R1.run(0.4);
+    const g = G.match.sacks[1], left = (m: typeof H.match, s: typeof k) => R.sackReturn - (m.t - s.droppedAt);
+    if (k.state === 'dropped' && g.state === 'dropped') assert.ok(Math.abs(left(G.match, g) - left(H.match, k)) < 0.4, `the time left on a dropped sack: guest ${left(G.match, g).toFixed(2)}, host ${left(H.match, k).toFixed(2)}`);
+  }
 
   // the host leaves
   const before = G.match.players.filter((p) => p.bot).map((p) => [p.x, p.z]);

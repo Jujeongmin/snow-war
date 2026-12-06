@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Match, idleInput, wallBox } from '../src/sim/match.ts';
 import type { PlayerInput, GameEvent, Player } from '../src/sim/match.ts';
 import { MAPS, squareMap } from '../src/sim/arenas.ts';
-import { box, groundAt, sees, pushOut, standAt, sphereHit, STEP } from '../src/sim/map.ts';
+import { box, groundAt, sees, pushOut, standAt, sphereHit, segment, STEP } from '../src/sim/map.ts';
 import type { MapDef, Obstacle } from '../src/sim/map.ts';
 import { Nav } from '../src/sim/nav.ts';
 import { Bot, makeBots, steer } from '../src/sim/bot.ts';
@@ -14,7 +14,8 @@ import { RaidSim } from '../src/sim/raid.ts';
 
 const DT = 1 / 60;
 let pass = 0;
-const test = (name: string, fn: () => void) => { fn(); pass++; console.log('ok', name); };
+// (ONLY=<part of a name>: just the tests whose name has it)
+const test = (name: string, fn: () => void) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; fn(); pass++; console.log('ok', name); };
 const maps = new Map<string, MapDef>(), navs = new Map<string, Nav>();
 const mapOf = (id: string) => maps.get(id) ?? (maps.set(id, MAPS[id]()), maps.get(id)!);
 const navOf = (id: string) => navs.get(id) ?? (navs.set(id, new Nav(mapOf(id))), navs.get(id)!);
@@ -314,19 +315,110 @@ test('the way to a hill top goes up the slope, and a snow wall stands on a slope
   put(a, -6, 0, map); a.face = a.yaw = Math.PI / 2; a.snow = 10;
   m.step(DT, new Map([['a', { ...idleInput(), yaw: Math.PI / 2, wall: true }]]));
   assert.equal(m.walls.length, 1);
-  const w = m.walls[0], mid = groundAt(map, w.x, w.z), ends = Math.min(groundAt(map, w.x, w.z + R.wallW / 2), groundAt(map, w.x, w.z - R.wallW / 2));
+  const w = m.walls[0], mid = groundAt(map, w.x, w.z);
+  // (the wall runs along z here: its corners are 1.5 m along and 0.3 m across)
+  const under = [-1, 0, 1].flatMap((u) => [-1, 0, 1].map((v) => groundAt(map, w.x + v * R.wallD / 2, w.z + u * R.wallW / 2)));
   assert.ok(mid > a.y, 'uphill of the builder');
-  assert.ok(Math.abs(w.o.h - (mid + R.wallH)) < 1e-6, 'full height above the ground at its middle');
-  assert.ok(Math.abs(w.y - ends) < 1e-6 && w.y <= mid, 'its foot at the lowest ground under it');
+  assert.ok(Math.abs(w.o.h - (Math.max(...under) + R.wallH)) < 0.02, 'full height above the highest ground under it: not climbed from its high side');
+  assert.ok(Math.abs(w.y - Math.min(...under)) < 0.02 && w.y <= mid, 'its foot at the lowest ground under it');
   assert.deepEqual(wallBox(map, w.x, w.z, w.yaw).y, w.y);
   assert.ok(sphereHit([w.o], w.x, mid + 0.6, w.z, 0.13), 'solid above the slope');
-  assert.ok(!sphereHit([w.o], w.x, mid + R.wallH + 0.3, w.z, 0.13), 'and no higher than a wall');
+  assert.ok(!sphereHit([w.o], w.x, w.o.h + 0.2, w.z, 0.13), 'and no higher than a wall');
   // up on a roof there is no snow to pack a wall from (it would stand on the ground below)
   const roofMap = hillMap(); roofMap.hills = []; roofMap.obstacles = [box(0, 0, 3, 3, 2.5, 'roof')];
   const m2 = play(roofMap), b = m2.addPlayer('b', 'B', 0);
   put(b, 0, 0, roofMap); b.y = 2.5; b.snow = 10;
   m2.step(DT, new Map([['b', { ...idleInput(), wall: true }]]));
   assert.ok(b.ground && b.y === 2.5 && m2.walls.length === 0, 'no wall from a roof');
+});
+
+test('a snow wall never cuts into the map or another wall, and nobody is shoved into a house by one', () => {
+  // random spots and turns on both arenas: every wall that goes up stands clear of everything built
+  let seed = 7; const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+  for (const id of Object.keys(MAPS)) {
+    const map = mapOf(id), m = play(map, 'tdm'), p = m.addPlayer('a', 'A', 0);
+    let up = 0;
+    for (let i = 0; i < 1500; i++) {
+      m.walls = [];
+      const w = m.placeWall(p, (rnd() * 2 - 1) * map.hx, (rnd() * 2 - 1) * map.hz, rnd() * Math.PI); if (!w) continue; up++;
+      // (the middle and the ends of the wall, just inside its faces, at knee and chest height)
+      for (const u of [-1, -0.5, 0, 0.5, 1]) for (const v of [-1, 1]) for (const dy of [0.4, 1.0]) {
+        const x = w.x + w.o.c * u * (w.o.hw - 0.08) + w.o.s * v * (w.o.hd - 0.08), z = w.z - w.o.s * u * (w.o.hw - 0.08) + w.o.c * v * (w.o.hd - 0.08);
+        const hit = sphereHit(map.obstacles, x, Math.max(groundAt(map, x, z), w.y) + dy, z, 0.04);
+        assert.ok(!hit, `${id}: a wall at (${w.x.toFixed(2)}, ${w.z.toFixed(2)}) turned ${w.yaw.toFixed(2)} cuts into ${hit?.tag}`);
+      }
+    }
+    assert.ok(up > 1000, `${id}: walls go up in most open spots (${up} of 1500)`);
+  }
+  // pressing twice on one spot: the second wall goes up just behind the first, not inside it
+  const map = mapOf('plaza'), m = play(map, 'tdm'), a = m.addPlayer('a', 'A', 0);
+  put(a, -20, -2, map); a.snow = 10; a.face = a.yaw = Math.PI / 2;
+  run(m, 1.1, (t) => new Map([['a', { ...idleInput(), yaw: Math.PI / 2, wall: t === 0 || Math.abs(t - 1) < DT / 2 }]]));
+  assert.equal(m.walls.length, 2, 'two walls');
+  const [w1, w2] = m.walls;
+  assert.ok(Math.abs(w1.x - w2.x) >= R.wallD + 0.05, 'side by side, with air between them: ' + (w1.x - w2.x).toFixed(2));
+  // someone pressed against the outside of a house, a wall built right behind them: they stay outside
+  const m2 = play(map, 'tdm'), v = m2.addPlayer('v', 'V', 1), b = m2.addPlayer('b', 'B', 0);
+  put(v, -3.83, -24.5 - R.radius, map); put(b, -3.83, -25.1 - R.wallDist, map); b.snow = 10; b.face = b.yaw = 0;
+  run(m2, 0.1, () => new Map([['b', { ...idleInput(), yaw: 0, wall: true }]]));
+  assert.ok(!pushOut(map.obstacles, { x: v.x, y: v.y, z: v.z }, R.radius - 0.01, R.height, STEP), `not inside the house wall: (${v.x.toFixed(2)}, ${v.z.toFixed(2)})`);
+  run(m2, 2, () => new Map([['v', { ...idleInput(), mz: 1 }]]));
+  assert.ok(v.z < -24.5, 'and walking on does not take them through it: z = ' + v.z.toFixed(2));
+  for (const w of m2.walls) for (const q of [v, b]) assert.ok(!pushOut([w.o], { x: q.x, y: q.y, z: q.z }, R.radius - 0.01, R.height), 'nobody left inside the snow wall');
+});
+
+test('a snow wall on flat ground cannot be jumped onto', () => {
+  const map = hillMap(); map.hills = [];
+  for (let jd = 0.1; jd < 2.2; jd += 0.15) {
+    const m = play(map, 'tdm'), a = m.addPlayer('a', 'A', 0), e = m.addPlayer('e', 'E', 1);
+    put(e, 20, 10, map);
+    assert.ok(m.placeWall(e, 0, 0, Math.PI / 2), 'a wall across x');
+    put(a, -5, 0, map);
+    let jumped = false, top = 0;
+    run(m, 2.5, () => { const j = !jumped && a.x > -R.wallD / 2 - R.radius - jd; jumped ||= j; return new Map([['a', { ...idleInput(), mx: 1, jump: j }]]); }, () => { if (a.ground) top = Math.max(top, a.y); });
+    assert.ok(top < 0.05 && a.x < 0, `jumped ${jd.toFixed(2)} m before it: stood at ${top.toFixed(2)}, ended at x = ${a.x.toFixed(2)}`);
+  }
+});
+
+test('a dropped sack is not picked up or brought home through a wall, and lands clear of the steps of a stair', () => {
+  const map = mapOf('plaza');
+  // the church wall between a dropped green sack and a red player, well within reach
+  const m = play(map), r = m.addPlayer('r', 'R', 0), g = m.addPlayer('g', 'G', 1);
+  const s = m.sacks[1]; s.state = 'dropped'; s.x = 26.75; s.z = -25.92; s.y = 0; s.droppedAt = 0;
+  put(r, 26.75, -24.75, map); put(g, 0, 0, map);
+  assert.ok(segment(map.obstacles, r.x, 1, r.z, s.x, 1, s.z) < 1, 'a wall between them');
+  const ev = run(m, 0.2);
+  assert.ok(!ev.some((e) => e.e === 'pickup' || e.e === 'return'), 'nothing through the wall');
+  // on its own side it is brought home
+  put(g, 26.75, -26.9, map);
+  assert.ok(run(m, 0.2).some((e) => e.e === 'return'), 'brought home from its own side');
+  // a carrier knocked out on a stair: the sack rests on a step, clear of the next one up
+  const stair = map.obstacles.filter((o) => o.tag === 'stair');
+  let checked = 0;
+  for (const o of stair.slice(0, 40)) {
+    const m3 = play(map), c = m3.addPlayer('c', 'C', 0); m3.addPlayer('d', 'D', 1);
+    c.x = o.x; c.z = o.z; c.y = o.h; c.carrying = 1; m3.sacks[1].state = 'carried'; m3.sacks[1].carrier = 'c';
+    m3.dropSack(c, false); checked++;
+    const k = m3.sacks[1];
+    assert.ok(!pushOut(map.obstacles, { x: k.x, y: k.y, z: k.z }, 0.39, 0.6), `the sack dropped at (${o.x.toFixed(2)}, ${o.h.toFixed(2)}, ${o.z.toFixed(2)}) sits in something`);
+    assert.ok(Math.abs(standAt(map, map.obstacles, k.x, k.z, k.y + 0.05, 0.3) - k.y) < 0.01, 'and rests on a floor');
+  }
+  assert.ok(checked > 10);
+});
+
+test('the way: a goal nothing leads to is known at once, and a path crosses a parapet but does not walk along it', () => {
+  for (const id of Object.keys(MAPS)) {
+    const map = mapOf(id), nav = navOf(id) as Nav & { narrow: Uint8Array; ny: Float32Array; px: Float32Array; pz: Float32Array };
+    // (every node checked against the ones that can be walked to from the red base: a goal not among them costs no search)
+    const home = map.home[0];
+    let tried = 0;
+    for (let k = 0; k < nav.ny.length && tried < 400; k += 37) {
+      const t0 = performance.now(), p = nav.path(home.x, home.z, nav.px[k], nav.pz[k], 0, nav.ny[k]), ms = performance.now() - t0;
+      if (!p.length) { tried++; assert.ok(ms < 2, `${id}: no way to (${nav.px[k].toFixed(1)}, ${nav.ny[k].toFixed(2)}, ${nav.pz[k].toFixed(1)}), found out in ${ms.toFixed(1)} ms`); }
+    }
+    let narrow = 0; for (let k = 0; k < nav.ny.length; k++) narrow += nav.narrow[k];
+    assert.ok(narrow > 0, `${id}: parapet and rail tops are known as narrow`);
+  }
 });
 
 // ---------------- the arenas ----------------

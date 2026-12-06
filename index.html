@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<title>눈싸움 전쟁</title>
+<title>눈싸움 전쟁 SNOWBALL WAR</title>
 <style>
   :root { --red: #c4161c; --green: #1f8a4c; --paper: #f2ede4; --ink: #121212; --gold: #e0b44a; --f: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--paper); font-family: var(--f); user-select: none; -webkit-user-select: none; touch-action: none; }
@@ -57,6 +57,26 @@
   #feed { right: max(14px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); width: 260px; font-size: 13px; font-weight: 700; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
   #feed div { background: rgba(18,18,18,.72); padding: 3px 8px; }
   #feed .r { color: #ff8a8a; } #feed .g { color: #8ae0a8; }
+  /* target bracket (touch and gamepad aim help) */
+  #lock { position: fixed; z-index: 4; pointer-events: none; transform: translate(-50%, -50%); display: none; }
+  #lock i { position: absolute; width: 26%; height: 26%; border: 0 solid rgba(242,237,228,.9); }
+  #lock i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; } #lock i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; }
+  #lock i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; } #lock i:nth-child(4) { right: 0; bottom: 0; border-width: 0 3px 3px 0; }
+  #lock.pack i { border-color: #fff; } #lock.full i { border-color: var(--gold); }
+  /* numbers that pop where a throw lands */
+  .pop { position: fixed; z-index: 4; pointer-events: none; font-weight: 900; font-size: 26px; color: #fff; -webkit-text-stroke: 1.5px rgba(10,14,30,.85); paint-order: stroke; transform: translate(-50%, -50%); animation: pop .75s ease-out forwards; }
+  .pop.big { font-size: 38px; color: var(--gold); } .pop.ko { font-size: 30px; color: #ff6a5e; }
+  @keyframes pop { 0% { opacity: 0; transform: translate(-50%, -20%) scale(.6); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -190%) scale(1); } }
+  /* my knock-outs and streaks */
+  #streak { left: 0; right: 0; top: 34%; text-align: center; font-weight: 900; font-size: clamp(18px, 3.2vw, 28px); color: #fff; text-shadow: 0 2px 0 rgba(10,14,30,.8); opacity: 0; }
+  #streak.on { animation: streak 1.4s ease-out forwards; }
+  #streak b { color: var(--gold); }
+  @keyframes streak { 0% { opacity: 0; transform: scale(1.5); } 12% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+  /* where a hit came from */
+  #hitdir { left: 50%; top: 50%; width: 0; height: 0; }
+  #hitdir i { position: absolute; left: -60px; top: -150px; width: 120px; height: 34px; border-radius: 60px 60px 0 0; border-top: 6px solid rgba(255,80,70,.9); opacity: 0; transform-origin: 60px 150px; }
+  #hitdir i.on { animation: hitdir .9s ease-out forwards; }
+  @keyframes hitdir { 0% { opacity: 1; } 100% { opacity: 0; } }
   #markers { inset: 0; }
   .mk { position: absolute; transform: translate(-50%, -50%); font-size: 11px; font-weight: 900; padding: 2px 6px; white-space: nowrap; }
   .mk.r { background: var(--red); } .mk.g { background: var(--green); }
@@ -100,6 +120,7 @@
   .panel.paper { background: var(--paper); color: var(--ink); }
   .panel.wide { width: min(620px, calc(100vw - 48px)); }
   .panel h1 { margin: 0 0 4px; font-size: 34px; font-weight: 900; letter-spacing: -0.02em; }
+  .panel h1 .en { margin-left: 10px; font-size: 13px; font-weight: 800; letter-spacing: .18em; opacity: .7; vertical-align: middle; white-space: nowrap; }
   .panel h2 { margin: 0 0 12px; font-size: 22px; font-weight: 900; }
   .panel p.sub { margin: 0 0 18px; font-size: 13px; opacity: .85; }
   .panel .menu { display: flex; flex-direction: column; gap: 6px; }
@@ -141,6 +162,7 @@
 <div class="hud sh" id="score"><div class="t r" id="sR">0</div><div class="clock"><span id="clock">5:00</span><small id="clockSub"></small></div><div class="t g" id="sG">0</div></div>
 <div class="hud" id="sacks"><span id="sackMine"></span><span id="sackFoe"></span></div>
 <div class="hud sh" id="me"><div id="hp"></div><div id="snowbar"></div><div id="meinfo"><span id="ballName"></span><span id="dashCd"></span><span id="wallCd"></span></div></div>
+<div class="hud" id="streak"></div><div class="hud" id="hitdir"><i></i><i></i><i></i></div>
 <div class="hud" id="cross"><svg width="52" height="52"><circle class="ring" cx="26" cy="26" r="18"/><circle class="dot" cx="26" cy="26" r="2.6"/>
   <path class="hm" d="M15 15l5 5M37 15l-5 5M15 37l5-5M37 37l-5-5"/></svg></div>
 <div class="hud" id="tip"></div>
@@ -156,7 +178,7 @@
 
 <!-- title -->
 <div class="screen on" id="scrTitle"><div class="panel">
-  <h1>눈싸움 전쟁</h1>
+  <h1>눈싸움 전쟁<span class="en">SNOWBALL WAR</span></h1>
   <p class="sub" id="tSub">3대3 눈싸움. 팀 데스매치와 선물 쟁탈.</p>
   <div class="lvl"><span id="tLevel">레벨 1</span><span class="bar"><i id="tXp" style="width:0%"></i></span></div>
   <div class="menu">

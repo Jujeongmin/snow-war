@@ -17,6 +17,10 @@ export const SKILLS: Record<Skill, SkillDef> = {
 };
 /** how far from the hand a throw is checked against the map before it is let go (metres) */
 const NEAR = 3;
+/** attackers gather no nearer the enemy sack than this, out of easy reach of whoever guards it (metres) */
+const RALLY_MIN = 20;
+/** seconds left when the team not ahead in a sack match sends its guard in as well */
+const ALL_IN = 90;
 export const ROLE_NAME: Record<Role, string> = { rush: '돌격형', guard: '수비형', snipe: '저격형' };
 const BOT_NAMES = ['루돌', '진저', '토피', '모찌', '코코', '베리', '눈송', '호두', '꼬마솔', '방울', '쿠키', '민트'];
 export const botName = (i: number) => BOT_NAMES[i % BOT_NAMES.length];
@@ -113,9 +117,13 @@ export class Bot {
       inp.yaw = Math.atan2(aim[0] - me.x, aim[2] - me.z); inp.aim = aim; this.lastAim = aim; this.lastAimAt = m.t;
       const reacted = m.t - this.seenAt > this.sk.react;
       const maxRange = rangeOf(def.speed[1], def.g) * 0.85;
-      if (reacted && d < maxRange && me.snow >= def.cost) {
+      // a carrier runs: packing a ball slows it down. It only throws (quick ones) at someone in its way home
+      const home0 = m.map.home[me.team], hx = home0.x - me.x, hz = home0.z - me.z;
+      const inWay = d < 7 || (foe.x - me.x) * hx + (foe.z - me.z) * hz > 0.7 * d * Math.hypot(hx, hz);
+      const fight = me.carrying === -1 || inWay;
+      if (reacted && d < maxRange && me.snow >= def.cost && (fight || me.charge >= 0)) {
         // keep packing until the planned charge, then let go (a quick throw at close range)
-        const need = d < 7 ? 0 : this.holdCharge;
+        const need = d < 7 || me.carrying !== -1 ? 0 : this.holdCharge;
         if (me.charge < 0 || me.charge < need) inp.fire = true;
         else { inp.fire = false; this.holdCharge = this.chargePlan(me, foe); }
       }
@@ -126,6 +134,13 @@ export class Bot {
         if (m.t > this.strafeAt) { this.strafe = this.rand() < 0.5 ? -1 : 1; this.strafeAt = m.t + 0.6 + this.rand() * 0.9; }
         const sx = -Math.cos(inp.yaw) * this.strafe, sz = Math.sin(inp.yaw) * this.strafe;
         const k = atGoal ? 0.8 : this.role === 'rush' && me.hp >= 2 ? 0.2 : 0.45; mx = mx * (1 - k) + sx * k; mz = mz * (1 - k) + sz * k;
+      } else if (urgent && !climb && d > 5 && (mx || mz) && me.y - groundAt(m.map, me.x, me.z) < 0.05 && this.rand() < this.sk.dodge) {
+        // in a hurry (carrying, running in for the sack) and under fire: weave from side to side at full speed, so a
+        // ball thrown where the body was heading misses
+        if (m.t > this.strafeAt) { this.strafe = -this.strafe; this.strafeAt = m.t + 0.3 + this.rand() * 0.4; }
+        const l = Math.hypot(mx, mz), sx = -mz / l * this.strafe, sz = mx / l * this.strafe;
+        const wx = mx / l + sx * 0.8, wz = mz / l + sz * 0.8, wl = Math.hypot(wx, wz);
+        mx = wx / wl * l; mz = wz / wl * l;
       }
       // a snow wall when hurt and under fire
       // (not while the last ball is still on its way out, nor as one leaves the hand: the wall would stand in its path)
@@ -316,7 +331,9 @@ export class Bot {
       // between the carrier and the base the sack came from, a little to one side
       return this.inside(m, c.x + fwd[0] * 3.5 + side[0] * 2.5 * this.wing, c.z + fwd[1] * 3.5 + side[1] * 2.5 * this.wing);
     }
-    if (this.role === 'guard' && this.upBy(m, me) < 2) return near ?? this.guardPost(m, me, fwd, side);
+    // (late in a match the team not ahead goes all in, the guard too: a level score is no use to it)
+    const allIn = (m.overtime || m.timeLeft < ALL_IN) && m.score[me.team] <= m.score[1 - me.team];
+    if (this.role === 'guard' && this.upBy(m, me) < 2 && !allIn) return near ?? this.guardPost(m, me, fwd, side);
     return near ?? this.attackGoal(m, me, theirs);
   }
 
@@ -331,7 +348,7 @@ export class Bot {
     if (!it.lane || (m.t - it.laneAt > 35 && dist(me, own) < 15)) {
       // waypoints that lie on the way: nearer to the sack than our base is, without a big detour, and not at its door
       const d0 = dist(own, sack);
-      const ok = m.map.lanes.filter(([x, z]) => { const a = Math.hypot(x - own.x, z - own.z), b = Math.hypot(x - sack.x, z - sack.z); return b < d0 - 4 && b > 12 && a + b < d0 * 1.6; });
+      const ok = m.map.lanes.filter(([x, z]) => { const a = Math.hypot(x - own.x, z - own.z), b = Math.hypot(x - sack.x, z - sack.z); return b < d0 - 4 && b > RALLY_MIN && a + b < d0 * 1.6; });
       it.lane = ok.length ? ok[Math.floor(this.rand() * ok.length)] : [sack.x, sack.z]; it.laneAt = m.t;
     }
     const [lx, lz] = it.lane, toLane = Math.hypot(me.x - lx, me.z - lz);

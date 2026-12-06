@@ -329,7 +329,7 @@ function lampPost(ctx: Ctx, K: Kit, h: number, prio: number, garland: boolean) {
   K.g('snow', G.cone6, T(0, h - 0.01, 0, 0, 0.17, 0.12, 0.17), P.snow);
   K.ball('gloss', G.ico0, 0, h + 0.07, 0, 0.035, P.gold);
   if (garland) {
-    const ng = ctx.mobile ? 7 : 16;
+    const ng = ctx.mobile ? 5 : 16;
     for (let i = 0; i < ng; i++) { const t = i / (ng - 1), a = t * Math.PI * 5, y = 0.55 + t * (h - 1.2); K.ball('std', G.ico0, Math.cos(a) * 0.08, y, Math.sin(a) * 0.08, 0.07, i % 2 ? P.needle : P.needleTip); if (i % 3 === 0) K.ball('glow', G.oct, Math.cos(a) * 0.13, y, Math.sin(a) * 0.13, 0.025, BULBS[i % BULBS.length], 0.6); }
     for (const s of [-1, 1]) K.g('std', torus(0.06, 0.025, 5, 10), T(s * 0.06, h - 0.62, 0.07, 0, 1, 1, 0.5, 0, s * 0.4), 0xc4161c);
     for (const s of [-1, 1]) K.box('std', s * 0.04, h - 0.75, 0.08, 0.035, 0.16, 0.01, 0xc4161c, 0, 0, s * 0.3);
@@ -572,22 +572,24 @@ float avor(vec2 x){ vec2 n = floor(x), f = fract(x); vec2 mr; float md = 8.0;
   return md; }
 `;
 
-const NPATH = 12;
-function groundMaterial(map: MapDef, pools: number[][], plaza: boolean, tree: { x: number; z: number } | null, rock: number, paths: number[][]) {
+const NPATH = 12, NSUM = 6;
+function groundMaterial(map: MapDef, pools: number[][], plaza: boolean, tree: { x: number; z: number } | null, rock: number, paths: number[][], summits: number[][]) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0 });
   const NP = 32;
   const arr = Array.from({ length: NP }, (_, i) => new THREE.Vector4(...((pools[i] ?? [1e4, 1e4, 1, 0]) as [number, number, number, number])));
-  const parr = Array.from({ length: NPATH }, (_, i) => new THREE.Vector4(...((paths[i] ?? [1e4, 1e4, 1e4, 1e4]) as [number, number, number, number])));
+  const parr = Array.from({ length: NPATH }, (_, i) => new THREE.Vector4(...((paths[i] ?? [1e4, 1e4, 1e4, 1e4]).slice(0, 4) as [number, number, number, number])));
+  const pk = Array.from({ length: NPATH }, (_, i) => paths[i]?.[4] ?? 0);
+  const sarr = Array.from({ length: NSUM }, (_, i) => new THREE.Vector4(...((summits[i] ?? [1e4, 1e4, 1, 0.1]) as [number, number, number, number])));
   const uniforms = {
     uPools: { value: arr }, uHalf: { value: new THREE.Vector2(map.hx, map.hz) }, uPlaza: { value: plaza ? 1 : 0 },
-    uTree: { value: new THREE.Vector3(tree?.x ?? 0, tree?.z ?? 0, tree ? 1 : 0) }, uRock: { value: rock }, uPaths: { value: parr },
+    uTree: { value: new THREE.Vector3(tree?.x ?? 0, tree?.z ?? 0, tree ? 1 : 0) }, uRock: { value: rock }, uPaths: { value: parr }, uPathK: { value: pk }, uSummits: { value: sarr },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW; varying vec3 vGN; attribute float aRock; varying float vRock;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz; vGN = normal; vRock = aRock;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vGW; varying vec3 vGN; varying float vRock; uniform vec4 uPools[${NP}]; uniform vec4 uPaths[${NPATH}]; uniform vec2 uHalf; uniform float uPlaza; uniform vec3 uTree; uniform float uRock;
+varying vec3 vGW; varying vec3 vGN; varying float vRock; uniform vec4 uPools[${NP}]; uniform vec4 uPaths[${NPATH}]; uniform float uPathK[${NPATH}]; uniform vec4 uSummits[${NSUM}]; uniform vec2 uHalf; uniform float uPlaza; uniform vec3 uTree; uniform float uRock;
 ${NOISE_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
@@ -600,18 +602,23 @@ ${NOISE_GLSL}`)
   float inside = 1.0 - smoothstep(-0.5, 0.5, max(ap.x, ap.y));
   // trampled, packed snow where people run: inside the arena, patchy, and along the trails
   float tramp = inside * smoothstep(0.45, 0.75, an(p * 0.18 + 21.0) * 0.7 + n3 * 0.3);
-  float pd = 1e3;
-  for (int i = 0; i < ${NPATH}; i++) { vec4 s = uPaths[i]; vec2 pa = p - s.xy, ba = s.zw - s.xy; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0); pd = min(pd, length(pa - ba * h)); }
+  float pd = 1e3, pk = 0.0;
+  for (int i = 0; i < ${NPATH}; i++) { vec4 s = uPaths[i]; vec2 pa = p - s.xy, ba = s.zw - s.xy; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0); float d = length(pa - ba * h); if (d < pd) { pd = d; pk = uPathK[i]; } }
+  // the summits: a ring of snow trodden flat round the standing spot, where people turn to look and throw
+  for (int i = 0; i < ${NSUM}; i++) { vec4 s = uSummits[i]; pd = min(pd, max(0.0, abs(length(p - s.xy) - s.z) - s.w)); }
   float trail = 1.0 - smoothstep(0.35, 1.15, pd + (n3 - 0.5) * 0.9);
   c = mix(c, c * vec3(0.86, 0.88, 0.94), tramp * 0.6);
   // the trails: packed, foot-trodden snow, clearly darker than the drifts either side, with a scuffed edge
   float tcore = 1.0 - smoothstep(0.25, 0.85, pd + (n3 - 0.5) * 0.7 + (n4 - 0.5) * 0.25);
-  c = mix(c, c * vec3(0.7, 0.73, 0.83), tcore * 0.9);
-  c = mix(c, c * vec3(1.06, 1.06, 1.04), (trail - tcore) * 0.6);
+  // (a much-climbed trail, the mountain's, is worn deeper: darker and a little wider)
+  tcore = max(tcore, pk * (1.0 - smoothstep(0.35, 1.05, pd + (n3 - 0.5) * 0.7 + (n4 - 0.5) * 0.25)));
+  c = mix(c, c * mix(vec3(0.7, 0.73, 0.83), vec3(0.5, 0.55, 0.7), pk), tcore * 0.9);
+  // (snow kicked up either side of the trail: a brighter berm)
+  c = mix(c, c * vec3(1.06, 1.06, 1.04) * (1.0 + 0.1 * pk), (trail - tcore) * 0.6);
   // footprints: little ovals in cells
   vec2 fc = floor(p * 2.2), ff = fract(p * 2.2) - 0.5;
   float fp = step(0.72 - trail * 0.3, ah(fc)) * (1.0 - smoothstep(0.12, 0.2, length(ff * vec2(1.0, 0.55))));
-  c *= 1.0 - fp * 0.12 * inside;
+  c *= 1.0 - fp * (0.12 + 0.2 * pk * trail) * inside;
   if (uPlaza > 0.5) {
     // cobbles show through in cleared patches round the tree and along the street outside
     vec2 tp = p - uTree.xy;
@@ -660,7 +667,7 @@ ${NOISE_GLSL}`)
   totalEmissiveRadiance += vec3(0.75, 0.85, 1.0) * gl * 0.9;
 }`);
   };
-  m.customProgramCacheKey = () => 'arena-ground';
+  m.customProgramCacheKey = () => 'arena-ground-2';
   return m;
 }
 
@@ -733,7 +740,14 @@ vec3 matPattern(vec3 c){
   }
   float aa = clamp(1.0 - (fwidth(u) + fwidth(v)) * 4.0, 0.0, 1.0);
   c *= mix(mean, k, aa);
-  if (id > 10.5 && id < 11.5) { float s = smoothstep(0.4, 0.6, fn(w.xz * 0.9) * 0.65 + fn(w.xz * 3.1) * 0.35 + 0.12); c = mix(c, vec3(0.8, 0.85, 0.94), s * 0.9 * up); }
+  if (id > 10.5 && id < 11.5) {
+    // snowy boards: snow lies over most of the deck; where it has worn through, it is along single boards (the noise
+    // runs along the board and is cut at its seams), about one board-length in seven, and the wood shows frosted grey
+    float row = floor(w.z / 0.24);
+    float bare = smoothstep(0.64, 0.72, fn(vec2(w.x * 0.45 + row * 3.7, row * 1.31)) * 0.8 + fn(w.xz * 2.2) * 0.2);
+    c = mix(c, vec3(0.8, 0.85, 0.94), (1.0 - bare) * 0.95 * up);
+    c = mix(c, vec3(0.62, 0.62, 0.66), bare * 0.5 * up);
+  }
   return c;
 }`;
 
@@ -814,7 +828,7 @@ function makeEnvTexture(moonR = 26) {
   return t;
 }
 
-function iceMaterial(env: THREE.Texture) {
+function iceMaterial(env: THREE.Texture, canal = false) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.17, metalness: 0.0, envMap: env, envMapIntensity: 1.2 });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aShore; varying vec3 vIW; varying float vShore;')
@@ -823,7 +837,13 @@ function iceMaterial(env: THREE.Texture) {
 varying vec3 vIW; varying float vShore;
 ${NOISE_GLSL}
 float iceFrost(vec2 q){ float n = an(q * 0.9 + 4.0) * 0.6 + an(q * 3.0) * 0.4;
-  return max(1.0 - smoothstep(0.1, 1.5, vShore + (n - 0.5) * 1.2), smoothstep(0.7, 0.85, an(q * 0.35 + 11.0) * 0.8 + n * 0.25) * 0.8); }`)
+#ifdef CANAL
+  // the canal: a narrow rim of frost against the quay and the odd small patch, so the strip stays clearly ice
+  return max(1.0 - smoothstep(0.04, 0.4, vShore + (n - 0.5) * 0.25), smoothstep(0.8, 0.92, an(q * 0.35 + 11.0) * 0.8 + n * 0.25) * 0.5);
+#else
+  return max(1.0 - smoothstep(0.1, 1.5, vShore + (n - 0.5) * 1.2), smoothstep(0.7, 0.85, an(q * 0.35 + 11.0) * 0.8 + n * 0.25) * 0.8);
+#endif
+}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float iceDrift = 0.0;
 {
@@ -854,6 +874,10 @@ float iceDrift = 0.0;
   }
   // wind-blown snow lying in long streaks over the ice (the wind blows along +x)
   float drift = smoothstep(0.6, 0.85, an(vec2(q.x * 0.09, q.y * 0.45) + 51.0) * 0.7 + an(q * 0.8 + 9.0) * 0.3);
+#ifdef CANAL
+  // (on the canal the streaks would run the whole length of the strip and turn it to snow: only faint wisps)
+  drift *= 0.22;
+#endif
   c = mix(c, vec3(0.8, 0.86, 0.95), drift * 0.85);
   iceDrift = drift;
   // skate scratches: long arcs
@@ -863,6 +887,11 @@ float iceDrift = 0.0;
   vec2 bc = floor(q * 6.0); float bb = step(0.97, ah(bc)) * (1.0 - smoothstep(0.08, 0.16, length(fract(q * 6.0) - 0.5)));
   c = mix(c, vec3(0.9, 0.96, 1.0), bb * 0.6);
   c = mix(c, vec3(0.86, 0.9, 0.97), iceFrost(q));
+#ifdef CANAL
+  // against the quay: a hair-line of white rime at the stone, then a band of darker ice in the kerb's shadow
+  c = mix(c, c * 0.62, (1.0 - smoothstep(0.08, 0.32, vShore)) * smoothstep(0.03, 0.07, vShore) * 0.6);
+  c = mix(c, vec3(0.92, 0.95, 1.0), 1.0 - smoothstep(0.015, 0.04, vShore));
+#endif
   diffuseColor.rgb = c;
 }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.24, 0.85, max(iceFrost(vIW.xz), iceDrift));');
@@ -870,7 +899,8 @@ float iceDrift = 0.0;
     // under the bloom threshold, or they blow out into a soft white disc at low angles
     sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular = min(reflectedLight.directSpecular * 0.12, vec3(0.14));\nreflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular, vec3(0.32, 0.34, 0.4));');
   };
-  m.customProgramCacheKey = () => 'arena-ice-2';
+  if (canal) m.defines = { CANAL: '' };
+  m.customProgramCacheKey = () => (canal ? 'arena-ice-canal' : 'arena-ice-2');
   return m;
 }
 
@@ -1237,6 +1267,46 @@ function makeFlames(fires: THREE.Vector3[], uTime: { value: number }) {
 // ------------------------------------------------------------------------------------------------------------------
 // surroundings
 // ------------------------------------------------------------------------------------------------------------------
+
+/**
+ * The canal's quay (plaza): a dark granite kerb along every edge of the ice with a pale stone coping on top, proud of
+ * the kerb on the ice side so it throws a thin shadow line, snow lying in patches on the coping. It stands no higher
+ * than the snow bank the terrain already raises along the shore (about 0.09 m), so it needs no collision; it is there
+ * so the edge of the slippery lane reads from across the square. The coping is kept swept: no snow lies on it.
+ */
+function canalQuay(ctx: Ctx) {
+  const { map, B } = ctx, R = rng(4417), K = new Kit(B, new THREE.Matrix4()), KS = K.w({ mat: MAT.stone });
+  const hit = (x0: number, x1: number, z0: number, z1: number) => map.obstacles.some((o) => o.y0 < 0.3 && (o.kind === 'cyl'
+    ? Math.hypot(Math.max(x0 - o.x, 0, o.x - x1), Math.max(z0 - o.z, 0, o.z - z1)) < o.r + 0.03
+    : Math.abs(o.x - (x0 + x1) / 2) < o.hw + (x1 - x0) / 2 + 0.03 && Math.abs(o.z - (z0 + z1) / 2) < o.hd + (z1 - z0) / 2 + 0.03));
+  const W = 0.42, top = 0.09;
+  for (const r of map.ice) {
+    // (x0, z0) -> (x1, z1) along the edge, (nx, nz) pointing away from the ice; the long sides run past the corners
+    const edges: [number, number, number, number, number, number][] = [
+      [r.x0 - W, r.z0, r.x1 + W, r.z0, 0, -1], [r.x0 - W, r.z1, r.x1 + W, r.z1, 0, 1],
+      [r.x0, r.z0, r.x0, r.z1, -1, 0], [r.x1, r.z0, r.x1, r.z1, 1, 0],
+    ];
+    for (const [ax, az, bx, bz, nx, nz] of edges) {
+      const len = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / len, dz = (bz - az) / len;
+      let u = 0;
+      while (u < len - 0.05) {
+        const L = Math.min(len - u, R.range(0.75, 1.15)), m = u + L / 2;
+        u += L;
+        const cx = ax + dx * m + nx * W / 2, cz = az + dz * m + nz * W / 2;
+        const hx = Math.abs(dx) * L / 2 + Math.abs(nx) * W / 2, hz = Math.abs(dz) * L / 2 + Math.abs(nz) * W / 2;
+        // nothing under a stair, a wall or a boat, and none on a hill (the coping would float or sink)
+        if (hit(cx - hx, cx + hx, cz - hz, cz + hz) || Math.abs(ctx.ground(cx, cz)) > 0.02 || Math.abs(cx) > map.hx - 0.3 || Math.abs(cz) > map.hz - 0.3) continue;
+        const ry = Math.atan2(dx, dz);
+        // the kerb: dark wet granite, its face 0.03 m back from the edge of the ice
+        const kx = cx - nx * 0.015, kz = cz - nz * 0.015;
+        KS.box('std', kx, (top - 0.025 - 0.12) / 2, kz, W - 0.03, top - 0.025 + 0.12, L - 0.012, lerpC(0x34333b, 0x45434c, R.next()), ry);
+        // the coping: pale stone slabs, 0.04 m proud of the kerb over the ice, a hair apart so the joints read
+        const pc = lerpC(0xb9b4bd, 0xcdc8cf, R.next());
+        KS.box('std', cx - nx * 0.02, top - 0.0125, cz - nz * 0.02, W + 0.04, 0.025, L - 0.02, pc, ry);
+      }
+    }
+  }
+}
 
 function fenceAndBanks(ctx: Ctx) {
   const { map, B } = ctx, hx = map.hx, hz = map.hz, off = 0.18, gy = ctx.ground;
@@ -1713,13 +1783,12 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     decals.ring(h.x, h.z, 0.95, 1.05, hdr(1.6, 1.25, 0.6), 0.55, hdr(1.6, 1.25, 0.6), 0.55, 48);
   }
   // trails up the hills worth climbing (drawn by the ground shader) and a ring of trodden snow on each summit
-  const paths: number[][] = [];
+  const paths: number[][] = [], summits: number[][] = [];
   for (const h of map.hills) {
     if (h.h < 1.4) continue;
     const d = Math.hypot(h.x, h.z) || 1, ux = -h.x / d, uz = -h.z / d, r = Math.min(h.rx, h.rz);
-    paths.push([h.x + ux * r * 1.1, h.z + uz * r * 1.1, h.x + ux * r * 0.1, h.z + uz * r * 0.1]);
-    const gold = hdr(1.3, 1.0, 0.5);
-    decals.dashes(h.x, h.z, 1.25, 1.33, 16, 0.5, gold, 0.5, h.x);
+    paths.push([h.x + ux * r * 1.1, h.z + uz * r * 1.1, h.x + ux * r * 0.1, h.z + uz * r * 0.1, h.h >= 3 ? 1 : 0]);
+    summits.push([h.x, h.z, 1.15, 0.35]);
     if (h.h >= 3) summitMarks(ctx, h, ux, uz, r);
   }
   for (let team = 0; team < 2; team++) {
@@ -1764,6 +1833,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   mark('piles-reeds');
   // ---------------- surroundings ----------------
   fenceAndBanks(ctx); mark('fence-banks');
+  if (plaza && map.ice.length) { canalQuay(ctx); mark('quay'); }
   teamDressing(ctx); mark('team');
   if (plaza) plazaSurroundings(ctx); else lakeSurroundings(ctx);
   mark('surroundings');
@@ -1794,14 +1864,14 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   // ground
   const tree = map.obstacles.find((o) => o.tag === 'tree') ?? null;
   const inB = (p: number[]) => (Math.abs(p[0]) < map.hx && Math.abs(p[1]) < map.hz ? 0 : 1000);
-  const ground = new THREE.Mesh(terrain.ground, own(groundMaterial(map, ctx.pools.filter((p) => p[3] > 0).sort((a, b) => inB(a) + Math.hypot(a[0], a[1]) - inB(b) - Math.hypot(b[0], b[1])), plaza, tree, plaza ? 0.35 : 1, paths)));
+  const ground = new THREE.Mesh(terrain.ground, own(groundMaterial(map, ctx.pools.filter((p) => p[3] > 0).sort((a, b) => inB(a) + Math.hypot(a[0], a[1]) - inB(b) - Math.hypot(b[0], b[1])), plaza, tree, plaza ? 0.35 : 1, paths, summits)));
   ground.receiveShadow = true; ground.castShadow = !mobile && map.hills.length > 0; ground.name = 'ground'; group.add(ground);
   // frozen water
   if (terrain.ice) {
     // the ice reflects a sky with a moon its real size: the big soft moon of the shared env map (it gives the baubles
     // their glint) would spread into a white disc on a surface this smooth
     const iceEnv = own(makeEnvTexture(5));
-    const m = new THREE.Mesh(own(terrain.ice), own(iceMaterial(iceEnv))); m.receiveShadow = true; m.name = 'ice'; group.add(m);
+    const m = new THREE.Mesh(own(terrain.ice), own(iceMaterial(iceEnv, plaza))); m.receiveShadow = true; m.name = 'ice'; group.add(m);
   }
 
   // decals

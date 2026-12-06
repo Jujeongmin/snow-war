@@ -9,6 +9,8 @@ export interface Controls {
   fire: boolean; scoop: boolean;   // held
   wall: boolean; dash: boolean; jump: boolean; drop: boolean; // pressed since the last read
   touch: boolean; pad: boolean; locked: boolean;
+  /** seconds since the player last turned the camera by hand (touch drag, mouse, right stick) */
+  idleLook: number;
 }
 export interface Look { look(dx: number, dy: number): void }
 
@@ -23,11 +25,12 @@ export interface Input {
 
 export function createInput(canvas: HTMLCanvasElement, cam: Look): Input {
   const keys = new Set<string>(), edge = new Set<string>();
-  const c: Controls = { x: 0, y: 0, fire: false, scoop: false, wall: false, dash: false, jump: false, drop: false, touch: false, pad: false, locked: false };
+  const c: Controls = { x: 0, y: 0, fire: false, scoop: false, wall: false, dash: false, jump: false, drop: false, touch: false, pad: false, locked: false, idleLook: 99 };
   const sens = { mouse: 1, touch: 1, pad: 1, invert: false };
   let mouseFire = false;
   const tb = { fire: false, scoop: false };
-  const look = (dx: number, dy: number) => cam.look(dx, sens.invert ? -dy : dy);
+  let lookedAt = -99;
+  const look = (dx: number, dy: number) => { if (dx || dy) lookedAt = performance.now(); cam.look(dx, sens.invert ? -dy : dy); };
   const press = (k: string) => edge.add(k);
 
   const GAME = ['Space', 'Tab', 'ShiftLeft', 'ShiftRight'];
@@ -68,7 +71,7 @@ export function createInput(canvas: HTMLCanvasElement, cam: Look): Input {
   const base = ui.querySelector<HTMLElement>('#stickBase'), knob = ui.querySelector<HTMLElement>('#stickKnob');
   let stickId: number | null = null, lookId: number | null = null, fireLookId: number | null = null;
   let sx = 0, sy = 0, tx = 0, ty = 0, lx = 0, ly = 0, fx = 0, fy = 0;
-  const RAD = 54;
+  const RAD = 60;
   addEventListener('touchstart', (e) => {
     c.touch = true; document.body.classList.add('touch');
     for (const t of e.changedTouches) {
@@ -135,9 +138,13 @@ export function createInput(canvas: HTMLCanvasElement, cam: Look): Input {
         const edges: [number, string][] = [[0, 'jump'], [1, 'dash'], [6, 'wall'], [4, 'wall'], [3, 'drop'], [9, 'menu']];
         for (const [i, k] of edges) { if (b(i) && !padPrev[i]) { if (k === 'menu') api.onMenu && api.onMenu(); else press(k); } padPrev[i] = b(i); }
       }
-      if (tx || ty) { x = tx; y = ty; }
+      if (tx || ty) {
+        // thumbs rarely push a stick to its rim: a small dead zone, then full speed from about 60% out
+        const l = Math.hypot(tx, ty), k = l < 0.12 ? 0 : Math.min(1, (l - 0.12) / 0.48) / l;
+        x = tx * k; y = ty * k;
+      }
       const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-      c.x = x; c.y = y; c.fire = fire; c.scoop = scoop;
+      c.x = x; c.y = y; c.fire = fire; c.scoop = scoop; c.idleLook = (performance.now() - lookedAt) / 1000;
       c.wall = edge.has('wall'); c.dash = edge.has('dash'); c.jump = edge.has('jump'); c.drop = edge.has('drop');
       edge.clear();
       return c;
