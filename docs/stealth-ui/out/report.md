@@ -7,13 +7,13 @@
 | a02-emblem | OK | - |
 | a03-tinsel | OK | 3 pieces |
 | a04-bigred | OK | - |
-| a05-dossier-photos | FAIL | 2 pieces; mina touches its cell edge (may overlap a neighbour); biscuit touches its cell edge (may overlap a neighbour) |
+| a05-dossier-photos | OK | 2 pieces |
 | a06-icons-actions | OK | magenta keyed; 12 pieces |
 | a07-icons-mission | OK | 12 pieces |
 | a08-awareness | OK | magenta keyed; 6 pieces |
-| a09-pad | FAIL | 12 pieces; stick-base touches its cell edge (may overlap a neighbour); stick-base-run touches its cell edge (may overlap a neighbour); btn-l touches its cell edge (may overlap a neighbour); btn-l-pressed touches its cell edge (may overlap a neighbour); btn-l-progress touches its cell edge (may overlap a neighbour) |
+| a09-pad | OK | 12 pieces |
 | a10-badges | OK | 6 pieces |
-| a11-paper | FAIL | 6 pieces; letter touches its cell edge (may overlap a neighbour); note touches its cell edge (may overlap a neighbour); stamp touches its cell edge (may overlap a neighbour); tape touches its cell edge (may overlap a neighbour) |
+| a11-paper | OK | 6 pieces |
 | m01-hud-pc | OK | - |
 | m02-hud-phone | OK | - |
 | m03-title | OK | - |
@@ -36,7 +36,7 @@ Contact sheet: `docs/stealth-ui/out/contact.png`
 - `a08-awareness` passed after one retry for missing alpha or key color.
 - `a09-pad` still flagged after one retry for cell-boundary overlap.
 
-## Visual checks and remaining issues
+## Previous run notes
 
 - Confirmed the logo and both covers read 산타 잠입 작전 and OPERATION SILENT NIGHT.
 - Three sheets still trigger cell-edge warnings: dossier photos, touch pad and paper props. Their slices are included and can contain clipped or neighboring pixels.
@@ -167,3 +167,9 @@ Contact sheet: `docs/stealth-ui/out/contact.png`
 - `public/ui/tinsel-neutral.png`
 - `public/ui/tinsel-smile.png`
 - `public/ui/tinsel.png`
+
+## Re-roll
+
+- a05-dossier-photos: passed on the first generation. The frames are separate and do not cross the center. The space to the center line is approximately 40 px for Mina and 43 px for Biscuit, below the requested 80 px per photo.
+- a10-badges: passed on the first generation. All six pieces have transparent space outside their silhouettes and the outlined star is transparent inside.
+- c02-cover-square: passed on the first generation. Confirmed both lines against the logo, including all six Korean syllables, with clear margins. The built-in tool returned 1254 x 1254 instead of the requested 1024 x 1024.
