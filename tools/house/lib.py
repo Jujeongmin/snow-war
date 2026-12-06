@@ -16,7 +16,7 @@ def G(x, y, z):
 # Exported materials are named p<pattern>_<rrggbb>[_r<roughness>] and the game turns the name back into a colour and
 # a surface pattern. 'glass' and 'e_*' (emitters, bake only) are special.
 PAT = dict(none=0, wallpaper=1, planks=2, checker=3, brick=4, tile=5, carpet=6, wood=7, fabric=8, shingle=9,
-           siding=10, plaster=11, snow=12, knit=13, paint=14, metal=15, stone=16, needles=17, bark=18, soot=19)
+           siding=10, plaster=11, snow=12, knit=13, paint=14, metal=15, stone=16, needles=17, bark=18, soot=19, paper=20)
 
 
 def srgb_to_lin(c):
@@ -109,7 +109,7 @@ def box(name, x0, x1, y0, y1, z0, z1, m, bevel=0.0, seg=2, group='int'):
     return obj_from_bm(name, bm, [m], group)
 
 
-def rbox(name, cx, cy, cz, w, h, d, r, m, seg=3, yaw=0.0, group='int', taper=0.0):
+def rbox(name, cx, cy, cz, w, h, d, r, m, seg=3, yaw=0.0, group='int', taper=0.0, pitch=0.0, roll=0.0):
     """rounded box centred at (cx, cy, cz), turned by yaw (game, about y). taper narrows the top (fraction)."""
     bm = bmesh.new()
     bm_box(bm, -w / 2, w / 2, -h / 2, h / 2, -d / 2, d / 2)
@@ -121,7 +121,7 @@ def rbox(name, cx, cy, cz, w, h, d, r, m, seg=3, yaw=0.0, group='int', taper=0.0
     if r > 0:
         bmesh.ops.bevel(bm, geom=list(bm.edges), offset=r, segments=seg, affect='EDGES', profile=0.5, clamp_overlap=True)
     ob = obj_from_bm(name, bm, [m], group)
-    place(ob, cx, cy, cz, yaw)
+    place(ob, cx, cy, cz, yaw, pitch, roll)
     return ob
 
 
