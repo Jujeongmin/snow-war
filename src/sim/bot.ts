@@ -1,7 +1,7 @@
 // Bot players. Each bot has a personality (rusher, guard, sniper) and a difficulty, and produces the same
 // PlayerInput a person would, so bots and people follow exactly the same rules.
 import { R, BALLS, flightTime } from './rules.ts';
-import { sees, segment, pileAt, floorAt, groundAt, STEP } from './map.ts';
+import { sees, segment, pileAt, floorAt, groundAt, onIce, STEP } from './map.ts';
 import type { MapDef, Obstacle } from './map.ts';
 import { Nav } from './nav.ts';
 import type { WP } from './nav.ts';
@@ -106,8 +106,10 @@ export class Bot {
         if (me.charge < 0 || me.charge < need) inp.fire = true;
         else { inp.fire = false; this.holdCharge = this.chargePlan(me, foe); }
       }
-      // dodge sideways while fighting (not when carrying or chasing a carrier)
-      if (!urgent && this.rand() < this.sk.dodge) {
+      // dodge sideways while fighting (not when carrying or chasing a carrier, nor right before a climb: a sidestep
+      // there sends the jump past the ledge)
+      const climb = wp && wp[2] > me.y + STEP && Math.hypot(wp[0] - me.x, wp[1] - me.z) < 3;
+      if (!urgent && !climb && this.rand() < this.sk.dodge) {
         if (m.t > this.strafeAt) { this.strafe = this.rand() < 0.5 ? -1 : 1; this.strafeAt = m.t + 0.6 + this.rand() * 0.9; }
         const sx = -Math.cos(inp.yaw) * this.strafe, sz = Math.sin(inp.yaw) * this.strafe;
         const k = atGoal ? 0.8 : this.role === 'rush' && me.hp >= 2 ? 0.2 : 0.45; mx = mx * (1 - k) + sx * k; mz = mz * (1 - k) + sz * k;
@@ -378,6 +380,8 @@ export function steer(map: MapDef, me: Body, path: WP[]): { mx: number; mz: numb
   if (d > 0.4) { mx = dx / d; mz = dz / d; }
   // right at a waypoint that is on another level (below the edge of a crate or a roof): keep going, off the edge
   else if (path.length > 1) [mx, mz] = d > 0.08 ? [dx / d, dz / d] : unit(path[1][0] - me.x, path[1][1] - me.z);
+  // on ice a run-up skids past the ledge it is for: come in slowly
+  if (wp[2] > me.y + STEP && d < 2.5 && me.y - groundAt(map, me.x, me.z) < 0.05 && onIce(map, me.x, me.z)) { mx *= 0.5; mz *= 0.5; }
   // jump only once the body is heading for the ledge: carried sideways by a run-up it would sail past a small crate
   const sp = Math.hypot(me.vx, me.vz), onCourse = sp < 1.5 || me.vx * dx + me.vz * dz > 0.75 * sp * d;
   return { mx, mz, jump: d > 0.01 && onCourse && wantJump(map.obstacles, me, dx / d, dz / d, wp[2]) };

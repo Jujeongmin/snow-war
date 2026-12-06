@@ -48,12 +48,14 @@ export type Rule = 'sack' | 'tdm';
  * with sacks: everyone comes back next to their own sack, so an attack needs time to get away with it)
  */
 export interface RuleDef { name: string; time: number; toWin: number; respawn: number }
-export const RULES: Record<Rule, RuleDef> = {
-  sack: { name: '선물 쟁탈', time: 300, toWin: 3, respawn: 7 },
-  tdm: { name: '팀 데스매치', time: 360, toWin: 50, respawn: 4 },
-};
 /** players on a team (every arena has six spawn points a side) */
 export const TEAM = 3;
+export const RULES: Record<Rule, RuleDef> = {
+  sack: { name: '선물 쟁탈', time: 300, toWin: 3, respawn: 7 },
+  // 50 knock-outs at three a side: bot matches end at the target after about five minutes. More players knock each
+  // other out faster, so the target grows with the team
+  tdm: { name: '팀 데스매치', time: 360, toWin: Math.round(TEAM * 50 / 3), respawn: 4 },
+};
 
 /** points for the personal score that picks the MVP and feeds experience */
 export const PTS = { hit: 10, ko: 25, pickup: 10, ret: 20, capture: 100, wallBlock: 5, tackle: 15 };

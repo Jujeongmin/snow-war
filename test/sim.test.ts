@@ -321,6 +321,12 @@ test('the way to a hill top goes up the slope, and a snow wall stands on a slope
   assert.deepEqual(wallBox(map, w.x, w.z, w.yaw).y, w.y);
   assert.ok(sphereHit([w.o], w.x, mid + 0.6, w.z, 0.13), 'solid above the slope');
   assert.ok(!sphereHit([w.o], w.x, mid + R.wallH + 0.3, w.z, 0.13), 'and no higher than a wall');
+  // up on a roof there is no snow to pack a wall from (it would stand on the ground below)
+  const roofMap = hillMap(); roofMap.hills = []; roofMap.obstacles = [box(0, 0, 3, 3, 2.5, 'roof')];
+  const m2 = play(roofMap), b = m2.addPlayer('b', 'B', 0);
+  put(b, 0, 0, roofMap); b.y = 2.5; b.snow = 10;
+  m2.step(DT, new Map([['b', { ...idleInput(), wall: true }]]));
+  assert.ok(b.ground && b.y === 2.5 && m2.walls.length === 0, 'no wall from a roof');
 });
 
 // ---------------- the arenas ----------------

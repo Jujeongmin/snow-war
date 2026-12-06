@@ -21,6 +21,8 @@ export interface HouseInfo {
   lamp: THREE.Vector3; lampUp: THREE.Vector3 | null;
   /** how far that light has to reach from each lantern to fill the room */
   reach: number; reachUp: number;
+  /** the drawn roof: highest point (ridge, chimney excluded) and how far its eaves reach past the walls */
+  roofTop: number; eaves: number;
 }
 export interface Structures { houses: HouseInfo[]; handled: Set<Obstacle> }
 
@@ -404,13 +406,14 @@ function house(ctx: Ctx, K0: Kit, grp: string, tag: string, l: Box[], st: Style,
     const alongSide = side === 'n' || side === 's';
     strand(ctx, new THREE.Vector3(ax, y, alongSide ? (az + bz) / 2 : az), new THREE.Vector3(alongSide ? bx : (ax + bx) / 2, y, alongSide ? (az + bz) / 2 : bz), 0.16, 0.3, index % 2 ? BULBS : null, 0.045, 0.55, { slot: roofSlot, cone: 1 });
   }
-  if (peaks.length) pitched(ctx, KR, st, tag, x0, x1, z0, z1, H + 0.25, index, roofSlot);
+  let roofTop = roofKind === 'flat' ? H + 1.1 : H + 0.25, eaves = 0;
+  if (peaks.length) { const rise = pitched(ctx, KR, st, tag, x0, x1, z0, z1, H + 0.25, index, roofSlot); roofTop = H + 0.25 + rise + 0.25; eaves = 0.4; }
 
-  return { grp, tag, x0, x1, z0, z1, H, roof: roofKind, roofSlot, floorSlot, floorY, floorRect, lamp: new THREE.Vector3((x0 + x1) / 2, H - 0.5, (z0 + z1) / 2), lampUp: null, reach: 9, reachUp: 9 };
+  return { grp, tag, x0, x1, z0, z1, H, roof: roofKind, roofSlot, floorSlot, floorY, floorRect, lamp: new THREE.Vector3((x0 + x1) / 2, H - 0.5, (z0 + z1) / 2), lampUp: null, reach: 9, reachUp: 9, roofTop, eaves };
 }
 
 /** a gable roof standing on the slab whose top is at y0 */
-function pitched(ctx: Ctx, K0: Kit, st: Style, tag: string, x0: number, x1: number, z0: number, z1: number, y0: number, index: number, slot: number) {
+function pitched(ctx: Ctx, K0: Kit, st: Style, tag: string, x0: number, x1: number, z0: number, z1: number, y0: number, index: number, slot: number): number {
   const turned = z1 - z0 > x1 - x0; // ridge along z
   const w = turned ? z1 - z0 : x1 - x0, d = turned ? x1 - x0 : z1 - z0;
   const K = K0.sub(T((x0 + x1) / 2, y0, (z0 + z1) / 2, turned ? Math.PI / 2 : 0));
@@ -469,6 +472,7 @@ function pitched(ctx: Ctx, K0: Kit, st: Style, tag: string, x0: number, x1: numb
     const sx = (x0 + x1) / 2 < 0 ? 1 : -1, gx = (turned ? 0 : sx) * (w / 2 + 0.06);
     if (!turned) { K.g('std', torus(0.5, 0.13, 6, 18), T(gx, rise * 0.36, 0, Math.PI / 2), P.needle); K.box('std', gx + sx * 0.05, rise * 0.36 - 0.5, 0, 0.05, 0.22, 0.3, 0xc4161c); }
   }
+  return rise;
 }
 
 /** the room lanterns: one under the roof, one under the upper floor, each where nothing stands underneath */

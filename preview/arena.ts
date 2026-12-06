@@ -111,7 +111,7 @@ arena.houses.forEach((h, i) => {
   VIEWS[n + '-in3'] = { player: [lx, 0, lz], yaw: Math.PI, fixed: true };
   VIEWS[n + '-in4'] = { player: [lx, 0, lz], yaw: -Math.PI / 2, fixed: true };
   // looked at from above with the player inside: the roof (and floor) lift off
-  VIEWS[n + '-cut'] = { cam: [cx + w * 0.55, h.H + 5.5, cz + d * 0.9 + 2], look: [cx, 0.8, cz], player: [lx, 0, lz] };
+  VIEWS[n + '-cut'] = { cam: [cx + w * 0.45, h.roofTop + 4.5, cz + d * 0.75 + 1.5], look: [cx, 0.8, cz], player: [lx, 0, lz] };
   // from outside at eye height through the wall: the see-through cone
   VIEWS[n + '-cone'] = { cam: h.x1 + 4 < hx - 1 ? [h.x1 + 4, 2.2, cz + 1.5] : [h.x0 - 4, 2.2, cz + 1.5], look: [lx, 1, lz], player: [lx, 0, lz] };
   if (h.floorRect) {
@@ -128,7 +128,7 @@ arena.houses.forEach((h, i) => {
     if (best) {
       VIEWS[n + '-up1'] = { player: best, yaw: 0, fixed: true }; VIEWS[n + '-up2'] = { player: best, yaw: Math.PI / 2, fixed: true };
       VIEWS[n + '-up3'] = { player: best, yaw: Math.PI, fixed: true }; VIEWS[n + '-up4'] = { player: best, yaw: -Math.PI / 2, fixed: true };
-      VIEWS[n + '-upcut'] = { cam: [cx - w * 0.5, h.H + 5.5, cz + d * 0.9 + 2], look: [cx, h.floorY, cz], player: best };
+      VIEWS[n + '-upcut'] = { cam: [cx - w * 0.45, h.roofTop + 4.5, cz + d * 0.75 + 1.5], look: [cx, h.floorY, cz], player: best };
     }
   }
   if (h.roof === 'flat') {
@@ -137,7 +137,7 @@ arena.houses.forEach((h, i) => {
   }
   // grazing look along two walls
   VIEWS[n + '-graze1'] = { cam: [h.x0 - 0.5, 1.5, h.z1 + 0.25], look: [h.x1, 1.3, h.z1 + 0.05] };
-  VIEWS[n + '-graze2'] = { cam: [h.x1 + 0.25, h.H + 0.6, h.z0 - 0.6], look: [h.x1 + 0.02, h.H * 0.5, h.z1] };
+  VIEWS[n + '-graze2'] = { cam: [h.x1 + h.eaves + 0.3, h.H + 0.6, h.z0 - h.eaves - 0.6], look: [h.x1 + 0.02, h.H * 0.5, h.z1] };
 });
 const EXTRA: Record<string, Record<string, View>> = {
   plaza: {
@@ -149,7 +149,7 @@ const EXTRA: Record<string, Record<string, View>> = {
     pavilion: { cam: [-10.5, 2.2, -1.5], look: [-16, 1.6, -6] },
     pavin: { player: stand(-16, -5.5), yaw: 1.2 },
     canal: { cam: [-23, 2.4, 13.8], look: [5, 0.4, 18.5] },
-    canalice: { player: stand(8, 18.2), yaw: -Math.PI / 2 },
+    canalice: { player: stand(4.5, 18.2), yaw: Math.PI / 2 },
     bridge: { cam: [7.5, 3.2, 12.5], look: [-0.5, 1.4, 18] },
     bridgetop: { player: [-0.5, 2.2, 18.5], yaw: Math.PI },
     bridgeunder: { player: stand(-6, 18.3), yaw: Math.PI / 2 },

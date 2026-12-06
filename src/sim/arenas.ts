@@ -186,17 +186,19 @@ export function lakeMap(): MapDef {
   add(deck({ x0: -26, z0: 3, x1: -18, z1: 5 }, 0.6, [], 'jetty', 0.6), stairs(-26.9, 4, 'e', 2, 0, 0.6));
 
   // ---------------- the lake: fishing huts and a frozen boat on the ice ----------------
+  // (a plank floor a little over the ice inside each hut: the walls are cover to fight from, not a skating rink)
+  const planks = (x0: number, z0: number, x1: number, z1: number) => [{ x0: x0 + 0.3, z0: z0 + 0.3, x1: x1 - 0.3, z1: z1 - 0.3, y: 0.2 }];
   add(house({ x0: -9, z0: -6, x1: -5, z1: -2.5 }, {
-    H: 2.4, wallTag: 'hut', roofGaps: [{ side: 'n', at: 2.4, w: 1.3 }],
+    H: 2.4, wallTag: 'hut', floors: planks(-9, -6, -5, -2.5), roofGaps: [{ side: 'n', at: 2.4, w: 1.3 }],
     open: [{ side: 'w', at: 1.75, w: 1.2 }, { side: 'e', at: 1.75, w: 1.2, kind: 'window' }, { side: 's', at: 2, w: 1.0, kind: 'window' }],
   }));
   add(box(-6.6, -7.5, 1.0, 1.0, 0.9, 'barrel'), box(-6.6, -6.5, 1.0, 1.0, 1.8, 'crate'));
   add(house({ x0: 6, z0: 3, x1: 10, z1: 6.5 }, {
-    H: 2.4, wallTag: 'hut', roofGaps: [{ side: 's', at: 1.6, w: 1.3 }],
+    H: 2.4, wallTag: 'hut', floors: planks(6, 3, 10, 6.5), roofGaps: [{ side: 's', at: 1.6, w: 1.3 }],
     open: [{ side: 'n', at: 2, w: 1.2 }, { side: 'w', at: 1.75, w: 1.1, kind: 'window' }, { side: 'e', at: 1.75, w: 1.1, kind: 'window' }],
   }));
   add(box(7.6, 8.0, 1.0, 1.0, 0.9, 'ice'), box(7.6, 7.0, 1.0, 1.0, 1.8, 'ice'));
-  add(house({ x0: -2, z0: 9, x1: 1.5, z1: 12 }, { H: 2.4, roof: 'peak', wallTag: 'hut', open: [{ side: 'w', at: 1.5, w: 1.1 }, { side: 'n', at: 1.75, w: 1.0, kind: 'window' }] }));
+  add(house({ x0: -2, z0: 9, x1: 1.5, z1: 12 }, { H: 2.4, roof: 'peak', wallTag: 'hut', floors: planks(-2, 9, 1.5, 12), open: [{ side: 'w', at: 1.5, w: 1.1 }, { side: 'n', at: 1.75, w: 1.0, kind: 'window' }] }));
   add(box(1.5, -4, 4.8, 1.8, 1.0, 'boat', 0.5), box(-14, 7, 1.2, 1.2, 0.7, 'ice'), box(14, -7, 1.3, 1.3, 0.7, 'ice'), box(17, 7, 1.1, 1.1, 0.7, 'ice'));
   add(box(-1, -12.5, 2.6, 1.5, 1.1, 'rock', 0.3), box(4.5, 14, 2.2, 1.4, 1.0, 'rock', -0.4));
 

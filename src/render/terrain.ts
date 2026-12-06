@@ -11,13 +11,15 @@ export interface Terrain {
   heightAt(x: number, z: number): number;
   /** how far inside the ice (x, z) is, in metres (0 on the shore and outside, at most 2) */
   iceDepth(x: number, z: number): number;
+  /** 0..1: bare rock showing through the snow on the flanks of the high hills (also baked into the ground as aRock) */
+  rockAt(x: number, z: number): number;
   ground: THREE.BufferGeometry;
   ice: THREE.BufferGeometry | null;
 }
 
 const smooth01 = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: number }): Terrain {
+export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: number; rock: number }): Terrain {
   const { hx, hz } = map;
   // ---- ice: a coarse mask and the distance to the shore ----
   const C = 0.25, nx = Math.ceil((hx * 2 + 8) / C), nz = Math.ceil((hz * 2 + 8) / C), ox = -hx - 4, oz = -hz - 4;
@@ -65,6 +67,24 @@ export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: numbe
     return y;
   };
 
+  // ---- bare rock: patches stretched down the slope on the flanks of the high hills (polar noise, no seam) ----
+  const high = map.hills.filter((h) => h.h >= 1.4);
+  const rockAt = (x: number, z: number) => {
+    if (opts.rock <= 0) return 0;
+    let best = 0;
+    high.forEach((h, i) => {
+      const R = (h.rx + h.rz) / 2, dx = x - h.x, dz = z - h.z, rm = Math.hypot(dx, dz), r = rm / R;
+      if (r > 1.02 || r < 0.15) return;
+      const band = smooth01(0.2, 0.4, r) * (1 - smooth01(0.84, 1.0, r));
+      const e = 0.35, gx = (groundAt(map, x + e, z) - groundAt(map, x - e, z)) / (2 * e), gz = (groundAt(map, x, z + e) - groundAt(map, x, z - e)) / (2 * e);
+      const steep = smooth01(0.22, 0.42, Math.hypot(gx, gz));
+      const cx = dx / (rm || 1), cz = dz / (rm || 1);
+      const n = vnoise3(cx * 3.2 + i * 7.3, cz * 3.2, rm / 4.5) * 0.62 + vnoise3(cx * 8 + 2.1, cz * 8 + i, rm / 1.8) * 0.38;
+      best = Math.max(best, band * steep * smooth01(0.5, 0.63, n));
+    });
+    return best * opts.rock;
+  };
+
   // ---- ground mesh: fine inside the bounds, growing cells out to the horizon ----
   const fine = opts.mobile ? 1.0 : 0.5;
   const axis = (h: number) => {
@@ -76,10 +96,10 @@ export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: numbe
     return a;
   };
   const xs = axis(hx), zs = axis(hz), W = xs.length, D = zs.length;
-  const pos = new Float32Array(W * D * 3), nrm = new Float32Array(W * D * 3);
+  const pos = new Float32Array(W * D * 3), nrm = new Float32Array(W * D * 3), rk = new Float32Array(W * D);
   for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
     const x = xs[i], z = zs[j], k = (j * W + i) * 3, y = surf(x, z);
-    pos[k] = x; pos[k + 1] = y; pos[k + 2] = z;
+    pos[k] = x; pos[k + 1] = y; pos[k + 2] = z; rk[j * W + i] = rockAt(x, z);
     const e = 0.25, dx = (surf(x + e, z) - surf(x - e, z)) / (2 * e), dz = (surf(x, z + e) - surf(x, z - e)) / (2 * e), l = Math.hypot(dx, 1, dz);
     nrm[k] = -dx / l; nrm[k + 1] = 1 / l; nrm[k + 2] = -dz / l;
   }
@@ -91,6 +111,7 @@ export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: numbe
   }
   const ground = new THREE.BufferGeometry();
   ground.setAttribute('position', new THREE.BufferAttribute(pos, 3)); ground.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  ground.setAttribute('aRock', new THREE.BufferAttribute(rk, 1));
   ground.setIndex(new THREE.BufferAttribute(idx, 1));
   ground.computeBoundingSphere(); ground.computeBoundingBox();
 
@@ -119,5 +140,5 @@ export function makeTerrain(map: MapDef, opts: { mobile: boolean; rolling: numbe
     ice.setAttribute('aShore', new THREE.Float32BufferAttribute(Dd, 1));
     ice.setIndex(I); ice.computeVertexNormals(); ice.computeBoundingSphere();
   }
-  return { heightAt, iceDepth, ground, ice };
+  return { heightAt, iceDepth, rockAt, ground, ice };
 }

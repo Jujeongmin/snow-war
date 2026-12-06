@@ -423,6 +423,61 @@ function boulder(K: Kit, hw: number, hd: number, h: number, seed: number) {
   K.g('std', f, new THREE.Matrix4(), 0xffffff);
 }
 
+/**
+ * rock outcrops on the flanks of the high hills. The hills are smooth in the simulation and nothing stands on them,
+ * so every outcrop is a slab sunk into the slope: no vertex rises more than a hand's width above the simulated
+ * ground, so feet never visibly sink into rock. Snow lies on the flatter facets.
+ */
+function outcrops(ctx: Ctx, avoid: (x: number, z: number, r: number) => boolean, rockAt: (x: number, z: number) => number) {
+  const { map, B } = ctx, gy = ctx.ground, R = rng(4711);
+  const rockA = col(0x3e3d48), rockB = col(0x6d6a76), snow = col(P.snow), c = new THREE.Color();
+  const placed: number[][] = [];
+  for (const h of map.hills) {
+    if (h.h < 1.4) continue;
+    const cy = Math.cos(h.yaw ?? 0), sy = Math.sin(h.yaw ?? 0);
+    const want = Math.round((h.rx * h.rz) / 5), f = h.flat ?? 0;
+    for (let tries = 0, n = 0; tries < want * 20 && n < want; tries++) {
+      const a = R.range(0, Math.PI * 2), d = R.range(f + 0.12, 0.9), lx = Math.cos(a) * d * h.rx, lz = Math.sin(a) * d * h.rz;
+      const x = h.x + lx * cy + lz * sy, z = h.z - lx * sy + lz * cy;
+      // only where the ground shows bare rock
+      if (rockAt(x, z) < 0.55) continue;
+      const L = R.range(0.7, 2.0), W = R.range(0.5, 1.1);
+      if (Math.abs(Math.abs(x) - map.hx) < 1.6 + L / 2 || Math.abs(Math.abs(z) - map.hz) < 1.6 + L / 2) continue; // the boundary fence
+      if (avoid(x, z, L / 2 + 0.6) || placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + L / 2 + 0.3)) continue;
+      // the slope here: the slab lies along the contour
+      const e = 0.4, gx = (gy(x + e, z) - gy(x - e, z)) / (2 * e), gz = (gy(x, z + e) - gy(x, z - e)) / (2 * e);
+      if (Math.hypot(gx, gz) < 0.18) continue;
+      const yaw = Math.atan2(gx, gz) + Math.PI / 2;
+      const geo = new THREE.IcosahedronGeometry(1, 2);
+      geo.deleteAttribute('uv'); geo.deleteAttribute('normal');
+      const pos = geo.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3(), seed = R.range(0, 100);
+      const M = T(x, gy(x, z) - 0.25, z, yaw, L / 2, 0.9, W / 2);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const k = 1 + (vnoise3(v.x * 2.1 + seed, v.y * 2.1, v.z * 2.1) - 0.5) * 0.5;
+        v.multiplyScalar(k).applyMatrix4(M);
+        // a bumpy cap just above the ground, never higher than lift
+        const lift = 0.04 + 0.15 * vnoise3(v.x * 1.9 + seed, 0.3, v.z * 1.9);
+        v.y = Math.min(v.y, gy(v.x, v.z) + lift);
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      const fg = flat(smooth(geo)); geo.dispose();
+      const p2 = fg.attributes.position as THREE.BufferAttribute, nrm = fg.attributes.normal as THREE.BufferAttribute, cs = new Float32Array(p2.count * 3);
+      for (let i = 0; i < p2.count; i += 3) {
+        const ny = nrm.getY(i), mx = (p2.getX(i) + p2.getX(i + 1) + p2.getX(i + 2)) / 3, mz = (p2.getZ(i) + p2.getZ(i + 1) + p2.getZ(i + 2)) / 3;
+        const t = vnoise3(mx * 2.3 + seed, p2.getY(i) * 2.3, mz * 2.3);
+        c.copy(rockA).lerp(rockB, t);
+        if (ny > 0.9 && t > 0.45) c.copy(snow);
+        for (let j = 0; j < 3; j++) { cs[(i + j) * 3] = c.r; cs[(i + j) * 3 + 1] = c.g; cs[(i + j) * 3 + 2] = c.b; }
+      }
+      fg.setAttribute('color', new THREE.BufferAttribute(cs, 3));
+      B.add('std', fg, null, 0xffffff, 0, { cone: 1, mat: MAT.rock });
+      fg.dispose();
+      placed.push([x, z, L / 2]); n++;
+    }
+  }
+}
+
 function iceBlock(K: Kit, hw: number, hd: number, h: number) {
   K.rbox('gloss', 0, h / 2, 0, hw * 2, h, hd * 2, 0.08, 0x8cc8ec, 0, 0, 0, 2);
   K.rbox('gloss', 0, h * 0.45, 0, hw * 2 - 0.24, h * 0.6, hd * 2 + 0.005, 0.05, 0xb8e2fa);
@@ -475,10 +530,10 @@ function groundMaterial(map: MapDef, pools: number[][], plaza: boolean, tree: { 
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW; varying vec3 vGN;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz; vGN = normal;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW; varying vec3 vGN; attribute float aRock; varying float vRock;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz; vGN = normal; vRock = aRock;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vGW; varying vec3 vGN; uniform vec4 uPools[${NP}]; uniform vec4 uPaths[${NPATH}]; uniform vec2 uHalf; uniform float uPlaza; uniform vec3 uTree; uniform float uRock;
+varying vec3 vGW; varying vec3 vGN; varying float vRock; uniform vec4 uPools[${NP}]; uniform vec4 uPaths[${NPATH}]; uniform vec2 uHalf; uniform float uPlaza; uniform vec3 uTree; uniform float uRock;
 ${NOISE_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
@@ -515,15 +570,19 @@ ${NOISE_GLSL}`)
     // a darker stone border ring round the plaza circle
     c = mix(c, vec3(0.25, 0.24, 0.27), (1.0 - smoothstep(0.08, 0.2, abs(r - 6.2))) * 0.85 * uTree.z);
   }
-  if (uRock > 0.0) {
-    // bare rock where the ground is steep: ledges of strata with snow caught on them
-    float steep = 1.0 - normalize(vGN).y;
-    float rk = smoothstep(0.07, 0.115, steep + (n3 - 0.5) * 0.07 + (n2 - 0.5) * 0.05) * uRock;
-    float strata = an(vec2(vGW.y * 5.0 + n2 * 2.0, dot(p, vec2(0.23, 0.17))));
-    vec3 rc = mix(vec3(0.2, 0.2, 0.24), vec3(0.4, 0.39, 0.43), strata);
-    rc *= 0.75 + 0.25 * smoothstep(0.0, 0.07, avor(p * 0.9 + vec2(vGW.y)));
-    float ledge = smoothstep(0.62, 0.8, an(vec2(vGW.y * 2.3, n1 * 4.0)));
-    c = mix(c, mix(rc, c, ledge * 0.8), rk);
+  if (vRock > 0.002) {
+    // bare rock on the flanks of the high hills (the patches are baked per vertex, see terrain.ts): broken slabs with
+    // dark cracks, a dusting of snow, and snow lying on the ledges
+    float tone = an(p * 1.3 + vGW.y * 0.7) * 0.55 + n3 * 0.45;
+    vec3 rc = mix(vec3(0.2, 0.205, 0.245), vec3(0.42, 0.42, 0.47), tone);
+    float e = avor(p * 0.85 + vec2(vGW.y * 0.6, 0.0));
+    rc *= 0.6 + 0.4 * smoothstep(0.01, 0.07, e);
+    float ledge = smoothstep(0.62, 0.8, an(vec2(vGW.y * 3.4 + n2 * 1.2, p.x * 0.31 + p.y * 0.27)));
+    float dust = smoothstep(0.55, 0.85, n4 * 0.5 + an(p * 2.7) * 0.5);
+    rc = mix(rc, c, max(ledge * 0.8, dust * 0.45));
+    // ragged edge: the snow line bites into the rock with the fine noise
+    float edge = smoothstep(0.25, 0.55, vRock + (n3 - 0.5) * 0.35 + (n4 - 0.5) * 0.15);
+    c = mix(c, rc, edge * 0.95);
   }
   diffuseColor.rgb *= c;
 }`)
@@ -1347,7 +1406,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   const mobile = !!opts.mobile;
   const plaza = map.id !== 'lake' && (map.id === 'plaza' || map.id === 'square' || map.obstacles.some((o) => o.tag === 'tree' || o.tag === 'stall'));
   const group = new THREE.Group(); group.name = 'arena'; scene.add(group);
-  const terrain = makeTerrain(map, { mobile, rolling: plaza ? 0 : 1 });
+  const terrain = makeTerrain(map, { mobile, rolling: plaza ? 0 : 1, rock: plaza ? 0.55 : 1 });
   const gy = terrain.heightAt;
   const B = new Batch(map.hx, map.hz);
   const ctx: Ctx = { B, R: rng(map.id === 'lake' ? 2024 : 1225), map, mobile, plaza, ground: gy, wires: [], halos: [], pools: [], lampLights: [], flags: [], fires: [] };
@@ -1476,6 +1535,12 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     for (const l of near) paths.push([h.x, h.z, l[0], l[1]]);
   }
 
+  if (!plaza) {
+    const nearSeg = (x: number, z: number, s: number[]) => { const dx = s[2] - s[0], dz = s[3] - s[1], L2 = dx * dx + dz * dz || 1, t = THREE.MathUtils.clamp(((x - s[0]) * dx + (z - s[1]) * dz) / L2, 0, 1); return Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t); };
+    outcrops(ctx, (x, z, r) => map.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < r + (o.kind === 'cyl' ? o.r : Math.hypot(o.hw, o.hd)) + 0.4)
+      || map.piles.some((p) => Math.hypot(p.x - x, p.z - z) < r + p.r + 0.5) || paths.some((s) => nearSeg(x, z, s) < r + 1.0)
+      || map.home.some((h) => Math.hypot(h.x - x, h.z - z) < r + 3.5) || map.hills.some((h) => h.h >= 1.4 && Math.hypot(h.x - x, h.z - z) < r + 2.2), terrain.rockAt);
+  }
   // ---------------- surroundings ----------------
   fenceAndBanks(ctx);
   teamDressing(ctx);
@@ -1505,7 +1570,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   // ground
   const tree = map.obstacles.find((o) => o.tag === 'tree') ?? null;
   const inB = (p: number[]) => (Math.abs(p[0]) < map.hx && Math.abs(p[1]) < map.hz ? 0 : 1000);
-  const ground = new THREE.Mesh(terrain.ground, own(groundMaterial(map, ctx.pools.filter((p) => p[3] > 0).sort((a, b) => inB(a) + Math.hypot(a[0], a[1]) - inB(b) - Math.hypot(b[0], b[1])), plaza, tree, plaza ? 0.25 : 1, paths)));
+  const ground = new THREE.Mesh(terrain.ground, own(groundMaterial(map, ctx.pools.filter((p) => p[3] > 0).sort((a, b) => inB(a) + Math.hypot(a[0], a[1]) - inB(b) - Math.hypot(b[0], b[1])), plaza, tree, plaza ? 0.35 : 1, paths)));
   ground.receiveShadow = true; ground.castShadow = !mobile && map.hills.length > 0; ground.name = 'ground'; group.add(ground);
   // frozen water
   if (terrain.ice) {
@@ -1638,6 +1703,17 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     }
     return false;
   };
+  /** does the segment from a to (bx, by, bz) pass through the axis-aligned box? */
+  const segBox = (a: THREE.Vector3, bx: number, by: number, bz: number, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => {
+    let t0 = 0, t1 = 1;
+    for (const [p, q, lo, hi] of [[a.x, bx, x0, x1], [a.y, by, y0, y1], [a.z, bz, z0, z1]]) {
+      const d = q - p;
+      if (Math.abs(d) < 1e-6) { if (p < lo || p > hi) return false; continue; }
+      const u = (lo - p) / d, v = (hi - p) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+      if (t1 < t0) return false;
+    }
+    return true;
+  };
   const setView = (player: { x: number; y: number; z: number } | null, cam: THREE.Vector3) => {
     cutTarget.fill(0); roomTarget = 0; coneTarget = 0;
     if (!player) { fxU.uCutP.value.w = 0; return; }
@@ -1653,7 +1729,8 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
         return x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m;
       };
       const underFloor = !!h.floorRect && player.y < h.floorY - 0.4 && player.x > h.floorRect.x0 && player.x < h.floorRect.x1 && player.z > h.floorRect.z0 && player.z < h.floorRect.z1;
-      if (through(h.H, h.x0, h.x1, h.z0, h.z1, h.roof === 'peak' ? 0.6 : 0.05) || (h.roof === 'peak' && cam.y > h.H + 0.2 && cam.x > h.x0 - 0.5 && cam.x < h.x1 + 0.5 && cam.z > h.z0 - 0.5 && cam.z < h.z1 + 0.5)) cutTarget[h.roofSlot] = 1;
+      // the roof goes when the line of sight crosses its drawn volume (a pitched roof stands well above its slab)
+      if (h.roof !== 'none' && (through(h.H, h.x0, h.x1, h.z0, h.z1, h.eaves + 0.05) || segBox(cam, player.x, cy, player.z, h.x0 - h.eaves, h.x1 + h.eaves, h.H, h.roofTop, h.z0 - h.eaves, h.z1 + h.eaves))) cutTarget[h.roofSlot] = 1;
       if (h.floorRect && through(h.floorY, h.floorRect.x0, h.floorRect.x1, h.floorRect.z0, h.floorRect.z1, 0.05)) cutTarget[h.floorSlot] = 1;
       // park the room light at this building's lantern (the upper one when the player is upstairs or beside a loft)
       const upper = !underFloor && !!h.lampUp && (h.floorY === Infinity || player.y > h.floorY - 0.4 || !h.floorRect);

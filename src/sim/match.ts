@@ -417,6 +417,8 @@ export class Match {
 
   // ---------------- snow walls ----------------
   private buildWall(p: Player) {
+    // walls are packed from the snow on the ground: not up on a roof, a floor or a bridge
+    if (p.y - groundAt(this.map, p.x, p.z) > 0.05) return;
     const fx = Math.sin(p.face), fz = Math.cos(p.face);
     const x = p.x + fx * R.wallDist, z = p.z + fz * R.wallDist;
     if (!this.placeWall(p, x, z, p.face)) return;
