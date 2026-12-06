@@ -130,7 +130,11 @@ export class Bot {
     // even under fire (two enemies facing each other empty-handed would dance for ever)
     const onPile = pileAt(m.map, me.x, me.z);
     if (me.snow < def.cost) this.empty = true; else if (me.snow > def.cost) this.empty = false;
-    if (me.snow < R.snowMax && me.charge < 0 && !urgent && !inp.fire && (this.empty || (onPile && me.snow < 8) || (!foe && me.snow < 4) || (atGoal && !foe && me.snow < 7))) {
+    // (empty-handed also in a hurry: a chaser or a carrier waiting at home with nothing to throw is no use at all;
+    // only a carrier still on the way keeps running)
+    const refill = urgent ? this.empty && (me.carrying === -1 || atGoal)
+      : this.empty || (onPile && me.snow < 8) || (!foe && me.snow < 4) || (atGoal && !foe && me.snow < 7);
+    if (me.snow < R.snowMax && me.charge < 0 && !inp.fire && refill) {
       inp.scoop = true;
     }
 
@@ -156,8 +160,9 @@ export class Bot {
       else { const s = this.rand() < 0.5 ? -1 : 1, b = this.rand() < 0.4 ? -1 : 0.3; this.sideDir = unit(-mz * s + mx * b, mx * s + mz * b); this.sideUntil = m.t + 0.45; }
     }
     if (m.t < this.sideUntil) { mx = this.sideDir[0]; mz = this.sideDir[1]; }
-    // still around the same spot after a long while: this way cannot be walked. Somewhere else first, then again
-    if (!trying || Math.hypot(me.x - this.area[0], me.z - this.area[1]) > 3) { this.area = [me.x, me.z]; this.areaAt = m.t; }
+    // still around the same spot after a long while (not fighting there): this way cannot be walked. Somewhere else
+    // first, then again
+    if (!trying || foe || Math.hypot(me.x - this.area[0], me.z - this.area[1]) > 3) { this.area = [me.x, me.z]; this.areaAt = m.t; }
     else if (m.t - this.areaAt > 6) {
       const far = m.map.lanes.filter(([x, z]) => Math.hypot(x - me.x, z - me.z) > 8).sort((a, b) => Math.hypot(a[0] - me.x, a[1] - me.z) - Math.hypot(b[0] - me.x, b[1] - me.z));
       const [x, z] = far.length ? far[Math.floor(this.rand() * Math.min(3, far.length))] : [home.x, home.z];

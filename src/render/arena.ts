@@ -430,7 +430,7 @@ function boulder(K: Kit, hw: number, hd: number, h: number, seed: number) {
  */
 function outcrops(ctx: Ctx, avoid: (x: number, z: number, r: number) => boolean, rockAt: (x: number, z: number) => number) {
   const { map, B } = ctx, gy = ctx.ground, R = rng(4711);
-  const rockA = col(0x3e3d48), rockB = col(0x6d6a76), snow = col(P.snow), c = new THREE.Color();
+  const rockA = col(0x4a4955), rockB = col(0x7d7a86), snow = col(P.snow), c = new THREE.Color();
   const placed: number[][] = [];
   for (const h of map.hills) {
     if (h.h < 1.4) continue;
@@ -441,7 +441,7 @@ function outcrops(ctx: Ctx, avoid: (x: number, z: number, r: number) => boolean,
       const x = h.x + lx * cy + lz * sy, z = h.z - lx * sy + lz * cy;
       // only where the ground shows bare rock
       if (rockAt(x, z) < 0.55) continue;
-      const L = R.range(0.7, 2.0), W = R.range(0.5, 1.1);
+      const L = R.range(0.8, 1.7), W = R.range(0.7, 1.2);
       if (Math.abs(Math.abs(x) - map.hx) < 1.6 + L / 2 || Math.abs(Math.abs(z) - map.hz) < 1.6 + L / 2) continue; // the boundary fence
       if (avoid(x, z, L / 2 + 0.6) || placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + L / 2 + 0.3)) continue;
       // the slope here: the slab lies along the contour
@@ -467,7 +467,7 @@ function outcrops(ctx: Ctx, avoid: (x: number, z: number, r: number) => boolean,
         const ny = nrm.getY(i), mx = (p2.getX(i) + p2.getX(i + 1) + p2.getX(i + 2)) / 3, mz = (p2.getZ(i) + p2.getZ(i + 1) + p2.getZ(i + 2)) / 3;
         const t = vnoise3(mx * 2.3 + seed, p2.getY(i) * 2.3, mz * 2.3);
         c.copy(rockA).lerp(rockB, t);
-        if (ny > 0.9 && t > 0.45) c.copy(snow);
+        if (ny > 0.86 && t > 0.4) c.copy(snow);
         for (let j = 0; j < 3; j++) { cs[(i + j) * 3] = c.r; cs[(i + j) * 3 + 1] = c.g; cs[(i + j) * 3 + 2] = c.b; }
       }
       fg.setAttribute('color', new THREE.BufferAttribute(cs, 3));
@@ -574,12 +574,14 @@ ${NOISE_GLSL}`)
     // bare rock on the flanks of the high hills (the patches are baked per vertex, see terrain.ts): broken slabs with
     // dark cracks, a dusting of snow, and snow lying on the ledges
     float tone = an(p * 1.3 + vGW.y * 0.7) * 0.55 + n3 * 0.45;
-    vec3 rc = mix(vec3(0.2, 0.205, 0.245), vec3(0.42, 0.42, 0.47), tone);
-    float e = avor(p * 0.85 + vec2(vGW.y * 0.6, 0.0));
-    rc *= 0.6 + 0.4 * smoothstep(0.01, 0.07, e);
+    vec3 rc = mix(vec3(0.16, 0.165, 0.2), vec3(0.38, 0.38, 0.43), tone);
+    // cracks: thin dark lines where two noise fields cross their middle value
+    vec2 wp = p * 0.7 + vec2(an(p * 2.1), an(p * 2.1 + 9.0)) * 1.6 + vec2(vGW.y * 0.8, 0.0);
+    float cr = abs(an(wp) - 0.5);
+    rc *= 0.68 + 0.32 * smoothstep(0.0, 0.03, cr);
     float ledge = smoothstep(0.62, 0.8, an(vec2(vGW.y * 3.4 + n2 * 1.2, p.x * 0.31 + p.y * 0.27)));
     float dust = smoothstep(0.55, 0.85, n4 * 0.5 + an(p * 2.7) * 0.5);
-    rc = mix(rc, c, max(ledge * 0.8, dust * 0.45));
+    rc = mix(rc, c, max(ledge * 0.75, dust * 0.3));
     // ragged edge: the snow line bites into the rock with the fine noise
     float edge = smoothstep(0.25, 0.55, vRock + (n3 - 0.5) * 0.35 + (n4 - 0.5) * 0.15);
     c = mix(c, rc, edge * 0.95);

@@ -420,8 +420,9 @@ for (const mapId of Object.keys(MAPS)) for (const rule of ['tdm', 'sack'] as Rul
     }
     console.log(`   ${scores.join(', ')}; knock-outs ${sum.ko}, throws ${sum.throw}, hits ${sum.hit}, walls ${sum.wall || 0}${rule === 'sack' ? `, pickups ${sum.pickup || 0}, captures ${sum.capture || 0}` : ''}; longest halt ${still.toFixed(1)}s, around one spot ${pocket.toFixed(1)}s`);
     assert.ok(sum.throw > 60 * SEEDS.length && sum.hit > 15 * SEEDS.length, 'bots throw and hit');
-    if (rule === 'tdm') assert.ok(sum.ko > 40 * SEEDS.length, 'knock-outs happen: ' + sum.ko);
-    else assert.ok((sum.pickup || 0) >= 2, 'the sacks are taken: ' + (sum.pickup || 0));
+    // (also with the sacks: both carriers waiting at home for their own sack is no reason to stop fighting)
+    assert.ok(sum.ko > (rule === 'tdm' ? 40 : 25) * SEEDS.length, 'knock-outs happen: ' + sum.ko);
+    if (rule === 'sack') assert.ok((sum.pickup || 0) >= 2, 'the sacks are taken: ' + (sum.pickup || 0));
     assert.ok(still < 8, 'no bot stands frozen for long: ' + still.toFixed(1));
     assert.ok(pocket < 8, 'no bot hangs around one spot for long: ' + pocket.toFixed(1) + 's ' + worst);
     assert.equal(gaveUp, 0, 'no bot had to give a way up');
