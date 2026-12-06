@@ -1,9 +1,11 @@
 // Controls. Keyboard and mouse: WASD, mouse look (pointer lock), Space jump, Shift sprint, E use, F sleigh, click
 // drop a gift. Touch: a stick that appears under the left thumb, drag anywhere else to look, buttons on the right.
-export type Press = 'jump' | 'use' | 'sleigh' | 'drop' | 'back' | 'map';
+export type Press = 'jump' | 'use' | 'sleigh' | 'drop' | 'back' | 'map' | 'e1' | 'e2' | 'e3';
 
 export class Input {
-  mx = 0; my = 0; sprint = false; jumpHeld = false; fire = false;
+  mx = 0; my = 0; sprint = false; jumpHeld = false; fire = false; downHeld = false;
+  /** seconds since the player last moved the view */
+  idle = 0;
   yaw = 0; pitch = -0.25; sens = 1;
   touch = matchMedia('(pointer: coarse)').matches;
   private keys = new Set<string>();
@@ -20,6 +22,9 @@ export class Input {
       if (e.code === 'Space') this.pressed.add('jump');
       if (e.code === 'KeyE') this.pressed.add('use');
       if (e.code === 'KeyF') this.pressed.add('sleigh');
+      if (e.code === 'Digit1') this.pressed.add('e1');
+      if (e.code === 'Digit2') this.pressed.add('e2');
+      if (e.code === 'Digit3') this.pressed.add('e3');
       if (e.code === 'Escape') this.pressed.add('back');
       if (e.code === 'KeyM' || e.code === 'Tab') { this.pressed.add('map'); e.preventDefault(); }
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
@@ -68,6 +73,7 @@ export class Input {
     canvas.addEventListener('touchend', end); canvas.addEventListener('touchcancel', end);
   }
   look(dx: number, dy: number) {
+    if (Math.abs(dx) + Math.abs(dy) > 0.0005) this.idle = 0;
     this.yaw -= dx * this.sens; this.pitch = Math.max(-1.25, Math.min(0.75, this.pitch - dy * this.sens));
   }
   /** a touch button: press on touchstart, `hold` keeps a flag while it is down */
@@ -90,6 +96,7 @@ export class Input {
     const l = Math.hypot(x, y) || 1; this.mx = x / l; this.my = y / l;
     this.sprint = k.has('ShiftLeft') || k.has('ShiftRight');
     this.jumpHeld = k.has('Space');
+    this.downHeld = k.has('KeyC') || k.has('ControlLeft');
   }
   take() { const p = new Set(this.pressed); this.pressed.clear(); return p; }
   press(p: Press) { this.pressed.add(p); }

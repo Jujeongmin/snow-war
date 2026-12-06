@@ -159,6 +159,33 @@ function assistDrop(x: number, y: number, z: number, vx: number, vy: number, vz:
   return best;
 }
 
+// where a present dropped now would land: a ring on the snow, gold and snug on the chimney when it would go in
+const mark = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, fog: false }));
+mark.renderOrder = 3; mark.visible = false; scene.add(mark);
+function aimMark() {
+  mark.visible = riding;
+  if (!riding) return;
+  const gx = sleigh.x, gy = sleigh.y - 0.2, gz = sleigh.z, vy = sleigh.vy * 0.5 - 1;
+  const vx = sleigh.vx * 0.92, vz = sleigh.vz * 0.92;
+  const as = assistDrop(gx, gy, gz, vx, vy, vz);
+  const mm = mark.material as THREE.MeshBasicMaterial;
+  if (as) {
+    // the chimney the assisted present is headed for: sit the ring on its top
+    let best = wishes[0], bd = 1e9;
+    for (const w of wishes) { const dy = w.chimney.top + 0.05 - gy; if (dy > -0.5) continue; const t = (vy + Math.sqrt(vy * vy - 36 * dy)) / 18; const d = Math.hypot(gx + as[0] * t - w.chimney.x, gz + as[1] * t - w.chimney.z); if (d < bd) { bd = d; best = w; } }
+    mark.position.set(best.chimney.x, best.chimney.top + 0.3, best.chimney.z);
+    mm.color.setRGB(2.0, 1.5, 0.4); mm.opacity = 0.95; mark.scale.setScalar(1 + Math.sin(T * 10) * 0.08);
+    return;
+  }
+  let x = gx, y = gy, z = gz, v = vy;
+  for (let i = 0; i < 90; i++) {
+    const st = 0.05; v -= 18 * st; x += vx * st; y += v * st; z += vz * st;
+    const fl = floorAt(town, x, z, y + 0.5);
+    if (y <= fl) { y = fl; break; }
+  }
+  mark.position.set(x, y + 0.08, z); mm.color.setRGB(1, 1, 1); mm.opacity = 0.5; mark.scale.setScalar(1.4);
+}
+
 // ------------------------------------------------------------------------------------------------ wishes, score
 const NIGHT = 360; // seconds of play from 23:00 to dawn
 let wishes: House[] = [];
@@ -361,13 +388,17 @@ function playStep(dt: number) {
   comboT = Math.max(0, comboT - dt); if (comboT <= 0) combo = 0;
   if (nightT >= NIGHT) { endNight(); return; }
   if (riding) {
-    sleigh.update(dt, T, { yaw: input.yaw, pitch: input.pitch, fast: input.my > 0.3 || input.sprint, slow: input.my < -0.3 });
+    // A/D swing the view (and so the sleigh); left alone, the view drifts back behind the sleigh
+    input.idle += dt;
+    input.yaw -= input.mx * 1.8 * dt;
+    if (input.idle > 0.9 && Math.abs(input.mx) < 0.1) { let a = sleigh.yaw - input.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); input.yaw += a * Math.min(1, dt * 1.6); }
+    sleigh.update(dt, T, { yaw: input.yaw, pitch: input.pitch, fast: input.my > 0.3 || input.sprint, slow: input.my < -0.3, up: input.jumpHeld, down: input.downHeld });
     if (pr.has('drop')) {
       const gx = sleigh.x, gy = sleigh.y - 0.2, gz = sleigh.z, vy = sleigh.vy * 0.5 - 1;
       const as = assistDrop(gx, gy, gz, sleigh.vx * 0.92, vy, sleigh.vz * 0.92);
       launchGift(gx, gy, gz, as ? as[0] : sleigh.vx * 0.92, vy, as ? as[1] : sleigh.vz * 0.92, 'air');
     }
-    if (pr.has('sleigh') || pr.has('jump')) {
+    if (pr.has('sleigh') || pr.has('use')) {
       // hop out, keeping some of the sleigh's speed
       riding = false; sleigh.leave();
       player.x = sleigh.x; player.z = sleigh.z; player.y = sleigh.y; player.vx = sleigh.vx * 0.35; player.vz = sleigh.vz * 0.35; player.vy = 5; player.ground = false; player.yaw = sleigh.yaw;
@@ -398,10 +429,11 @@ function playStep(dt: number) {
     if (sleigh.state === 'coming') {
       sleigh.update(dt, T, { yaw: input.yaw, pitch: input.pitch, fast: false, slow: false });
       // it comes to where Santa is now
-      if (sleigh.arrived) { riding = true; sleigh.state = 'flying'; sleigh.speed = 12; sleigh.pitch = 0.35; sleigh.yaw = input.yaw; santa?.anim.setSlide(true); }
+      if (sleigh.arrived) { riding = true; sleigh.state = 'flying'; sleigh.speed = 12; sleigh.pitch = 0.35; sleigh.yaw = input.yaw; input.pitch = -0.3; santa?.anim.setSlide(true); }
     } else if (sleigh.state === 'leaving') sleigh.update(dt, T, { yaw: 0, pitch: 0, fast: false, slow: false });
   }
   updateGifts(dt); updatePuffs(dt);
+  aimMark();
   // prompt
   const near = !riding && nearChimney();
   show('prompt', !!near);
@@ -453,6 +485,8 @@ function tick(dt: number) {
   else if (mode === 'play') {
     acc += dt;
     while (acc >= DT) { acc -= DT; playStep(DT); if (mode !== 'play') break; }
+    const fov = riding ? 62 + Math.max(0, sleigh.speed - 9) * 0.75 : 62;
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
     if (riding || sleigh.state === 'coming' && sleigh.arrived) placeCamera(dt, sleigh.x, sleigh.y, sleigh.z, 10, 2.0);
     else placeCamera(dt, player.x, player.y, player.z, 4.6, 1.55);
     poseSanta(dt);

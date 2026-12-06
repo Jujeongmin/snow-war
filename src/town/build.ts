@@ -81,23 +81,47 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
   const G = 260;
   const ground = new THREE.PlaneGeometry(G * 2, G * 2, 1, 1).rotateX(-Math.PI / 2);
   put(snow, ground, mat(0, 0, 0), 0xe3ebf5);
+  // street lines are where the roads cross; banks and tracks stop short of each crossing
+  const RW = 8, lines = [...new Set(t.roads.filter((r) => r.x1 - r.x0 > r.z1 - r.z0).map((r) => (r.z0 + r.z1) / 2))];
+  const doorX = (h: House) => { const n = Math.max(2, Math.floor(h.w / 2.6)); return h.cx - h.w / 2 + (Math.floor(n / 2) + 0.5) * (h.w / n); };
+  /** cut the stretch [a, b] by gaps (centre, half width) */
+  const cut = (a: number, b: number, gaps: [number, number][]) => {
+    let segs: [number, number][] = [[a, b]];
+    for (const [c, hw] of gaps) segs = segs.flatMap(([s0, s1]) => (c + hw <= s0 || c - hw >= s1) ? [[s0, s1] as [number, number]] : [[s0, c - hw], [c + hw, s1]].filter(([u, v]) => v - u > 0.6) as [number, number][]);
+    return segs;
+  };
   for (const r of t.roads) {
-    const w = r.x1 - r.x0, d = r.z1 - r.z0;
-    put(solid, BOX, mat((r.x0 + r.x1) / 2, 0.01, (r.z0 + r.z1) / 2, 0, 0, 0, w, 0.02, d), 0x8d97a8);
-    // the plough's banks along both kerbs
-    const along = w > d, L = along ? w : d;
+    const w = r.x1 - r.x0, d = r.z1 - r.z0, along = w > d;
+    // packed snow on the road, a shade darker in the middle where the cars go
+    put(solid, BOX, mat((r.x0 + r.x1) / 2, 0.01, (r.z0 + r.z1) / 2, 0, 0, 0, w, 0.02, d), 0x9aa5b7);
+    const c = along ? (r.z0 + r.z1) / 2 : (r.x0 + r.x1) / 2, lo = along ? r.x0 : r.z0, hi = along ? r.x1 : r.z1;
+    const cross: [number, number][] = lines.map((l) => [l, RW / 2 + 0.9]);
+    // the plough's banks along both kerbs, broken at crossings and where a front path comes out
     for (const s of [-1, 1]) {
-      const x = along ? (r.x0 + r.x1) / 2 : (s < 0 ? r.x0 : r.x1), z = along ? (s < 0 ? r.z0 : r.z1) : (r.z0 + r.z1) / 2;
-      roll(snow, x, 0.05, z, along ? 0 : Math.PI / 2, L, 0.55, 0.5, 0xeef3fa);
+      const kerb = c + s * RW / 2;
+      const gaps = [...cross];
+      for (const h of t.houses) {
+        if (along && Math.abs(h.cz + h.front * (h.d / 2 + 5.5) - kerb) < 3) gaps.push([doorX(h), 1.3]);
+      }
+      for (const [a, b] of cut(lo, hi, gaps)) {
+        const L = b - a, m = (a + b) / 2;
+        // tapered ends: the roll is a capsule, so the bank rounds off by itself
+        roll(snow, along ? m : kerb, 0.05, along ? kerb : m, along ? 0 : Math.PI / 2, L, 0.55, 0.45, 0xeef3fa);
+      }
+    }
+    // tyre tracks down each lane, faint, stopping at the crossings
+    for (const [a, b] of cut(lo, hi, lines.map((l) => [l, RW / 2]))) {
+      const L = b - a, m = (a + b) / 2;
+      for (const o of [-2.5, -1.3, 1.3, 2.5]) {
+        if (along) put(solid, BOX, mat(m, 0.022, c + o, 0, 0, 0, L, 0.01, 0.38), 0x8693a6);
+        else put(solid, BOX, mat(c + o, 0.022, m, 0, 0, 0, 0.38, 0.01, L), 0x8693a6);
+      }
     }
   }
-  // tyre tracks: darker stripes down each lane
-  for (const r of t.roads) {
-    const along = r.x1 - r.x0 > r.z1 - r.z0;
-    for (const o of [-2.6, -1.4, 1.4, 2.6]) {
-      if (along) put(solid, BOX, mat((r.x0 + r.x1) / 2, 0.022, (r.z0 + r.z1) / 2 + o, 0, 0, 0, r.x1 - r.x0, 0.01, 0.42), 0x6f7a8d);
-      else put(solid, BOX, mat((r.x0 + r.x1) / 2 + o, 0.022, (r.z0 + r.z1) / 2, 0, 0, 0, 0.42, 0.01, r.z1 - r.z0), 0x6f7a8d);
-    }
+  // a shovelled path from each front door to the street
+  for (const h of t.houses) {
+    const fz = h.cz + h.front * h.d / 2, kerb = h.cz + h.front * (h.d / 2 + 5.5), L = Math.abs(kerb - fz) - 0.9;
+    put(solid, BOX, mat(doorX(h), 0.015, (fz + kerb) / 2 + h.front * 0.45, 0, 0, 0, 1.3, 0.02, L), 0xb4bfcf);
   }
 
   // ---------------------------------------------------------------- houses
@@ -190,13 +214,18 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
 
   // ---------------------------------------------------------------- wish stars over chimneys
   const starGeo = (() => { const s = new THREE.Shape(); for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2 + Math.PI / 2, r = k % 2 ? 0.16 : 0.38; if (k) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return new THREE.ExtrudeGeometry(s, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 1 }).translate(0, 0, -0.05); })();
-  const starMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.78, 0.25).multiplyScalar(2.2), toneMapped: false });
-  const beamTex = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 64; const g = c.getContext('2d')!; const gr = g.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(255,220,140,0)'); gr.addColorStop(0.6, 'rgba(255,220,140,0.35)'); gr.addColorStop(1, 'rgba(255,220,140,0.8)'); g.fillStyle = gr; g.fillRect(0, 0, 4, 64); return new THREE.CanvasTexture(c); })();
-  const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const starMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.78, 0.25).multiplyScalar(1.5), toneMapped: false });
+  // the beam: a soft gold shaft that marks the house from afar and fades away as you come close, so it never washes
+  // out the roof you are standing on
+  const beamMat = new THREE.ShaderMaterial({
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    vertexShader: 'varying float vH; varying vec3 vW; varying vec3 vN; void main(){ vH = position.y / 16.0; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: 'varying float vH; varying vec3 vW; varying vec3 vN; void main(){ vec3 v = normalize(cameraPosition - vW); float rim = pow(abs(dot(v, vN)), 1.5); float near = smoothstep(7.0, 28.0, distance(cameraPosition, vW)); float a = (1.0 - vH) * (1.0 - vH) * rim * near * 0.42; gl_FragColor = vec4(vec3(1.0, 0.78, 0.36) * a, 1.0); }',
+  });
   for (const h of t.houses) {
     const g = new THREE.Group(); g.position.set(h.chimney.x, h.chimney.top, h.chimney.z); g.visible = false;
     const star = new THREE.Mesh(starGeo, starMat); star.position.y = 2.2; g.add(star);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 14, 12, 1, true).translate(0, 7, 0), beamMat); g.add(beam);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 16, 12, 1, true).translate(0, 8 + 0.6, 0), beamMat); g.add(beam);
     root.add(g); wishes.push(g);
   }
 
@@ -206,7 +235,6 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
     update(time, cam) {
       for (const w of wishes) if (w.visible) {
         const s = w.children[0]; s.rotation.y = time * 1.6; s.position.y = 2.2 + Math.sin(time * 2 + w.position.x) * 0.15;
-        const b = w.children[1]; b.rotation.y = Math.atan2(cam.position.x - w.position.x, cam.position.z - w.position.z);
       }
     },
   };

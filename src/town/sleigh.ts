@@ -7,41 +7,80 @@ import { floorAt } from './world.ts';
 const felt = (c: number, sheen = 0.8) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.9, sheen, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.5, 0.45, 0.4) });
 const gold = new THREE.MeshStandardMaterial({ color: 0xd9a43a, metalness: 0.85, roughness: 0.3 });
 
+/** a felt reindeer: deep chest and a white ruff, slim jointed legs, a long head with a soft muzzle, branching antlers,
+ *  a red collar of bells and a saddle pad. Legs pivot at shoulder/hip and knee so it can gallop through the air. */
 function reindeer(nose: boolean) {
   const g = new THREE.Group();
-  const fur = felt(0x8a5a36), light = felt(0xd8b98e), dark = felt(0x2a1a12, 0.3);
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.55, 4, 12).rotateX(Math.PI / 2), fur); body.position.y = 0.95; g.add(body);
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), light); belly.scale.set(1, 0.8, 1.5); belly.position.set(0, 0.86, 0.05); g.add(belly);
-  const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.35, 4, 10), fur); neck.position.set(0, 1.25, 0.42); neck.rotation.x = 0.6; g.add(neck);
-  const head = new THREE.Group(); head.position.set(0, 1.5, 0.56); g.add(head);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), fur); skull.scale.set(1, 0.95, 1.1); head.add(skull);
-  const muzzle = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.12, 4, 10).rotateX(Math.PI / 2), light); muzzle.position.set(0, -0.05, 0.17); head.add(muzzle);
-  const nm = nose ? new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.25, 0.2), toneMapped: false }) : dark;
-  const n = new THREE.Mesh(new THREE.SphereGeometry(nose ? 0.065 : 0.045, 12, 8), nm); n.position.set(0, -0.03, 0.31); head.add(n);
-  for (const s of [-1, 1]) {
-    const e = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), dark); e.position.set(s * 0.09, 0.05, 0.13); head.add(e);
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), fur); ear.scale.set(0.6, 1.4, 0.4); ear.position.set(s * 0.16, 0.08, -0.02); ear.rotation.z = -s * 1.0; head.add(ear);
-    // antlers: a curved tube with two tines
-    const c = new THREE.CatmullRomCurve3([new THREE.Vector3(s * 0.08, 0.12, -0.02), new THREE.Vector3(s * 0.18, 0.32, -0.08), new THREE.Vector3(s * 0.3, 0.46, -0.02), new THREE.Vector3(s * 0.36, 0.58, 0.08)]);
-    head.add(new THREE.Mesh(new THREE.TubeGeometry(c, 10, 0.025, 6), light));
-    for (const [a, b] of [[0.4, 0.2], [0.7, 0.16]]) {
-      const p = c.getPoint(a), q = p.clone().add(new THREE.Vector3(s * 0.04, b, 0.06));
-      head.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(p, q), 2, 0.018, 5), light));
+  const fur = felt(0x7a4a2c), light = felt(0xe6d2b0), cream = felt(0xf3ead8, 1), dark = felt(0x24160f, 0.3), bone = felt(0xd9c49c, 0.4);
+  const red = felt(0xb02420, 0.9);
+  const add = (m: THREE.Mesh, p: THREE.Object3D = g) => { p.add(m); return m; };
+  const S = (r: number, mt: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, seg = 14) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7)), mt); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; };
+  const body = new THREE.Group(); g.add(body);
+  // torso: chest, barrel and rump overlap into one soft shape
+  add(S(0.27, fur, 0, 1.02, 0.32, 1, 1.08, 1.05), body);
+  add(new THREE.Mesh(new THREE.CapsuleGeometry(0.235, 0.5, 6, 14).rotateX(Math.PI / 2), fur), body).position.set(0, 1.0, 0.0);
+  add(S(0.25, fur, 0, 1.03, -0.33, 1, 1.0, 1.0), body);
+  add(S(0.2, light, 0, 0.86, 0.02, 1.0, 0.7, 1.9), body); // pale belly
+  add(S(0.15, light, 0, 1.05, 0.5, 0.95, 1.2, 0.75), body); // the pale ruff on the chest
+  // neck, rising forward
+  const neck = add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 0.5, 12), fur), body); neck.position.set(0, 1.3, 0.5); neck.rotation.x = 0.55;
+  add(S(0.085, light, 0, 1.22, 0.6, 1, 1.5, 0.8), body);
+  // head
+  const head = new THREE.Group(); head.position.set(0, 1.55, 0.66); body.add(head);
+  add(S(0.15, fur, 0, 0, 0, 0.95, 0.92, 1.2), head);
+  const muz = add(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.115, 0.22, 12).rotateX(Math.PI / 2), light), head); muz.position.set(0, -0.06, 0.2); muz.rotation.x = 0.18;
+  add(S(0.088, light, 0, -0.085, 0.31, 1.05, 0.85, 0.9), head);
+  const nm = nose ? new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.3, 0.22), toneMapped: false }) : dark;
+  add(S(nose ? 0.06 : 0.045, nm, 0, -0.06, 0.39, 1.15, 0.9, 0.9), head);
+  if (nose) {
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xff3a2a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    glow.scale.setScalar(0.42); glow.position.set(0, -0.06, 0.42); head.add(glow);
+  }
+  const eyeHi = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  for (const sd of [-1, 1]) {
+    add(S(0.032, dark, sd * 0.1, 0.04, 0.1), head);
+    add(S(0.009, eyeHi, sd * 0.118, 0.055, 0.122, 1, 1, 1, 6), head);
+    // ears: soft leaves angled out and back
+    const ear = add(S(0.07, fur, sd * 0.15, 0.09, -0.06, 0.45, 1.25, 0.32), head); ear.rotation.set(-0.3, sd * 0.4, -sd * 1.05);
+    add(S(0.05, light, sd * 0.155, 0.09, -0.045, 0.3, 1.0, 0.2), head).rotation.copy(ear.rotation);
+    // antlers: a main beam that sweeps back, up and forward, a brow tine and three tines off the top
+    const c = new THREE.CatmullRomCurve3([new THREE.Vector3(sd * 0.07, 0.12, -0.05), new THREE.Vector3(sd * 0.17, 0.3, -0.16), new THREE.Vector3(sd * 0.3, 0.5, -0.12), new THREE.Vector3(sd * 0.38, 0.66, 0.02), new THREE.Vector3(sd * 0.4, 0.76, 0.16)]);
+    add(new THREE.Mesh(new THREE.TubeGeometry(c, 16, 0.024, 6), bone), head);
+    add(S(0.026, bone, c.getPoint(1).x, c.getPoint(1).y, c.getPoint(1).z), head);
+    const tines: [number, number, number, number][] = [[0.12, 0.02, 0.06, 0.16], [0.5, 0.02, 0.16, 0.1], [0.68, 0.0, 0.17, 0.12], [0.84, -0.03, 0.12, 0.13]];
+    for (const [u, ox, oy, oz] of tines) {
+      const p0 = c.getPoint(u), p1 = p0.clone().add(new THREE.Vector3(sd * ox, oy, oz)), pm = p0.clone().lerp(p1, 0.5).add(new THREE.Vector3(0, 0.02, -0.01));
+      add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p0, pm, p1), 5, 0.016, 5), bone), head);
     }
   }
-  const legs: THREE.Group[] = [];
-  for (const [x, z] of [[-0.13, 0.32], [0.13, 0.32], [-0.13, -0.32], [0.13, -0.32]]) {
-    const pv = new THREE.Group(); pv.position.set(x, 0.9, z); g.add(pv);
-    const l = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.55, 3, 8), fur); l.position.y = -0.38; pv.add(l);
-    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.08, 8), dark); hoof.position.y = -0.72; pv.add(hoof);
-    legs.push(pv);
+  // collar with bells, a strap round the girth and a red saddle pad
+  const collar = add(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 8, 20), red), body); collar.position.set(0, 1.22, 0.58); collar.rotation.x = Math.PI / 2 + 0.55;
+  for (let k = -1; k <= 1; k++) { const b = add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), gold), body); b.position.set(k * 0.11, 1.08 - Math.abs(k) * 0.02 + 0.02, 0.66 - Math.abs(k) * 0.05); }
+  const girth = add(new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.03, 6, 22), red), body); girth.position.set(0, 1.0, 0.12);
+  const pad = add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.34), red), body); pad.position.set(0, 1.26, 0.08);
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.36), gold), body).position.set(0, 1.24, 0.08);
+  // tail: a little white flag
+  add(S(0.07, cream, 0, 1.12, -0.58, 0.8, 1.2, 0.7), body).rotation.x = -0.6;
+  // legs: upper (thick) from the shoulder or hip, a knee, a slim lower leg, a pale tuft and a hoof
+  const legs: { up: THREE.Group; low: THREE.Group; front: boolean }[] = [];
+  for (const [x, z, front] of [[-0.13, 0.36, true], [0.13, 0.36, true], [-0.14, -0.36, false], [0.14, -0.36, false]] as [number, number, boolean][]) {
+    const up = new THREE.Group(); up.position.set(x, 0.98, z); body.add(up);
+    const th = add(new THREE.Mesh(new THREE.CapsuleGeometry(front ? 0.075 : 0.095, 0.2, 4, 10), fur), up); th.position.y = -0.14;
+    const low = new THREE.Group(); low.position.y = -0.3; up.add(low);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 0.28, 8), fur), low).position.y = -0.14;
+    add(S(0.05, cream, 0, -0.29, 0, 1, 0.8, 1, 8), low);
+    const hoof = add(new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.056, 0.07, 10), dark), low); hoof.position.y = -0.34;
+    legs.push({ up, low, front });
   }
-  const tail = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), light); tail.position.set(0, 1.08, -0.6); g.add(tail);
-  // harness: a red band with a gold bell
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 6, 16), felt(0xa8231f)); band.position.set(0, 0.97, 0.22); g.add(band);
-  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), gold); bell.position.set(0, 0.68, 0.24); g.add(bell);
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
-  return { g, legs, head };
+  return { g, body, legs, head };
+}
+let _glow: THREE.Texture | null = null;
+function glowTex() {
+  if (_glow) return _glow;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!;
+  const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return (_glow = new THREE.CanvasTexture(c));
 }
 
 function sleighBody() {
@@ -87,11 +126,23 @@ export class Sleigh {
     this.town = town;
     const body = sleighBody(); this.root.add(body);
     this.seat.position.set(0, 0.42, -0.45); this.root.add(this.seat);
-    // harness reins from the sleigh to the front pair
-    const pairs: [number, number][] = [[-0.45, 2.6], [0.45, 2.6], [-0.45, 4.2], [0.45, 4.2]];
-    pairs.forEach(([x, z], i) => { const r = reindeer(i === 2); r.g.position.set(x, -0.2, z); r.g.scale.setScalar(0.85); this.root.add(r.g); this.team.push(r); });
-    const reinGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.3, 0.6, 1.0), new THREE.Vector3(-0.45, 0.62, 4.2), new THREE.Vector3(0.3, 0.6, 1.0), new THREE.Vector3(0.45, 0.62, 4.2)]);
-    this.root.add(new THREE.LineSegments(reinGeo, new THREE.LineBasicMaterial({ color: 0x3a1a10 })));
+    // the team: two pairs, Rudolph out in front; traces from the sleigh up the line
+    const spots: [number, number, boolean][] = [[-0.5, 2.5, false], [0.5, 2.5, false], [-0.5, 4.05, false], [0.5, 4.05, false], [0, 5.6, true]];
+    spots.forEach(([x, z, nose]) => { const r = reindeer(nose); r.g.position.set(x, -0.2, z); r.g.scale.setScalar(0.85); this.root.add(r.g); this.team.push(r); });
+    const leather = felt(0x3a1a10, 0.2);
+    const strap = (a: THREE.Vector3, b: THREE.Vector3) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 5).translate(0, 0.5, 0).rotateX(Math.PI / 2), leather);
+      m.position.copy(a); m.lookAt(b); m.scale.z = a.distanceTo(b); this.root.add(m);
+    };
+    const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    for (const s of [-1, 1]) {
+      strap(V3(s * 0.32, 0.62, 1.15), V3(s * 0.5, 0.65, 2.35)); // shafts to the first pair
+      strap(V3(s * 0.5, 0.65, 2.85), V3(s * 0.5, 0.65, 3.9)); // first pair to the second
+      strap(V3(s * 0.5, 0.65, 4.4), V3(s * 0.08, 0.65, 5.45)); // second pair to Rudolph
+      strap(V3(s * 0.18, 0.95, -0.2), V3(s * 0.5, 1.0, 2.9)); // reins in Santa's hands
+    }
+    // a swingletree bar across the front of the sleigh
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 6).rotateZ(Math.PI / 2), gold); bar.position.set(0, 0.62, 1.15); this.root.add(bar);
     this.root.visible = false; scene.add(this.root);
     // a trail of sparkles from the runners
     const N = 220; this.trailPos = new Float32Array(N * 3); this.trailAge = new Float32Array(N).fill(9);
@@ -121,7 +172,7 @@ export class Sleigh {
   /** Santa jumped off: fly on and away */
   leave() { this.state = 'leaving'; this.t = 0; }
 
-  update(dt: number, time: number, ctl: { yaw: number; pitch: number; fast: boolean; slow: boolean }) {
+  update(dt: number, time: number, ctl: { yaw: number; pitch: number; fast: boolean; slow: boolean; up?: boolean; down?: boolean }) {
     const P = new THREE.Vector3();
     if (this.state === 'coming') {
       this.t += dt / 1.25;
@@ -132,15 +183,16 @@ export class Sleigh {
       this.x = P.x; this.y = P.y; this.z = P.z; this.pitch = 0.2 * u;
       this.speed = 14;
     } else if (this.state === 'flying') {
-      // steer towards where the camera looks; climb and dive with it
+      // steer towards where the camera looks (A/D turn the view, so they steer too); the nose follows the view up and
+      // down around a level cruise, Space climbs and C dives on top of that
       let a = ctl.yaw - this.yaw; a = Math.atan2(Math.sin(a), Math.cos(a));
-      const turn = Math.max(-1.6, Math.min(1.6, a * 2.2));
+      const turn = Math.max(-2.1, Math.min(2.1, a * 3.4));
       this.yaw += turn * dt;
-      this.roll += (-turn * 0.35 - this.roll) * Math.min(1, dt * 4);
-      const tp = Math.max(-0.55, Math.min(0.6, -ctl.pitch * 1.2 - 0.12));
-      this.pitch += (tp - this.pitch) * Math.min(1, dt * 2.5);
-      const target = ctl.fast ? 24 : ctl.slow ? 8 : 15;
-      this.speed += (target - this.speed) * Math.min(1, dt * 1.5);
+      this.roll += (-turn * 0.42 - this.roll) * Math.min(1, dt * 5);
+      const tp = Math.max(-0.6, Math.min(0.65, (ctl.pitch + 0.3) * 1.35 + (ctl.up ? 0.5 : 0) - (ctl.down ? 0.5 : 0)));
+      this.pitch += (tp - this.pitch) * Math.min(1, dt * 3.2);
+      const target = ctl.fast ? 26 : ctl.slow ? 7 : 15;
+      this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 1.6 : 2.4));
       this.vx = Math.sin(this.yaw) * Math.cos(this.pitch) * this.speed;
       this.vz = Math.cos(this.yaw) * Math.cos(this.pitch) * this.speed;
       this.vy = Math.sin(this.pitch) * this.speed;
@@ -162,10 +214,18 @@ export class Sleigh {
       this.root.position.set(this.x, this.y, this.z);
       this.root.rotation.set(0, 0, 0); this.root.rotateY(this.yaw); this.root.rotateX(-this.pitch); this.root.rotateZ(this.roll);
       // gallop through the air
+      // a flying gallop: forelegs reach and tuck, hind legs drive back; the body rocks and the head nods with it
+      const pace = 6 + Math.min(1, this.speed / 24) * 5;
       this.team.forEach((r, i) => {
-        const ph = time * 9 + i * 0.7;
-        r.legs.forEach((l, j) => { l.rotation.x = Math.sin(ph + (j < 2 ? 0 : Math.PI)) * 0.7; });
-        r.g.position.y = -0.2 + Math.sin(ph * 2) * 0.05; r.head.rotation.x = Math.sin(ph) * 0.1;
+        const ph = time * pace + i * 0.9;
+        r.legs.forEach((l, j) => {
+          const q = ph + (j % 2) * 0.35;
+          // forelegs reach forward and fold up under the chest; hind legs stretch out behind and kick
+          if (l.front) { l.up.rotation.x = -0.95 - Math.sin(q) * 0.45; l.low.rotation.x = 0.9 + Math.max(0, Math.sin(q + 0.6)) * 1.2; }
+          else { l.up.rotation.x = 0.85 + Math.sin(q + Math.PI) * 0.45; l.low.rotation.x = 0.15 + Math.max(0, Math.sin(q + Math.PI + 0.8)) * 0.6; }
+        });
+        r.body.rotation.x = Math.sin(ph) * 0.07; r.g.position.y = -0.2 + Math.sin(ph + 1.2) * 0.06;
+        r.head.rotation.x = -Math.sin(ph) * 0.12;
       });
       // sparkles
       for (let k = 0; k < 3; k++) {
