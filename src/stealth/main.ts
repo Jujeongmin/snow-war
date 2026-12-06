@@ -13,6 +13,7 @@ import { FirstPerson } from './fp.ts';
 import { Sfx } from './sfx.ts';
 import { Input } from './input.ts';
 import { LINES } from './script.ts';
+import { Coach, type Skill } from './coach.ts';
 import type { Line, LineId } from './script.ts';
 import { rankRun, nickname, setNickname, online } from './rank.ts';
 import { drawBriefing, drawMap } from './screen.ts';
@@ -52,6 +53,7 @@ const dog = new DogView(scene), kid = new KidView(scene, sim);
 const fp = new FirstPerson(cam);
 const sfx = new Sfx();
 const input = new Input(canvas);
+const coach = new Coach(input);
 
 // the plush Santa for the cut scenes (meshed in a worker while the title is up)
 const STEP = MOBILE ? 0.026 : 0.02, SCALE = 0.4;
@@ -124,10 +126,6 @@ function setMode(m: Mode) {
   if (m !== 'enter' && m !== 'caught' && m !== 'exit') caption(null);
 }
 
-$('ctlHelp').innerHTML = input.touch
-  ? '왼쪽 엄지로 이동, 오른쪽을 끌어 시점. 버튼으로 웅크리기 · 사용(길게) · 던지기(누르고 놓기) · 도면.<br>헤드폰 권장.'
-  : '<kbd>WASD</kbd> 이동 &nbsp; <kbd>마우스</kbd> 시점 &nbsp; <kbd>C</kbd> 웅크리기 &nbsp; <kbd>Shift</kbd> 달리기 &nbsp; <kbd>E</kbd> 길게 사용<br><kbd>좌클릭</kbd> 누르고 놓아 눈덩이 &nbsp; <kbd>Tab</kbd> 노트북 도면 &nbsp; <kbd>Esc</kbd> 일시 정지 &nbsp; 헤드폰 권장';
-
 // buttons
 $('go').addEventListener('click', () => { sfx.start(); sfx.ui(); startBriefing(); });
 $('again').addEventListener('click', () => { sfx.ui(); restart(true); });
@@ -152,6 +150,7 @@ function applySettings() {
 $('sSens').addEventListener('input', (e) => { SET.sens = Number((e.target as HTMLInputElement).value); applySettings(); });
 $('sVol').addEventListener('input', (e) => { SET.vol = Number((e.target as HTMLInputElement).value); applySettings(); });
 $('sSub').addEventListener('click', () => { SET.sub = !SET.sub; applySettings(); });
+$('sTut').addEventListener('click', (e) => { coach.forget(); (e.target as HTMLElement).textContent = '다음 판부터 다시 안내'; });
 $('sQ').addEventListener('click', (e) => { const q = (e.target as HTMLElement).dataset.q; if (q) { SET.q = Number(q); applySettings(); } });
 applySettings();
 function openSettings() { $('pauseH').textContent = '설정'; show('pauseBtns', false); show('pause', true); show('title', false); }
@@ -237,8 +236,12 @@ function startPlay() {
   ($('vign') as HTMLElement).style.background = '';
   setFade(false, 700);
   input.lock();
-  radio.say('inside', Infinity);
-  setTimeout(() => { if (mode === 'play') radio.say('dog', Infinity); }, 7000);
+  coach.clear(); Object.assign(tut, { i: 0, w: 0, asked: false, dist: 0, yaw: 0, lastYaw: input.yaw, px: sim.me.x, pz: sim.me.z });
+  tut.on = BEATS.some((b) => !coach.has(b.skill));
+  if (!tut.on) {
+    radio.say('inside', Infinity);
+    setTimeout(() => { if (mode === 'play') radio.say('dog', Infinity); }, 7000);
+  }
   objFlash = true;
 }
 function resetProps() {
@@ -374,14 +377,16 @@ function playStep(): StealthInput {
   input.poll();
   const pr = input.take();
   if (pr.has('crouch')) crouchToggle = !crouchToggle;
-  if (pr.has('laptop') || pr.has('map')) { lapOpen = !lapOpen; fp.lapWant = lapOpen ? 1 : 0; if (lapOpen) radio.say('laptop'); }
+  if (pr.has('crouch')) coach.did('crouch');
+  if (pr.has('laptop') || pr.has('map')) { lapOpen = !lapOpen; fp.lapWant = lapOpen ? 1 : 0; if (lapOpen) { radio.say('laptop'); coach.did('laptop'); } }
   if (pr.has('back') && input.touch) pause();
   const p = input.pad, yaw = input.yaw;
   const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -Math.cos(yaw), rz = Math.sin(yaw);
   let mx = rx * p.mx + fx * p.my, mz = rz * p.mx + fz * p.my;
   if (lapOpen) { mx *= 0.55; mz *= 0.55; }
   const tossing = pr.has('toss') && sim.snow > 0 && !lapOpen;
-  if (tossing) fp.toss();
+  if (tossing) { fp.toss(); coach.did('snow'); }
+  if (p.run && !crouchToggle && Math.hypot(p.mx, p.my) > 0.5) coach.did('run');
   return { mx, mz, yaw, pitch: input.pitch, crouch: crouchToggle, run: p.run && !crouchToggle && !lapOpen, use: p.use && !lapOpen, toss: tossing, glow: fp.lapK > 0.6 ? 1 : 0 };
 }
 
@@ -392,16 +397,19 @@ function onEvents(evs: Ev[]) {
       case 'squeak': sfx.squeak(lv.squeakers.find((q) => q.id === e.id)?.kind ?? 'duck'); radio.say('squeak'); noisePulse(7); break;
       case 'toss': sfx.toss(); break;
       case 'splat': sfx.splat(Math.hypot(e.x - sim.me.x, e.z - sim.me.z)); break;
-      case 'heard': if (e.who === 'dog') { radio.say('heard', 30); if (sim.stats.tossed === 0 && sim.snow > 0) setTimeout(() => radio.say('snow'), 2500); } break;
+      case 'heard': if (e.who === 'dog') { radio.say('heard', 30); coach.need('crouch'); if (sim.stats.tossed === 0 && sim.snow > 0) setTimeout(() => { radio.say('snow'); if (mode === 'play' && sim.snow > 0) coach.need('snow', true); }, 2500); } break;
       case 'kidStir': sfx.rustle(); radio.say('stir', 20); break;
       case 'kidWake': sfx.rustle(); radio.say('awake', 10, true); break;
       case 'kidSleep': radio.say('asleep', 10); break;
       case 'crunch': sfx.crunch(); break;
       case 'useStart': if (e.id === 'cookies') radio.say('cookies'); break;
       case 'used':
-        sfx.place();
+        sfx.place(); coach.did('use');
         if (e.id === 'tree') { house.props.gift.visible = true; radio.say('gift'); sfx.sting('good'); objFlash = true; }
-        if (e.id === 'stocking') { house.props.stocking.visible = false; house.props.stockingFull.visible = true; radio.say('stocking'); sfx.sting('good'); objFlash = true; }
+        if (e.id === 'stocking') {
+          house.props.stocking.visible = false; house.props.stockingFull.visible = true; radio.say('stocking'); sfx.sting('good'); objFlash = true;
+          if (!coach.has('run')) setTimeout(() => { if (mode === 'play' && sim.kid.state !== 'awake') { radio.say('tRun'); coach.need('run'); } }, 3500);
+        }
         if (e.id === 'cookies') { house.props.cookies.visible = false; house.props.milk.scale.y = 0.15; }
         break;
       case 'caught': startCaught(e.by); break;
@@ -461,7 +469,7 @@ function hud() {
   if (u && !lapOpen) {
     pr.classList.remove('hide');
     const verb = u.id === 'tree' ? '선물 두기' : u.id === 'stocking' ? '양말 채우기' : u.id === 'cookies' ? '쿠키 먹기' : '굴뚝으로 나가기';
-    $('promptT').textContent = verb;
+    $('promptT').textContent = coach.has('use') ? verb : verb + ' · 길게';
     const k = sim.using === u.id ? Math.min(1, sim.useT / u.hold) : 0;
     ($('ring') as unknown as SVGCircleElement).style.strokeDashoffset = String(69.1 * (1 - k));
   } else pr.classList.add('hide');
@@ -504,6 +512,33 @@ function titleCam(t: number) {
   fp.root.visible = false;
 }
 
+// ------------------------------------------------------------------------------------------------ tutorial
+// one control at a time, when the house first asks for it (coach.ts)
+// The first night opens as a guided sequence: Tinsel asks for one thing, the card shows the control, and the next
+// step waits until it is done. Doing a step early just skips it. Later lessons come with the story (snow: the dog
+// hears you; use: the tree; run: the way back).
+const BEATS: { skill: Skill; line: LineId; wait: number }[] = [
+  { skill: 'look', line: 'tLook', wait: 0.8 },
+  { skill: 'crouch', line: 'tCrouch', wait: 0.6 },
+  { skill: 'move', line: 'tMove', wait: 0.5 },
+  { skill: 'laptop', line: 'tMap', wait: 5 },
+];
+const tut = { on: false, i: 0, w: 0, asked: false, dist: 0, yaw: 0, lastYaw: 0, px: 0, pz: 0 };
+function teach(dt: number) {
+  const m = sim.me;
+  tut.dist += Math.hypot(m.x - tut.px, m.z - tut.pz); tut.px = m.x; tut.pz = m.z;
+  let dy = input.yaw - tut.lastYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); tut.yaw += Math.abs(dy); tut.lastYaw = input.yaw;
+  if (tut.dist > 1.5) coach.did('move');
+  if (tut.yaw > 1.2) coach.did('look');
+  if (!tut.on) return;
+  const b = BEATS[tut.i];
+  if (!b) { tut.on = false; return; }
+  if (coach.has(b.skill)) { tut.i++; tut.w = 0; tut.asked = false; return; }
+  tut.w += dt;
+  if (!tut.asked && tut.w > b.wait && !radio.talking) { radio.say(b.line, 0); tut.asked = true; }
+  if (tut.asked) coach.need(b.skill, false, true);
+}
+
 // ------------------------------------------------------------------------------------------------ loop
 let last = performance.now(), T = 0;
 function frame(now: number) {
@@ -543,7 +578,7 @@ function tick(dt: number) {
       fp.update(dt, T, { speed: sp, crouch: m.crouch, yaw: input.yaw, hasBall: sim.snow > 0, using: sim.using ? 1 : 0, aiming: input.pad.aim && sim.snow > 0 && !lapOpen });
       aimPreview(input.pad.aim && sim.snow > 0 && !lapOpen);
       if (fp.lapK > 0.5) { mapT -= dt; if (mapT <= 0) { mapT = 0.1; drawMap(fp.screen, sim, T); } }
-      hud();
+      hud(); teach(dt);
       const fire = Math.max(0, 1 - Math.hypot(m.x + 6.3, m.z, m.y) / 4);
       sfx.update(dt, fire, Math.max(sim.dog.sus, sim.kid.sus, sim.kid.state === 'awake' ? 0.4 : 0));
       if (sim.dog.state === 'sniff' && Math.random() < dt * 2) sfx.sniff();
@@ -552,6 +587,7 @@ function tick(dt: number) {
   else if (mode === 'exit') exitUpdate(dt);
   else if (mode === 'result') { if (sim.phase === 'done') exitUpdate(dt); }
   if (mode !== 'play') aimPreview(false);
+  coach.update(dt, mode !== 'play' || lapOpen);
   if (mode !== 'enter' && mode !== 'caught' && mode !== 'exit' && mode !== 'result' && santa) santa.root.visible = false;
   // the dog and the girl keep living in every mode
   if (mode !== 'pause') {
