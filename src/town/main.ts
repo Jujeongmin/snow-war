@@ -21,10 +21,11 @@ import type { Animator } from '../santa/anim.ts';
 import { optimizeSanta, furLod } from '../render/characters.ts';
 import { Intro } from './intro.ts';
 import { Sound } from './sound.ts';
+import { Tutor } from './tutor.ts';
 
 declare global { interface Window { __t: any } }
 const CAP = new URLSearchParams(location.search).has('cap');
-const MOBILE = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
+const MOBILE = new URLSearchParams(location.search).has('mobile') || matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
 const $ = (id: string) => document.getElementById(id)!;
 
 // ------------------------------------------------------------------------------------------------ renderer
@@ -125,9 +126,37 @@ function updateGifts(dt: number) {
     const fl = floorAt(town, g.x, g.z, g.y + 0.3);
     if (g.y - 0.18 <= fl || filled(town, g.x, g.z, g.y - 0.15, g.y + 0.15)) {
       g.y = Math.max(fl + 0.18, g.y); g.m.position.y = g.y; g.dead = 0; g.m.rotation.set(0, g.m.rotation.y, 0);
-      sound.thud(); popup('빗나감', '', true);
+      sound.thud(); popup('빗나감', '', true); tutor.on('miss');
     }
   }
+}
+
+// aim assist: a present thrown roughly at a star curves in; one dropped from the sleigh near enough is nudged onto it
+function assistToss(x: number, y: number, z: number, fx: number, fz: number): [number, number, number] | null {
+  const fl = Math.hypot(fx, fz) || 1;
+  let best: [number, number, number] | null = null, bestA = 0.38;
+  for (const h of wishes) {
+    const c = h.chimney, dx = c.x - x, dz = c.z - z, d = Math.hypot(dx, dz);
+    if (d < 2.5 || d > 24) continue;
+    const a = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / (d * fl))));
+    if (a > bestA) continue;
+    bestA = a;
+    const tt = 0.45 + d * 0.055, dy = c.top + 0.05 - y;
+    best = [dx / tt, (dy + 9 * tt * tt) / tt, dz / tt];
+  }
+  return best;
+}
+function assistDrop(x: number, y: number, z: number, vx: number, vy: number, vz: number): [number, number] | null {
+  const R = tutor.active ? 9 : 6;
+  let best: [number, number] | null = null, bestE = R;
+  for (const h of wishes) {
+    const c = h.chimney, dy = c.top + 0.05 - y;
+    if (dy > -0.5) continue;
+    const t = (vy + Math.sqrt(vy * vy - 36 * dy)) / 18; // 18 m/s² on presents
+    const ex = c.x - (x + vx * t), ez = c.z - (z + vz * t), e = Math.hypot(ex, ez);
+    if (e < bestE) { bestE = e; best = [vx + ex / t, vz + ez / t]; }
+  }
+  return best;
 }
 
 // ------------------------------------------------------------------------------------------------ wishes, score
@@ -154,7 +183,8 @@ function deliver(h: House, how: 'hand' | 'toss' | 'air') {
   popup(`+${pts}`, how === 'air' ? '썰매에서 명중' : how === 'toss' ? '지붕에서 골인' : '굴뚝 배달');
   sound.deliver(combo);
   puff(h.chimney.x, h.chimney.top + 0.3, h.chimney.z);
-  setTimeout(() => { if (mode === 'play') lightWish(h); }, 2500);
+  if (tutor.active) tutor.on(how, h);
+  else setTimeout(() => { if (mode === 'play' && !tutor.active) lightWish(h); }, 2500);
   hud(true);
 }
 function popup(big: string, small: string, miss = false) {
@@ -193,6 +223,7 @@ function hud(bump = false) {
   cb.classList.toggle('hide', combo < 2 || comboT <= 0); cb.textContent = `콤보 x${mult % 1 ? mult.toFixed(1) : mult}`;
   if (bump) { cb.classList.remove('pop'); void cb.offsetWidth; cb.classList.add('pop'); }
   $('wishN').textContent = String(wishes.length);
+  show('clock', !tutor.active); show('gifts', !tutor.active);
   const k = Math.min(1, nightT / NIGHT), mins = 23 * 60 + Math.floor(k * 360);
   $('clockT').textContent = `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
   ($('clockB') as HTMLElement).style.width = (k * 100).toFixed(1) + '%';
@@ -248,6 +279,29 @@ const intro = new Intro({ scene, cam, town, sleigh, sound, getSanta: () => santa
 function caption(small: string | null, big = '') { const c = $('caption'); if (!small) { c.classList.add('hide'); return; } c.innerHTML = `<small></small><b></b>`; (c.firstChild as HTMLElement).textContent = small; (c.lastChild as HTMLElement).textContent = big; c.classList.remove('hide'); }
 function subtitle(who: string | null, text = '') { const c = $('sub'); if (!who) { c.classList.add('hide'); return; } c.innerHTML = '<em></em><span></span>'; (c.firstChild as HTMLElement).textContent = who; (c.lastChild as HTMLElement).textContent = text; c.classList.remove('hide'); }
 
+// radio lines during play fade on their own
+let subT = 0;
+function say(who: string | null, text = '', dur = 4) { subtitle(who, text); subT = who ? dur : 0; }
+function card(keys: { k: string; t: string; tk?: string; btn?: string }[] | null) {
+  const el = $('card');
+  document.querySelectorAll('.tbtn.teach').forEach((b) => b.classList.remove('teach'));
+  if (!keys) { el.classList.add('hide'); return; }
+  el.innerHTML = '';
+  for (const k of keys) {
+    const row = document.createElement('div');
+    const kb = document.createElement('kbd'); kb.textContent = input.touch ? (k.tk ?? k.k) : k.k;
+    const tx = document.createElement('span'); tx.textContent = k.t;
+    row.append(kb, tx); el.appendChild(row);
+    if (input.touch && k.btn) $(k.btn).classList.add('teach');
+  }
+  el.classList.remove('hide'); el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
+}
+const tutor = new Tutor({
+  say: (w, t, d) => say(w, t, d), card,
+  light: (h) => { for (const w of wishes) view.setWish(w.i, false); wishes = h ? [h] : []; if (h) view.setWish(h.i, true); },
+  finish: () => { for (const w of wishes) view.setWish(w.i, false); wishes = []; nightT = 0; for (let k = 0; k < 9; k++) lightWish(); hud(true); },
+});
+
 function setMode(m: Mode) {
   mode = m;
   show('hud', m === 'play'); show('title', m === 'title'); show('end', m === 'end'); show('tb', m === 'play' && input.touch); show('stick', m === 'play' && input.touch);
@@ -256,6 +310,7 @@ function setMode(m: Mode) {
   input.lookWanted = m === 'play';
   if (m !== 'play') input.unlock();
   if (m !== 'intro') { caption(null); subtitle(null); }
+  if (m !== 'play') card(null);
 }
 $('go').addEventListener('click', () => { sound.start(); startIntro(); });
 $('again').addEventListener('click', () => { sound.start(); startPlay(); });
@@ -266,13 +321,16 @@ function startIntro() {
   const f = $('fade'); f.style.opacity = '1';
   setTimeout(() => { setMode('intro'); intro.start(); f.style.opacity = '0'; }, 500);
 }
-function startPlay(from?: { x: number; z: number; y?: number; yaw: number }) {
+function startPlay(from?: { x: number; z: number; y?: number; yaw: number }, teach = false) {
   const s = from ?? { x: town.spawn.x, z: town.spawn.z, yaw: town.spawn.yaw };
   player.place(s.x, s.z, s.yaw); if (from?.y !== undefined) player.y = from.y;
   input.yaw = s.yaw; input.pitch = -0.28;
   for (const h of wishes) view.setWish(h.i, false);
   wishes = []; score = 0; delivered = 0; combo = 0; comboT = 0; nightT = 0; best = { air: 0, toss: 0, hand: 0 };
-  for (let k = 0; k < 9; k++) lightWish();
+  nightSaid.clear();
+  if (teach) tutor.begin(town, player.x, player.z);
+  else { tutor.active = false; for (let k = 0; k < 9; k++) lightWish(); }
+  lastP.x = player.x; lastP.z = player.z; lastP.yaw = input.yaw; lastP.pitch = input.pitch;
   riding = false; sleigh.state = 'away'; sleigh.root.visible = false;
   if (santa) { santa.anim.reset(); santa.root.visible = true; }
   setMode('play'); hud(); input.lock();
@@ -289,7 +347,7 @@ function endNight() {
 function nearChimney(): House | null {
   for (const h of wishes) {
     const c = h.chimney;
-    if (Math.hypot(player.x - c.x, player.z - c.z) < c.r + 1.1 && player.y > c.top - 2.4) return h;
+    if (Math.hypot(player.x - c.x, player.z - c.z) < c.r + 1.7 && player.y > c.top - 3.2 && player.y < c.top + 1.5) return h;
   }
   return null;
 }
@@ -298,11 +356,17 @@ function playStep(dt: number) {
   input.poll();
   const pr = input.take();
   if (pr.has('back') && input.touch) { /* no pause on touch yet */ }
-  nightT += dt; comboT = Math.max(0, comboT - dt); if (comboT <= 0) combo = 0;
+  if (!tutor.active) nightT += dt;
+  radioNight();
+  comboT = Math.max(0, comboT - dt); if (comboT <= 0) combo = 0;
   if (nightT >= NIGHT) { endNight(); return; }
   if (riding) {
     sleigh.update(dt, T, { yaw: input.yaw, pitch: input.pitch, fast: input.my > 0.3 || input.sprint, slow: input.my < -0.3 });
-    if (pr.has('drop')) launchGift(sleigh.x, sleigh.y - 0.2, sleigh.z, sleigh.vx * 0.92, sleigh.vy * 0.5 - 1, sleigh.vz * 0.92, 'air');
+    if (pr.has('drop')) {
+      const gx = sleigh.x, gy = sleigh.y - 0.2, gz = sleigh.z, vy = sleigh.vy * 0.5 - 1;
+      const as = assistDrop(gx, gy, gz, sleigh.vx * 0.92, vy, sleigh.vz * 0.92);
+      launchGift(gx, gy, gz, as ? as[0] : sleigh.vx * 0.92, vy, as ? as[1] : sleigh.vz * 0.92, 'air');
+    }
     if (pr.has('sleigh') || pr.has('jump')) {
       // hop out, keeping some of the sleigh's speed
       riding = false; sleigh.leave();
@@ -324,8 +388,10 @@ function playStep(dt: number) {
     else if (pr.has('drop')) {
       // lob a present where the camera looks
       const cp = Math.cos(input.pitch), fx = Math.sin(input.yaw) * cp, fz = Math.cos(input.yaw) * cp, fy = Math.sin(input.pitch);
-      const v = 10.5;
-      launchGift(player.x + fx * 0.5, player.y + 1.4, player.z + fz * 0.5, fx * v + player.vx * 0.5, fy * v + 5.2, fz * v + player.vz * 0.5, 'toss');
+      const v = 10.5, gx = player.x + fx * 0.5, gy = player.y + 1.4, gz = player.z + fz * 0.5;
+      const as = assistToss(gx, gy, gz, fx, fz);
+      if (as) launchGift(gx, gy, gz, as[0], as[1], as[2], 'toss');
+      else launchGift(gx, gy, gz, fx * v + player.vx * 0.5, fy * v + 5.2, fz * v + player.vz * 0.5, 'toss');
       santa?.anim.throw(); player.yaw = input.yaw;
     }
     if (pr.has('sleigh') && sleigh.state === 'away') { sleigh.call(player.x, player.y, player.z, input.yaw); sound.bells(true); }
@@ -338,9 +404,25 @@ function playStep(dt: number) {
   updateGifts(dt); updatePuffs(dt);
   // prompt
   const near = !riding && nearChimney();
-  show('prompt', !!near || (!riding && sleigh.state === 'away' && T < 25 && false));
+  show('prompt', !!near);
   if (near) { $('promptK').textContent = input.touch ? '넣기' : 'E'; $('promptT').textContent = '굴뚝에 선물 넣기'; }
+  if (tutor.active) {
+    const fx = riding ? sleigh.x : player.x, fy = riding ? sleigh.y : player.y, fz = riding ? sleigh.z : player.z;
+    const moved = riding ? 0 : Math.hypot(player.x - lastP.x, player.z - lastP.z);
+    const looked = Math.abs(input.yaw - lastP.yaw) + Math.abs(input.pitch - lastP.pitch);
+    if (!riding && player.ground && player.y < 0.3) tutor.on('fall');
+    tutor.update(dt, { moved, looked, riding, x: fx, y: fy, z: fz, near: near || null });
+  }
+  lastP.x = player.x; lastP.z = player.z; lastP.yaw = input.yaw; lastP.pitch = input.pitch;
   hud();
+}
+const lastP = { x: 0, z: 0, yaw: 0, pitch: 0 };
+// Tinsel checks in through the night
+const nightSaid = new Set<number>();
+function radioNight() {
+  if (tutor.active) return;
+  const lines: [number, string][] = [[NIGHT * 0.5, '자정 반 넘었어요. 페이스 좋아요.'], [NIGHT * 0.85, '동쪽 하늘이 밝아와요. 서둘러요!']];
+  lines.forEach(([at, text], i) => { if (nightT >= at && !nightSaid.has(i)) { nightSaid.add(i); say('틴슬', text, 3.5); } });
 }
 function poseSanta(dt: number) {
   if (!santa) return;
@@ -367,7 +449,7 @@ const DT = 1 / 60;
 function tick(dt: number) {
   T += dt;
   if (mode === 'title') titleCam(T);
-  else if (mode === 'intro') { intro.update(dt, T); if (intro.done) { const s = intro.landing(); startPlay(s); } }
+  else if (mode === 'intro') { intro.update(dt, T); if (intro.done) { const s = intro.landing(); startPlay(s, !Tutor.learnt()); } }
   else if (mode === 'play') {
     acc += dt;
     while (acc >= DT) { acc -= DT; playStep(DT); if (mode !== 'play') break; }
@@ -375,6 +457,7 @@ function tick(dt: number) {
     else placeCamera(dt, player.x, player.y, player.z, 4.6, 1.55);
     poseSanta(dt);
     wishMarks();
+    if (subT > 0) { subT -= dt; if (subT <= 0) subtitle(null); }
   }
   if (mode !== 'play' && mode !== 'intro' && santa) santa.root.visible = false;
   if (mode === 'play' && santa) santa.root.visible = true;
@@ -407,6 +490,9 @@ window.__t = {
   frame: (n = 1, dt = 1 / 30) => { for (let i = 0; i < n; i++) tick(dt); },
   play: (x?: number, z?: number, yaw = 0) => startPlay(x !== undefined ? { x, z: z!, yaw } : undefined),
   intro: () => startIntro(),
+  teach: (x?: number, z?: number, yaw = 0) => startPlay(x !== undefined ? { x, z: z!, yaw } : undefined, true),
+  tutor: () => tutor,
+  wishes: () => wishes,
   player, sleigh, town, input, cam, renderer, scene,
   ready: () => !!santa,
   ride: () => { sleigh.call(player.x, player.y, player.z, input.yaw); },

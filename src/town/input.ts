@@ -92,4 +92,5 @@ export class Input {
     this.jumpHeld = k.has('Space');
   }
   take() { const p = new Set(this.pressed); this.pressed.clear(); return p; }
+  press(p: Press) { this.pressed.add(p); }
 }
