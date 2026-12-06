@@ -52,12 +52,13 @@
   #prompt kbd { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 5px; background: var(--ink); color: #0a0d12; font: 700 13px var(--mono); display: flex; align-items: center; justify-content: center; }
   #prompt kbd.hand { background: none; } #prompt kbd.hand img { width: 24px; }
   #prompt .sep { display: none; }
-  #coach { position: absolute; left: 50%; top: calc(50% + 150px); transform: translate(-50%, 8px); display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,0,0,0.9); opacity: 0; transition: opacity 0.35s, transform 0.35s; pointer-events: none; }
+  #coach { position: absolute; left: 50%; top: calc(50% + 132px); transform: translate(-50%, 8px); display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,0,0,0.9); opacity: 0; transition: opacity 0.35s, transform 0.35s; pointer-events: none; }
   #coach.on { opacity: 1; transform: translate(-50%, 0); }
   #coach kbd { min-width: 28px; height: 28px; padding: 0 6px; border-radius: 5px; background: var(--ink); color: #0a0d12; font: 700 13px var(--mono); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 0 #8a96a3, 0 2px 8px rgba(0,0,0,0.6); }
   #coach kbd.w { font: 700 13px var(--sans); }
   #coach span { margin-left: 8px; }
-  body.touch #coach { top: 30%; }
+  body.touch #coach { top: calc(50% - 58px); }
+  body.touch #crouchTag { display: none; }
   .teach { animation: teach 1.1s ease-in-out infinite; }
   @keyframes teach { 50% { filter: drop-shadow(0 0 10px var(--acc)) brightness(1.25); transform: scale(1.06); } }
   .btn.mini { font-size: 13px; padding: 6px 12px; }
