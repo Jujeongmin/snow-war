@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>눈싸움 전쟁 SNOWBALL WAR</title>
+<style>
+  :root { --red: #c4161c; --green: #1f8a4c; --paper: #f2ede4; --ink: #121212; --gold: #e0b44a; --f: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--paper); font-family: var(--f); user-select: none; -webkit-user-select: none; touch-action: none; }
+  canvas { display: block; }
+  button { font-family: inherit; }
+  #app { position: fixed; inset: 0; }
+  .hud { position: fixed; pointer-events: none; z-index: 5; display: none; }
+  body.playing .hud { display: block; }
+  .sh { text-shadow: 0 1px 2px rgba(0,0,0,.9); }
+
+  /* score bar */
+  #score { top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; align-items: stretch; font-weight: 900; font-variant-numeric: tabular-nums; }
+  body.playing #score { display: flex; }
+  #score .t { min-width: 44px; padding: 4px 10px; font-size: 26px; text-align: center; }
+  #score .r { background: var(--red); } #score .g { background: var(--green); }
+  #score .clock { background: var(--ink); padding: 4px 12px; font-size: 20px; display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 70px; }
+  #score .clock small { font-size: 10px; font-weight: 700; opacity: .8; }
+  #sacks { top: calc(max(10px, env(safe-area-inset-top)) + 46px); left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 700; white-space: nowrap; display: none; gap: 10px; }
+  body.playing #sacks { display: flex; }
+  #sacks span { background: rgba(18,18,18,.75); padding: 3px 8px; }
+  #sacks .warn { background: var(--red); }
+
+  /* bottom-left: health, snow, ball */
+  #me { left: max(16px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); }
+  #hp { display: flex; gap: 4px; margin-bottom: 6px; }
+  #hp i { width: 26px; height: 12px; background: var(--paper); box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+  #hp i.off { background: rgba(242,237,228,.18); }
+  #snowbar { display: flex; gap: 2px; margin-bottom: 6px; }
+  #snowbar i { width: 9px; height: 16px; background: #dfeaf7; box-shadow: 0 0 0 1px rgba(0,0,0,.45); }
+  #snowbar i.off { background: rgba(223,234,247,.15); }
+  #meinfo { font-size: 12px; font-weight: 700; display: flex; gap: 10px; }
+  #meinfo .cd { opacity: .55; }
+
+  /* crosshair + charge ring */
+  #cross { left: 50%; top: 50%; width: 0; height: 0; }
+  #cross svg { position: absolute; left: -26px; top: -26px; }
+  #cross .dot { fill: var(--paper); stroke: rgba(0,0,0,.6); stroke-width: 1; }
+  #cross .ring { fill: none; stroke: var(--paper); stroke-width: 3; stroke-dasharray: 113; stroke-dashoffset: 113; transform: rotate(-90deg); transform-origin: 26px 26px; opacity: .95; }
+  #cross .ring.full { stroke: var(--gold); }
+  #cross .hm { stroke: var(--paper); stroke-width: 2.5; opacity: 0; }
+  #cross.hit .hm { opacity: 1; } #cross.ko .hm { stroke: var(--red); opacity: 1; }
+  #cross .enemy { fill: var(--red); }
+  #ammoTip { left: 50%; top: calc(50% + 32px); transform: translateX(-50%); font-size: 13px; font-weight: 800; opacity: 0; transition: opacity .15s; }
+  #ammoTip.on { opacity: 1; }
+  #tip { left: 50%; top: 22%; transform: translateX(-50%); font-size: 15px; font-weight: 700; padding: 8px 14px; border-radius: 8px; background: rgba(10,14,24,.55); opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
+  #tip.on { opacity: 1; }
+
+  #msg { left: 0; right: 0; top: 24%; text-align: center; font-weight: 900; font-size: clamp(26px, 5vw, 46px); opacity: 0; transition: opacity .2s; }
+  #msg.on { opacity: 1; }
+  #msg small { display: block; font-size: .42em; font-weight: 700; margin-top: 4px; }
+  #feed { right: max(14px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); width: 260px; font-size: 13px; font-weight: 700; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+  #feed div { background: rgba(18,18,18,.72); padding: 3px 8px; }
+  #feed .r { color: #ff8a8a; } #feed .g { color: #8ae0a8; }
+  /* target bracket (touch and gamepad aim help) */
+  #lock { position: fixed; z-index: 4; pointer-events: none; transform: translate(-50%, -50%); display: none; }
+  #lock i { position: absolute; width: 26%; height: 26%; border: 0 solid rgba(242,237,228,.9); }
+  #lock i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; } #lock i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; }
+  #lock i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; } #lock i:nth-child(4) { right: 0; bottom: 0; border-width: 0 3px 3px 0; }
+  #lock.pack i { border-color: #fff; } #lock.full i { border-color: var(--gold); }
+  /* numbers that pop where a throw lands */
+  .pop { position: fixed; z-index: 4; pointer-events: none; font-weight: 900; font-size: 26px; color: #fff; -webkit-text-stroke: 1.5px rgba(10,14,30,.85); paint-order: stroke; transform: translate(-50%, -50%); animation: pop .75s ease-out forwards; }
+  .pop.big { font-size: 38px; color: var(--gold); } .pop.ko { font-size: 30px; color: #ff6a5e; }
+  @keyframes pop { 0% { opacity: 0; transform: translate(-50%, -20%) scale(.6); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -190%) scale(1); } }
+  /* my knock-outs and streaks */
+  #streak { left: 0; right: 0; top: 34%; text-align: center; font-weight: 900; font-size: clamp(18px, 3.2vw, 28px); color: #fff; text-shadow: 0 2px 0 rgba(10,14,30,.8); opacity: 0; }
+  #streak.on { animation: streak 1.4s ease-out forwards; }
+  #streak b { color: var(--gold); }
+  @keyframes streak { 0% { opacity: 0; transform: scale(1.5); } 12% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+  /* where a hit came from */
+  #hitdir { left: 50%; top: 50%; width: 0; height: 0; }
+  #hitdir i { position: absolute; left: -60px; top: -150px; width: 120px; height: 34px; border-radius: 60px 60px 0 0; border-top: 6px solid rgba(255,80,70,.9); opacity: 0; transform-origin: 60px 150px; }
+  #hitdir i.on { animation: hitdir .9s ease-out forwards; }
+  @keyframes hitdir { 0% { opacity: 1; } 100% { opacity: 0; } }
+  #markers { inset: 0; }
+  .mk { position: absolute; transform: translate(-50%, -50%); font-size: 11px; font-weight: 900; padding: 2px 6px; white-space: nowrap; }
+  .mk.r { background: var(--red); } .mk.g { background: var(--green); }
+  #hurt { inset: 0; box-shadow: inset 0 0 120px 30px rgba(196,22,28,.0); transition: box-shadow .25s; }
+  #hurt.on { box-shadow: inset 0 0 120px 30px rgba(196,22,28,.55); transition: none; }
+  #dead { inset: 0; background: rgba(18,18,18,.45); display: none; align-items: center; justify-content: center; font-size: 22px; font-weight: 900; flex-direction: column; }
+  #dead.on { display: flex; }
+  #board { left: 50%; top: 50%; transform: translate(-50%,-50%); background: rgba(18,18,18,.92); padding: 14px 16px; min-width: 420px; display: none; font-size: 13px; }
+  #board.on { display: block; }
+  table.st { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  table.st td, table.st th { padding: 4px 8px; text-align: right; }
+  table.st td:first-child, table.st th:first-child { text-align: left; }
+  table.st tr.r td:first-child { border-left: 4px solid var(--red); } table.st tr.g td:first-child { border-left: 4px solid var(--green); }
+  table.st tr.me { background: rgba(242,237,228,.12); }
+  table.st th { font-size: 11px; opacity: .7; font-weight: 700; }
+  #keys { right: max(14px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); font-size: 12px; opacity: .7; text-align: right; line-height: 1.6; }
+  body.touch #keys { display: none !important; }
+  #net { left: max(14px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); font-size: 11px; opacity: .7; }
+
+  /* touch */
+  #touch { position: fixed; inset: 0; pointer-events: none; z-index: 6; display: none; }
+  body.touch.playing #touch { display: block; }
+  #stickBase { position: absolute; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(242,237,228,.4); opacity: 0; }
+  #stickBase.on { opacity: 1; }
+  #stickKnob { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; border-radius: 50%; background: rgba(242,237,228,.75); transform: translate(-50%,-50%); }
+  .tb { position: absolute; pointer-events: auto; border: 0; border-radius: 50%; background: rgba(18,18,18,.55); color: var(--paper); font-weight: 800; font-size: 12px; box-shadow: 0 0 0 2px rgba(242,237,228,.5); touch-action: none; }
+  .tb.on { background: rgba(242,237,228,.85); color: var(--ink); }
+  #tFire { right: calc(max(18px, env(safe-area-inset-right)) + 70px); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 70px); width: 84px; height: 84px; font-size: 14px; }
+  #tJump { right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); width: 62px; height: 62px; }
+  #tScoop { right: calc(max(18px, env(safe-area-inset-right)) + 170px); bottom: max(18px, env(safe-area-inset-bottom)); width: 62px; height: 62px; }
+  #tWall { right: calc(max(18px, env(safe-area-inset-right)) + 160px); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 92px); width: 56px; height: 56px; }
+  #tDash { right: max(18px, env(safe-area-inset-right)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 160px); width: 56px; height: 56px; }
+  #tDrop { right: calc(max(18px, env(safe-area-inset-right)) + 80px); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 180px); width: 52px; height: 52px; display: none; }
+  #touch.carry #tDrop { display: block; }
+  body.touch #me { bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 4px); }
+
+  /* menus */
+  .screen { position: fixed; inset: 0; z-index: 20; display: none; background: rgba(18,18,18,.35); }
+  .screen.on { display: block; }
+  .panel { position: absolute; left: max(24px, env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); width: min(380px, calc(100vw - 48px)); max-height: calc(100vh - 32px); overflow: auto; background: var(--red); padding: 22px 22px 18px; box-sizing: border-box; }
+  .panel.paper { background: var(--paper); color: var(--ink); }
+  .panel.wide { width: min(620px, calc(100vw - 48px)); }
+  .panel h1 { margin: 0 0 4px; font-size: 34px; font-weight: 900; letter-spacing: -0.02em; }
+  .panel h1 .en { margin-left: 10px; font-size: 13px; font-weight: 800; letter-spacing: .18em; opacity: .7; vertical-align: middle; white-space: nowrap; }
+  .panel h2 { margin: 0 0 12px; font-size: 22px; font-weight: 900; }
+  .panel p.sub { margin: 0 0 18px; font-size: 13px; opacity: .85; }
+  .panel .menu { display: flex; flex-direction: column; gap: 6px; }
+  .panel .btn { display: block; width: 100%; text-align: left; padding: 11px 14px; border: 0; background: var(--paper); color: var(--ink); font-size: 16px; font-weight: 800; cursor: pointer; }
+  .panel.paper .btn { background: var(--ink); color: var(--paper); }
+  .panel .btn:hover, .panel .btn:focus-visible { outline: 3px solid var(--ink); }
+  .panel.paper .btn:hover { outline-color: var(--red); }
+  .panel .btn.ghost { background: transparent; color: inherit; box-shadow: inset 0 0 0 2px currentColor; }
+  .panel .btn small { display: block; font-size: 11px; font-weight: 600; opacity: .7; margin-top: 2px; }
+  .panel .btn:disabled { opacity: .4; cursor: default; }
+  .row { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .row .opt { flex: 1; min-width: 70px; padding: 9px 4px; white-space: nowrap; border: 0; background: rgba(18,18,18,.12); color: inherit; font-weight: 800; font-size: 13px; cursor: pointer; }
+  .panel:not(.paper) .row .opt { background: rgba(242,237,228,.2); }
+  .row .opt.sel { background: var(--ink); color: var(--paper); }
+  .panel:not(.paper) .row .opt.sel { background: var(--paper); color: var(--ink); }
+  .row .opt:disabled { opacity: .35; }
+  .lab { font-size: 11px; font-weight: 800; opacity: .75; margin: 10px 0 5px; }
+  .note { font-size: 12px; opacity: .8; margin: 2px 0 10px; min-height: 16px; }
+  input.name { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 0; font: inherit; font-weight: 800; font-size: 15px; background: rgba(18,18,18,.1); color: inherit; margin-bottom: 8px; }
+  .panel:not(.paper) input.name { background: rgba(242,237,228,.2); }
+  .slider { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; font-weight: 700; }
+  .slider input { flex: 1; }
+  .lvl { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 800; margin: 6px 0 14px; }
+  .lvl .bar { flex: 1; height: 6px; background: rgba(242,237,228,.3); } .panel.paper .lvl .bar { background: rgba(18,18,18,.15); }
+  .lvl .bar i { display: block; height: 100%; background: var(--paper); } .panel.paper .lvl .bar i { background: var(--red); }
+  .missions div { font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid rgba(242,237,228,.25); }
+  .missions div.done { opacity: .5; text-decoration: line-through; }
+  .res-head { font-size: 40px; font-weight: 900; margin: 0; }
+  .mvp { margin: 8px 0 12px; font-size: 14px; font-weight: 800; }
+  .ctl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; margin-bottom: 14px; }
+  .ctl b { font-weight: 900; }
+  #loading { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: var(--ink); font-weight: 900; font-size: 18px; }
+  #loading.off { display: none; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div class="hud sh" id="score"><div class="t r" id="sR">0</div><div class="clock"><span id="clock">5:00</span><small id="clockSub"></small></div><div class="t g" id="sG">0</div></div>
+<div class="hud" id="sacks"><span id="sackMine"></span><span id="sackFoe"></span></div>
+<div class="hud sh" id="me"><div id="hp"></div><div id="snowbar"></div><div id="meinfo"><span id="ballName"></span><span id="dashCd"></span><span id="wallCd"></span></div></div>
+<div class="hud" id="streak"></div><div class="hud" id="hitdir"><i></i><i></i><i></i></div>
+<div class="hud" id="cross"><svg width="52" height="52"><circle class="ring" cx="26" cy="26" r="18"/><circle class="dot" cx="26" cy="26" r="2.6"/>
+  <path class="hm" d="M15 15l5 5M37 15l-5 5M15 37l5-5M37 37l-5-5"/></svg></div>
+<div class="hud" id="tip"></div>
+<div class="hud sh" id="ammoTip">눈이 없어요. R을 누르고 있으면 모읍니다</div>
+<div class="hud sh" id="msg"></div>
+<div class="hud" id="feed"></div>
+<div class="hud" id="markers"></div>
+<div class="hud" id="hurt"></div>
+<div class="hud sh" id="dead"><div>쓰러졌어요</div><div id="deadT" style="font-size:15px;margin-top:6px"></div></div>
+<div class="hud" id="board"></div>
+<div class="hud sh" id="keys"></div>
+<div class="hud sh" id="net"></div>
+
+<!-- title -->
+<div class="screen on" id="scrTitle"><div class="panel">
+  <h1>눈싸움 전쟁<span class="en">SNOWBALL WAR</span></h1>
+  <p class="sub" id="tSub">3대3 눈싸움. 팀 데스매치와 선물 쟁탈.</p>
+  <div class="lvl"><span id="tLevel">레벨 1</span><span class="bar"><i id="tXp" style="width:0%"></i></span></div>
+  <div class="menu">
+    <button class="btn" id="mQuick">빠른 대전<small id="mQuickSub">온라인 팀 데스매치, 빈자리는 봇</small></button>
+    <button class="btn" id="mBots">봇 대전<small>혼자, 모드와 맵 선택</small></button>
+    <button class="btn" id="mRaid">크람푸스 습격<small>협동, 선물 더미를 지켜요</small></button>
+    <button class="btn" id="mTarget">사격 도전<small>60초 과녁 맞히기</small></button>
+    <button class="btn ghost" id="mStyle">꾸미기</button>
+    <button class="btn ghost" id="mRank">순위표</button>
+    <button class="btn ghost" id="mSet">설정과 조작</button>
+  </div>
+  <div class="lab">오늘의 임무</div><div class="missions" id="missions"></div>
+</div></div>
+
+<!-- match setup -->
+<div class="screen" id="scrSetup"><div class="panel paper">
+  <h2 id="setupTitle">봇 대전</h2>
+  <div class="lab">이름</div><input class="name" id="nameIn" maxlength="10" />
+  <div id="setupRule"><div class="lab">모드</div><div class="row" id="optRule"></div><div class="note" id="ruleDesc"></div></div>
+  <div id="setupMap"><div class="lab">맵</div><div class="row" id="optMap"></div></div>
+  <div id="setupSkill"><div class="lab">난이도</div><div class="row" id="optSkill"></div></div>
+  <div class="lab">눈덩이</div><div class="row" id="optBall"></div><div class="note" id="ballDesc"></div>
+  <div class="menu"><button class="btn" id="goStart">시작</button><button class="btn ghost" id="goBack">뒤로</button></div>
+</div></div>
+
+<!-- pause -->
+<div class="screen" id="scrPause"><div class="panel">
+  <h2>일시정지</h2>
+  <div class="menu"><button class="btn" id="pResume">계속</button><button class="btn ghost" id="pSet">설정과 조작</button><button class="btn ghost" id="pQuit">나가기</button></div>
+</div></div>
+
+<!-- results -->
+<div class="screen" id="scrResult"><div class="panel wide paper">
+  <p class="res-head" id="resHead">승리</p>
+  <div class="mvp" id="resMvp"></div>
+  <table class="st" id="resTable"></table>
+  <div class="lvl" style="margin-top:14px"><span id="resLevel"></span><span class="bar"><i id="resXp"></i></span><span id="resGain"></span></div>
+  <div class="note" id="resUnlock"></div>
+  <div class="menu"><button class="btn" id="resAgain">다시 하기</button><button class="btn ghost" id="resMenu">메뉴로</button></div>
+</div></div>
+
+<!-- settings -->
+<div class="screen" id="scrSet"><div class="panel paper">
+  <h2>설정과 조작</h2>
+  <div class="slider">감도<input type="range" id="sSens" min="0.3" max="2.5" step="0.05"></div>
+  <div class="slider">효과음<input type="range" id="sVol" min="0" max="1" step="0.05"></div>
+  <div class="slider">음악<input type="range" id="sMus" min="0" max="1" step="0.05"></div>
+  <div class="row"><button class="opt" id="sInv">상하 반전 끔</button></div>
+  <div class="lab">화질</div><div class="row" id="optQual"></div>
+  <div class="lab">조작</div>
+  <div class="ctl"><b>이동</b><span>WASD / 왼쪽 스틱</span><b>조준</b><span>마우스 / 오른쪽 화면 드래그 / 오른쪽 스틱</span>
+    <b>던지기</b><span>왼쪽 클릭. 누르고 있으면 뭉쳐서 더 멀리, 더 세게 (RT)</span><b>눈 모으기</b><span>R 누르고 있기 (X). 눈더미 위에서는 두 배 빨라요</span>
+    <b>눈벽</b><span>오른쪽 클릭 또는 Q, 눈 4 (LT)</span><b>썰매 돌진</b><span>Shift (B). 부딪힌 적이 넘어져요</span>
+    <b>점프</b><span>Space (A)</span><b>자루 내려놓기</b><span>E (Y). 우리 편에게 넘겨줄 때</span><b>점수판</b><span>Tab</span></div>
+  <div class="menu"><button class="btn" id="setBack">돌아가기</button></div>
+</div></div>
+
+<!-- cosmetics -->
+<div class="screen" id="scrStyle"><div class="panel paper">
+  <h2>꾸미기</h2>
+  <div id="styleBody"></div>
+  <div class="menu"><button class="btn" id="styleBack">돌아가기</button></div>
+</div></div>
+
+<!-- leaderboard -->
+<div class="screen" id="scrRank"><div class="panel paper">
+  <h2>순위표</h2>
+  <div class="row" id="optBoard"></div>
+  <table class="st" id="rankTable"></table>
+  <div class="note" id="rankNote"></div>
+  <div class="menu"><button class="btn" id="rankBack">돌아가기</button></div>
+</div></div>
+
+<div id="loading">불러오는 중</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

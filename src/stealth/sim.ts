@@ -30,6 +30,8 @@ export interface StealthInput {
   use: boolean;
   /** pressed: throw a snowball where the view points */
   toss: boolean;
+  /** a lit screen in front of the face (the laptop): 0..1, makes Santa easier to see */
+  glow?: number;
 }
 export const idle = (yaw = 0): StealthInput => ({ mx: 0, mz: 0, yaw, pitch: 0, crouch: false, run: false, use: false, toss: false });
 
@@ -196,7 +198,7 @@ export class StealthSim {
     const m = this.me;
     this.light = this.lightAt(m.x, m.y, m.z);
     const moving = Math.hypot(m.vx, m.vz) > 0.4;
-    this.vis = Math.min(1, this.light * (1 - 0.45 * m.crouch) * (moving ? 1.2 : 0.85) + (inp.run ? 0.15 : 0));
+    this.vis = Math.min(1, this.light * (1 - 0.45 * m.crouch) * (moving ? 1.2 : 0.85) + (inp.run ? 0.15 : 0) + (inp.glow ?? 0) * 0.3);
   }
 
   /** a sound at a point: whoever hears it reacts */
