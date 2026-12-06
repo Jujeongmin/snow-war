@@ -98,7 +98,7 @@ export class Sleigh {
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(this.trailPos, 3)); tg.setAttribute('age', new THREE.BufferAttribute(this.trailAge, 1));
     this.trail = new THREE.Points(tg, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: 'attribute float age; varying float vA; void main(){ vA = age; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = max(0.0, (1.0 - age) * 140.0 / -mv.z); gl_Position = projectionMatrix * mv; }',
+      vertexShader: 'attribute float age; varying float vA; void main(){ vA = age; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = clamp((1.0 - age) * 60.0 / -mv.z, 0.0, 14.0); gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(vec3(1.0, 0.85, 0.5) * (1.0 - vA) * 1.6 * smoothstep(0.5, 0.0, d), 1.0); }',
     }));
     this.trail.frustumCulled = false; scene.add(this.trail);

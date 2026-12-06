@@ -381,7 +381,7 @@ function tick(dt: number) {
   // light rig follows whatever we look at
   const focus = mode === 'play' ? (riding ? new THREE.Vector3(sleigh.x, sleigh.y, sleigh.z) : new THREE.Vector3(player.x, player.y, player.z)) : intro.focus(cam);
   moon.position.copy(focus).addScaledVector(MOON_DIR, 70); moon.target.position.copy(focus); moon.target.updateMatrixWorld();
-  warm.position.set(focus.x, focus.y + 2.2, focus.z);
+  warm.position.set(focus.x, focus.y + 2.2, focus.z); warm.intensity = mode === 'play' && !riding ? 6 : 0;
   view.update(T, cam); sky.update(T, cam, mode === 'play' ? Math.max(0, (nightT / NIGHT - 0.85) / 0.15) : 0);
   sound.update(dt, mode === 'play' && riding ? sleigh.speed : 0);
   if (composer) composer.render(); else renderer.render(scene, cam);

@@ -26,6 +26,7 @@ export class Intro {
   private jumpFrom = V(0, 0, 0); private jumped = false; private landed = false;
   private said = new Set<string>();
   private lastBell = -1;
+  private passCam = V(0, 0, 0);
   constructor(d: Deps) { this.d = d; }
 
   start() {
@@ -38,10 +39,13 @@ export class Intro {
     // the sleigh comes in from the north-west hills, sweeps round over the roofs and climbs away east
     const L = this.land;
     this.path = new THREE.CatmullRomCurve3([
-      V(-170, 46, -150), V(-110, 34, -95), V(-55, 24, -60), V(-20, 15, -30),
+      V(-120, 40, -110), V(-75, 28, -72), V(-40, 17, -42), V(-20, 12, -22),
       V(L.x - 14, L.y + 4.5, L.z - 3), V(L.x, L.y + 2.6, L.z), V(L.x + 14, L.y + 5, L.z + 2), V(L.x + 40, L.y + 16, L.z + 10), V(L.x + 90, L.y + 34, L.z + 20),
     ], false, 'centripetal');
     this.landYaw = Math.PI / 2; // facing east along the ridge, as the sleigh flies
+    // shot 2 watches from a rooftop as the sleigh passes close overhead
+    const q = this.path.getPointAt(0.15), qt = this.path.getTangentAt(0.15);
+    this.passCam.set(q.x + qt.z * 9, Math.max(6, q.y - 7), q.z - qt.x * 9);
     this.d.sleigh.root.visible = false;
   }
   skip() { if (this.t > 0.5) this.t = Math.max(this.t, 999); }
@@ -101,8 +105,7 @@ export class Intro {
       // 2: from a rooftop, the sleigh sweeps past overhead
       caption(null);
       const k = ease((T - 4.6) / 3.4);
-      const base = V(-24, 9, -18);
-      cam.position.set(base.x + k * 2, base.y, base.z - k * 2);
+      cam.position.copy(this.passCam); cam.position.y += k * 1.5;
       cam.lookAt(sleigh.x, sleigh.y + 0.5, sleigh.z);
     } else if (T < 12.2) {
       // 3: alongside the sleigh, Santa in his seat
