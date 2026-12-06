@@ -280,7 +280,13 @@ export class Match {
       const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz), m = R.radius * 2;
       if (d < m && d > 1e-6 && Math.abs(p.y - q.y) < 1) { const k = (m - d) / d * 0.5; p.x += dx * k; p.z += dz * k; pushed = true; }
     }
-    if (pushed && p.ground) { const f = standAt(this.map, obs, p.x, p.z, p.y, R.radius); if (Math.abs(f - p.y) <= STEP) p.y = f; }
+    if (pushed) this.feet(p, obs);
+  }
+  /** after a shove from the side: feet on the ground stay on the surface they are on, and nobody ends up in a hill */
+  private feet(p: Player, obs: Obstacle[]) {
+    const f = standAt(this.map, obs, p.x, p.z, p.y, R.radius);
+    if (p.ground && Math.abs(f - p.y) <= STEP) p.y = f;
+    else p.y = Math.max(p.y, groundAt(this.map, p.x, p.z));
   }
 
   /** a tackle the host rules on (a guest's dash) */
@@ -428,7 +434,8 @@ export class Match {
     const w: Wall = { id: this.nextId++, team: p.team, owner: p.id, x, y, z, yaw, hp: R.wallHp, until: this.t + R.wallLife, born: this.t, o };
     this.walls.push(w);
     // anyone standing in it is nudged out
-    for (const q of this.players) pushOut([o], q, R.radius, R.height);
+    const obs = this.obstacles();
+    for (const q of this.players) if (pushOut([o], q, R.radius, R.height)) this.feet(q, obs);
     this.events.push({ e: 'wall', id: p.id, wall: w });
     return w;
   }

@@ -69,7 +69,7 @@ function botMatch(mapId: string, rule: Rule, skill: Skill, seed: number, size = 
       else if ((k.t += DT) > pocket) { pocket = k.t; worst = `${p.id} ${bot.role} t=${m.t.toFixed(1)} at (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}) goal ${bot.goal?.map((q) => q.toFixed(1))}`; }
       assert.ok(Math.abs(p.x) <= m.map.hx && Math.abs(p.z) <= m.map.hz, 'inside the arena');
       assert.ok(Number.isFinite(p.x + p.y + p.z), 'finite position');
-      assert.ok(p.y >= groundAt(m.map, p.x, p.z) - 0.01, 'nobody sinks into the ground');
+      assert.ok(p.y >= groundAt(m.map, p.x, p.z) - 0.01, `${p.id} sinks into the ground at t=${m.t.toFixed(2)} (${p.x.toFixed(2)}, ${p.y.toFixed(3)}, ${p.z.toFixed(2)}), ground ${groundAt(m.map, p.x, p.z).toFixed(3)}`);
     }
   }
   return { m, events, kos, still, pocket, worst, gaveUp: bots.reduce((a, b) => a + b.gaveUp, 0) };
