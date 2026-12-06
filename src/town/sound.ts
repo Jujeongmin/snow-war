@@ -66,6 +66,18 @@ export class Sound {
       const g = this.slideG as GainNode & { src?: AudioBufferSourceNode }; g.gain.linearRampToValueAtTime(0, this.t + 0.15); g.src?.stop(this.t + 0.2); this.slideG = null;
     }
   }
+  /** Santa's laugh: three warm, falling 'ho's, a buzzy voice through two vowel formants */
+  hoho() {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    [0, 0.3, 0.6].forEach((at, i) => {
+      const t0 = this.t + at, f0 = 150 - i * 12;
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f0 * 0.82, t0 + 0.24);
+      const g = c.createGain(); g.connect(this.master); this.env(g, 0.03, 0.22, 0.22, t0);
+      for (const [ff, q, k] of [[500, 5, 1], [900, 6, 0.5]]) { const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = ff; bp.Q.value = q; const kg = c.createGain(); kg.gain.value = k; o.connect(bp); bp.connect(kg); kg.connect(g); }
+      o.start(t0); o.stop(t0 + 0.32);
+    });
+  }
   /** a present down a chimney: a bright arpeggio, one note higher for every link in the combo */
   deliver(combo: number) {
     if (!this.ctx) return;

@@ -3,7 +3,7 @@
 // chimney, lob one across the street, call the sleigh, fly, drop one from the air. Then the night starts for real.
 import type { House, Town } from './world.ts';
 
-export type TutEv = 'hand' | 'toss' | 'air' | 'miss' | 'ride' | 'fall';
+export type TutEv = 'hand' | 'toss' | 'air' | 'miss' | 'ride' | 'fall' | 'emote';
 type Key = { k: string; t: string; tk?: string; btn?: string };
 interface Beat {
   id: string; line: string; keys?: Key[];
@@ -56,6 +56,9 @@ const BEATS: Beat[] = [
     done: (c) => c.got.has(c.houses.c),
     hint: { line: '낮고 느리게 지나가면 잘 들어가요.', keys: [{ k: 'S', t: '천천히', tk: '스틱 아래' }], when: (c) => c.misses >= 2 },
     bail: { line: '연습은 여기까지. 실전에서 맞히면 점수가 제일 커요.', when: (c) => c.misses >= 7 || c.t > 60 } },
+  { id: 'greet', line: '참, 오늘 밤 안 자고 기다리는 애들이 있어요. 창가에 보이면 인사해 줘요.',
+    keys: [{ k: '1', t: '인사', tk: '인사', btn: 'eWave' }, { k: '2', t: '호호호', tk: '호호', btn: 'eHo' }, { k: '3', t: '춤', tk: '춤', btn: 'eDance' }],
+    done: (c) => c.ev.has('emote') || c.t > 14 },
 ];
 
 export class Tutor {

@@ -70,7 +70,10 @@ export interface TownView {
   setWish(i: number, on: boolean): void;
   update(t: number, cam: THREE.Camera): void;
   pools: THREE.Mesh;
+  /** lit windows facing the street, where a child might be watching */
+  windows: Win[];
 }
+export interface Win { x: number; y: number; z: number; side: number; house: number; floor: number }
 
 export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
   const R = rng(77);
@@ -126,7 +129,8 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
 
   // ---------------------------------------------------------------- houses
   const wishes: THREE.Object3D[] = [];
-  for (const h of t.houses) houseParts(h, solid, snow, glow, pool, R);
+  const windows: Win[] = [];
+  for (const h of t.houses) houseParts(h, solid, snow, glow, pool, R, windows);
 
   // ---------------------------------------------------------------- props
   const pines = t.props.filter((p) => p.kind === 'pine');
@@ -230,7 +234,7 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
   }
 
   return {
-    root, pools,
+    root, pools, windows,
     setWish(i, on) { wishes[i].visible = on; },
     update(time, cam) {
       for (const w of wishes) if (w.visible) {
@@ -252,7 +256,7 @@ function lightPool(b: Bucket, x: number, z: number, r: number, col: number, k: n
 
 /** one house: walls + gables in one extrusion, two roof slabs, a thick snow blanket with a rolled lip, windows,
  *  door with wreath, chimney, icicles, and (on some) a string of coloured lights under the eaves */
-function houseParts(h: House, solid: Bucket, snow: Bucket, glow: Bucket, pool: Bucket, R: () => number) {
+function houseParts(h: House, solid: Bucket, snow: Bucket, glow: Bucket, pool: Bucket, R: () => number, wins: Win[]) {
   const { cx, cz, w, d, h: H, p, o } = h, hd = d / 2, ridge = h.ridge;
   // walls + gable ends: the house profile (across, y) extruded along the ridge (x)
   const prof = new THREE.Shape([new THREE.Vector2(-hd, 0), new THREE.Vector2(hd, 0), new THREE.Vector2(hd, H), new THREE.Vector2(0, ridge), new THREE.Vector2(-hd, H)]);
@@ -303,7 +307,9 @@ function houseParts(h: House, solid: Bucket, snow: Bucket, glow: Bucket, pool: B
     for (let s = 0; s < storeys; s++) for (let k = 0; k < n; k++) {
       const x = cx - w / 2 + (k + 0.5) * (w / n), y = 1.5 + s * 2.6;
       if (s === 0 && side === h.front && k === Math.floor(n / 2)) continue; // the door goes here
-      win(x, y, cz + side * hd, side, R() < 0.72);
+      const lit = R() < 0.72;
+      win(x, y, cz + side * hd, side, lit);
+      if (lit && side === h.front) wins.push({ x, y, z: cz + side * hd + side * 0.14, side, house: h.i, floor: s });
     }
   }
   // front door, frame, step, wreath

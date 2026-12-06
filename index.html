@@ -82,6 +82,15 @@
   #tUse { width: 62px; height: 62px; right: 104px; bottom: 92px; }
   body:not(.touch) #tb, body:not(.touch) #stick { display: none; }
   body.touch #cross { display: none; }
+  #bubble { position: absolute; transform: translate(-50%, -100%); padding: 7px 13px; border-radius: 14px; background: var(--ink); color: #14203a; font-weight: 900; font-size: 16px; white-space: nowrap; text-shadow: none; box-shadow: 0 4px 14px rgba(0,0,0,0.35); }
+  #bubble::after { content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -7px; border: 7px solid transparent; border-bottom: 0; border-top-color: var(--ink); }
+  #bubble.in { animation: bub 0.35s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes bub { 0% { transform: translate(-50%, -80%) scale(0.4); opacity: 0; } 100% { transform: translate(-50%, -100%) scale(1); opacity: 1; } }
+  #emo { position: fixed; right: max(16px, env(safe-area-inset-right)); top: calc(max(16px, env(safe-area-inset-top)) + 84px); display: flex; gap: 8px; }
+  .ebtn { width: 50px; height: 34px; border-radius: 17px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; color: #14203a; background: rgba(244,241,234,0.85); pointer-events: auto; }
+  .ebtn.on { transform: translateY(2px); }
+  .ebtn.teach { animation: teach 1s ease-in-out infinite; }
+  body:not(.touch) #emo { display: none; }
   #card { position: absolute; left: 50%; bottom: calc(7vh + 64px); transform: translateX(-50%); display: flex; gap: 18px; font-size: 16px; font-weight: 800; white-space: nowrap; }
   #card div { display: flex; align-items: center; gap: 8px; }
   #card kbd { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 6px; background: var(--ink); color: #14203a; font: 900 14px var(--sans); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 3px 0 #8fa0b8; text-shadow: none; }
@@ -103,6 +112,7 @@
   <div id="prompt" class="hide"><kbd id="promptK">E</kbd><span id="promptT"></span></div>
   <div id="pops"></div>
   <div id="card" class="hide"></div>
+  <div id="bubble" class="hide"></div>
 </div>
 <div id="bars"></div>
 <div id="caption" class="hide"></div>
@@ -129,6 +139,9 @@
   <div class="tbtn" id="tGift">선물</div>
   <div class="tbtn" id="tSleigh">썰매</div>
   <div class="tbtn" id="tUse">넣기</div>
+</div>
+<div id="emo" class="hide">
+  <div class="ebtn" id="eWave">인사</div><div class="ebtn" id="eHo">호호</div><div class="ebtn" id="eDance">춤</div>
 </div>
 <div id="fade"></div>
 <div id="loading">마을을 꾸미는 중</div>
