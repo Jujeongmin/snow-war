@@ -493,7 +493,7 @@ function tick(dt: number) {
 
 setMode('title');
 titleCam(0);
-setFade(false, 1200);
+void house.ready.then(() => setFade(false, 1200));
 requestAnimationFrame(frame);
 
 // keep the title sim from catching a Santa who is not there
@@ -510,6 +510,9 @@ if (CAP) {
     enter: () => { startEnter(); },
     set: (x: number, y: number, z: number, yaw: number, pitch = 0) => { Object.assign(sim.me, { x, y, z }); input.yaw = yaw; input.pitch = pitch; eyeS.y = sim.eyeY(); },
     santaReady: () => !!santa,
+    houseReady: () => !!house.baked,
+    lm: (k: number) => { if (house.baked) house.baked.uniforms.uLmScale.value = k; },
+    house,
     page: (p: number) => { page = p; drawBriefing(fp.screen, lv, p, 0); },
     lap: (on: boolean) => { lapOpen = on; fp.lapWant = on ? 1 : 0; },
   };

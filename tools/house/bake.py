@@ -129,34 +129,29 @@ def bake(ob, size, samples):
 
 
 def denoise(img):
-    """OIDN through the compositor (Blender's own denoiser); falls back to nothing if unavailable"""
-    sc = bpy.context.scene
+    """OIDN through the compositor of a throw-away scene (needs libEGL even on CPU); None if it fails"""
     try:
+        w, h = img.size
+        sc = bpy.data.scenes.get('dn') or bpy.data.scenes.new('dn')
+        if not sc.camera:
+            c = bpy.data.objects.new('dncam', bpy.data.cameras.new('dncam')); sc.collection.objects.link(c); sc.camera = c
         tree = bpy.data.node_groups.new('dn', 'CompositorNodeTree')
         sc.compositing_node_group = tree
         i = tree.nodes.new('CompositorNodeImage'); i.image = img
         d = tree.nodes.new('CompositorNodeDenoise')
-        try: d.prefilter = 'NONE'
-        except Exception: pass
         out = tree.nodes.new('NodeGroupOutput')
         tree.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor')
-        tree.links.new(i.outputs[0], d.inputs[0])
-        tree.links.new(d.outputs[0], out.inputs[0])
-        sc.render.resolution_x, sc.render.resolution_y = img.size
-        sc.render.resolution_percentage = 100
-        if not sc.camera:
-            c = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(c); sc.camera = c
-        eng = sc.render.engine
-        sc.render.engine = 'BLENDER_WORKBENCH'
-        sc.render.use_compositing = True
+        tree.links.new(i.outputs[0], d.inputs[0]); tree.links.new(d.outputs[0], out.inputs[0])
+        sc.render.engine = 'CYCLES'; sc.cycles.samples = 1; sc.cycles.device = 'CPU'
+        sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, 100
         sc.render.image_settings.file_format = 'OPEN_EXR'
+        sc.view_settings.view_transform = 'Standard'
         path = os.path.join(HERE, 'out', 'dn_' + img.name + '.exr')
         sc.render.filepath = path
-        bpy.ops.render.render(write_still=True)
-        sc.render.engine = eng
+        bpy.ops.render.render(write_still=True, scene='dn')
         r = bpy.data.images.load(path)
-        px = np.array(r.pixels[:], dtype=np.float32).reshape(img.size[1], img.size[0], 4)
-        bpy.data.node_groups.remove(tree)
+        px = np.array(r.pixels[:], dtype=np.float32).reshape(h, w, 4)
+        bpy.data.images.remove(r); bpy.data.node_groups.remove(tree)
         return px
     except Exception as e:
         print('denoise skipped:', e)
@@ -178,24 +173,75 @@ def encode(px, name, size):
     return mx
 
 
-def export(objs):
-    for o in bpy.context.view_layer.objects: o.select_set(False)
-    for o in objs:
-        o.select_set(True)
-        # the bake node is not connected, but drop it anyway so nothing is embedded
-        for m in o.data.materials:
-            if m and m.node_tree.nodes.get('LMBAKE'): m.node_tree.nodes.remove(m.node_tree.nodes['LMBAKE'])
-    path = os.path.join(OUT, 'house.glb')
-    kw = dict(filepath=path, export_format='GLB', use_selection=True, export_apply=True, export_texcoords=True, export_normals=True,
-              export_materials='EXPORT', export_yup=True, export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
-              export_draco_position_quantization=14, export_draco_normal_quantization=8, export_draco_texcoord_quantization=12)
-    try:
-        bpy.ops.export_scene.gltf(**kw)
-    except TypeError as e:
-        print('gltf option dropped:', e)
-        for k in [k for k in kw if k.startswith('export_draco')]: kw.pop(k)
-        bpy.ops.export_scene.gltf(**kw)
-    print('exported', path, os.path.getsize(path) // 1024, 'KB')
+def export_bin(objs, meta):
+    """house.bin (gzip): per atlas, deduplicated vertices and a triangle list, ready for the GPU:
+         pos  uint16 x3   quantised to the atlas bounds (meta.meshes[i].min / max)
+         nrm  int8 x3     (+1 pad byte)
+         uv   uint16 x2   lightmap, already flipped for an un-flipped texture
+         mat  uint16      index into meta.materials ([pattern, 0xrrggbb])
+         idx  uint32 x3 per triangle, delta-coded against the previous index (decoded on load)
+    """
+    import gzip, re
+    mats, mat_id = [], {}
+    blobs, info = [], []
+    off = 0
+    for ob in objs:
+        me = ob.data
+        me.calc_loop_triangles()
+        nt = len(me.loop_triangles)
+        tl = np.empty(nt * 3, np.int32); me.loop_triangles.foreach_get('loops', tl)
+        tm = np.empty(nt, np.int32); me.loop_triangles.foreach_get('material_index', tm)
+        nl = len(me.loops)
+        lv = np.empty(nl, np.int32); me.loops.foreach_get('vertex_index', lv)
+        co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+        cn = np.empty(nl * 3, np.float32); me.corner_normals.foreach_get('vector', cn); cn = cn.reshape(-1, 3)
+        uv = np.empty(nl * 2, np.float32); me.uv_layers['lm'].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
+        # materials -> global table
+        local = []
+        for m in me.materials:
+            name = m.name if m else 'p0_808080'
+            mm = re.match(r'p(\d+)_([0-9a-f]{6})', name)
+            key = (int(mm.group(1)), int(mm.group(2), 16)) if mm else (0, 0x808080)
+            if key not in mat_id: mat_id[key] = len(mats); mats.append(list(key))
+            local.append(mat_id[key])
+        local = np.array(local or [0], np.uint16)
+        L = tl                                    # corner loops, 3 per triangle
+        P = co[lv[L]][:, [0, 2, 1]] * np.array([1, 1, -1], np.float32)     # blender (x, y, z) -> game (x, z, -y)
+        N = cn[L][:, [0, 2, 1]] * np.array([1, 1, -1], np.float32)
+        U = uv[L].copy(); U[:, 1] = 1.0 - U[:, 1]
+        M = local[np.repeat(tm, 3)]
+        lo, hi = P.min(0), P.max(0)
+        qp = np.round((P - lo) / np.maximum(hi - lo, 1e-6) * 65535).astype(np.uint16)
+        qn = np.clip(np.round(N * 127), -127, 127).astype(np.int8)
+        qu = np.clip(np.round(U * 65535), 0, 65535).astype(np.uint16)
+        rec = np.zeros(len(L), dtype=[('p', np.uint16, 3), ('n', np.int8, 4), ('u', np.uint16, 2), ('m', np.uint16)])
+        rec['p'] = qp; rec['n'][:, :3] = qn; rec['u'] = qu; rec['m'] = M
+        uniq, inv = np.unique(rec.view(np.dtype((np.void, rec.dtype.itemsize))), return_inverse=True)
+        uniq = uniq.view(rec.dtype).reshape(-1)
+        # keep first-use order so the index deltas stay small
+        first = np.full(len(uniq), len(inv), np.int64); np.minimum.at(first, inv, np.arange(len(inv)))
+        order = np.argsort(first); remap = np.empty_like(order); remap[order] = np.arange(len(order))
+        uniq = uniq[order]; idx = remap[inv].astype(np.int64)
+        d = np.diff(np.concatenate([[0], idx])).astype(np.int32)
+        nv = len(uniq)
+        parts = [np.ascontiguousarray(uniq['p']).tobytes(), np.ascontiguousarray(uniq['n']).tobytes(), np.ascontiguousarray(uniq['u']).tobytes(),
+                 np.ascontiguousarray(uniq['m']).tobytes(), d.tobytes()]
+        # pad every array to 4 bytes
+        buf = b''
+        offs = []
+        for p in parts:
+            offs.append(off + len(buf)); buf += p
+            while len(buf) % 4: buf += b'\0'
+        blobs.append(buf)
+        info.append({'name': ob.name, 'verts': nv, 'tris': nt, 'min': [float(v) for v in lo], 'max': [float(v) for v in hi],
+                     'pos': offs[0], 'nrm': offs[1], 'uv': offs[2], 'mat': offs[3], 'idx': offs[4]})
+        off += len(buf)
+        print('mesh', ob.name, nv, 'verts', nt, 'tris', flush=True)
+    raw = b''.join(blobs)
+    path = os.path.join(OUT, 'house.bin')
+    with open(path, 'wb') as f: f.write(gzip.compress(raw, 9))
+    meta['materials'] = mats; meta['meshes'] = info
+    print('exported', path, len(raw) // 1024, 'KB raw', os.path.getsize(path) // 1024, 'KB gz', flush=True)
 
 
 def main():
@@ -230,7 +276,7 @@ def main():
     if os.path.exists(old):
         prev = json.load(open(old)).get('lightmaps', {})
         for k, v in prev.items(): meta['lightmaps'].setdefault(k, v)
-    export([atl[k] for k in ('int0', 'int1', 'ext')])
+    export_bin([atl[k] for k in ('int0', 'int1', 'ext')], meta)
     json.dump(meta, open(os.path.join(OUT, 'house.json'), 'w'), separators=(',', ':'))
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, 'out', 'baked.blend'))
 

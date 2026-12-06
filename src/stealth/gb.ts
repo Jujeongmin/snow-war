@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 export const PAT = {
   none: 0, wallpaper: 1, planks: 2, checker: 3, brick: 4, tile: 5, carpet: 6, wood: 7, fabric: 8, shingle: 9,
-  siding: 10, plaster: 11, snow: 12, knit: 13, paint: 14,
+  siding: 10, plaster: 11, snow: 12, knit: 13, paint: 14, metal: 15, stone: 16, needles: 17, bark: 18, soot: 19, paper: 20,
 };
 
 const _c = new THREE.Color(), _v = new THREE.Vector3(), _n = new THREE.Vector3(), _m3 = new THREE.Matrix3();
@@ -93,7 +93,7 @@ export function T(x: number, y: number, z: number, ry = 0, sx = 1, sy = sx, sz =
 // --------------------------------------------------------------------------------------------------------------
 // materials
 // --------------------------------------------------------------------------------------------------------------
-const PAT_GLSL = /* glsl */ `
+export const PAT_GLSL = /* glsl */ `
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -176,7 +176,24 @@ vec3 surface(float pat, vec3 w, vec3 n, vec3 base, out float rough) {
     float v = abs(fract(k.x) - 0.5) * 2.0, s = sin((k.y + v * 0.8) * 6.2832) * 0.5 + 0.5;
     rough = 1.0; return base * (0.75 + s * 0.3);
   }
-  rough = 0.45; return base * (0.97 + fine * 0.4); // paint / enamel
+  if (pat < 14.5) { rough = 0.45; return base * (0.97 + fine * 0.4); } // paint / enamel
+  if (pat < 15.5) { rough = 0.35; return base * (0.9 + vn2(vec2(uv.x * 4.0, uv.y * 160.0)) * 0.12 + fine * 0.4); } // metal
+  if (pat < 16.5) { // field stone: irregular courses, mottled faces, recessed mortar
+    float v = an.y > 0.5 ? w.z : w.y, row = floor(v / 0.2);
+    float u = (an.x > 0.5 ? w.z : w.x) + h21(vec2(row, 7.0)) * 0.5;
+    float len = 0.26 + 0.18 * h21(vec2(row, floor(u / 0.36)));
+    float mortar = max(line(v / 0.2 + 0.5, 0.06), line(u / len + 0.5, 0.03));
+    float t = 0.72 + 0.4 * h21(vec2(row, floor(u / len))) + vn2(uv * 9.0) * 0.18;
+    rough = 0.95; return mix(base * t, base * 0.45, mortar);
+  }
+  if (pat < 17.5) { float s = vn2(uv * vec2(45.0, 12.0)) * 0.5 + vn2(uv * 140.0) * 0.3; rough = 1.0; return base * (0.65 + s); } // needles
+  if (pat < 18.5) { float s = vn2(vec2(uv.x * 34.0, uv.y * 3.0)); rough = 1.0; return base * (0.6 + s * 0.6 + fine); } // bark
+  if (pat < 19.5) { rough = 1.0; return base * (0.75 + vn2(uv * 6.0) * 0.4 + vn2(uv * 40.0) * 0.15); } // soot
+  // printed paper: a faint stripe and a small repeating sprig
+  float u = an.x > 0.5 ? w.z : w.x;
+  float st = step(0.5, fract(u * 3.2));
+  float motif = smoothstep(0.07, 0.035, length(fract(vec2(u * 3.2 + 0.25, w.y * 3.2)) - 0.5));
+  rough = 0.9; return base * (0.93 + st * 0.06 + motif * 0.09) * (0.97 + fine * 0.6);
 }
 `;
 

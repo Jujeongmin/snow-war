@@ -297,6 +297,9 @@ def xmas_tree(P):
     P.append(place(lathe('soil', [(0, 0), (0.26, 0), (0.26, 0.01), (0, 0.01)], mat('soot', 0x2a2018), 20), tx, 0.25, tz))
     P.append(cyl('trunk', tx, 0.2, tz, 0.06, 0.012, 2.5, mat('bark', 0x4a3020), 10))
     parts = []
+    # a dark inner cone: the gaps between branches show needles, not the wall behind
+    core = lathe('core', [(0.0, 0.0), (0.5, 0.0), (0.3, 0.9), (0.1, 1.6), (0.0, 1.95)], needles[2], 14)
+    place(core, tx, 0.45, tz); parts.append(core)
     tiers = 12
     for i in range(tiers):
         t = i / (tiers - 1)
