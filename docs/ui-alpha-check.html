@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>투명 배경 확인</title>
+<style>
+  body { margin: 0; padding: 24px; background: #12151f; color: #e9edf5; font: 15px/1.5 system-ui, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 0 0 14px; color: #a9b2c7; }
+  #drop { border: 2px dashed #56607a; padding: 28px; text-align: center; margin-bottom: 16px; }
+  #drop.over { border-color: #7deeff; }
+  #out { font-weight: 700; font-size: 17px; margin-bottom: 4px; }
+  #out.ok { color: #6fdc8c; } #out.no { color: #ff8a7a; }
+  #info { color: #a9b2c7; margin-bottom: 16px; white-space: pre-line; }
+  .views { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .views div { padding: 10px; } .views img { display: block; width: 100%; }
+  .d { background: #0b1024; } .l { background: #f4f4f4; } .m { background: #ff00ff; }
+</style>
+</head>
+<body>
+<h1>투명 배경 확인</h1>
+<p>ChatGPT에서 내려받은 PNG를 아래에 끌어다 놓거나 골라 넣는다. 파일은 이 기기 밖으로 나가지 않는다.</p>
+<div id="drop"><input type="file" id="file" accept="image/png,image/*"></div>
+<div id="out"></div>
+<div id="info"></div>
+<div class="views" id="views"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+function check(file) {
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, w, h).data, n = w * h;
+    let clear = 0, soft = 0, magenta = 0, white = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], gg = d[i + 1], b = d[i + 2], a = d[i + 3];
+      if (a === 0) clear++; else if (a < 255) soft++;
+      else if (r > 235 && gg < 40 && b > 235) magenta++;
+      else if (r > 245 && gg > 245 && b > 245) white++;
+    }
+    const pct = (v) => (100 * v / n).toFixed(1) + '%';
+    const out = $('out');
+    if (clear / n > 0.05) { out.textContent = '진짜 투명 배경이다. 그대로 쓴다.'; out.className = 'ok'; }
+    else if (magenta / n > 0.2) { out.textContent = '마젠타 바탕이다. 마젠타 본으로 받은 것이면 그대로 쓴다.'; out.className = 'ok'; }
+    else { out.textContent = '투명하지 않다. 흰 바탕이나 그려진 체크무늬일 수 있다.'; out.className = 'no'; }
+    $('info').textContent = `크기 ${w}x${h}\n완전 투명 ${pct(clear)} · 반투명 ${pct(soft)} · 마젠타 ${pct(magenta)} · 흰색 ${pct(white)}`;
+    $('views').innerHTML = ['d', 'l', 'm'].map((k) => `<div class="${k}"><img src="${url}" alt=""></div>`).join('');
+  };
+  img.src = url;
+}
+$('file').onchange = (e) => e.target.files[0] && check(e.target.files[0]);
+const drop = $('drop');
+addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+addEventListener('dragleave', () => drop.classList.remove('over'));
+addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) check(f); });
+</script>
+</body>
+</html>

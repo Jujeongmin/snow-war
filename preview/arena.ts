@@ -59,34 +59,61 @@ if (useBloom) {
 
 // ---------------- views ----------------
 type V3 = [number, number, number];
-interface View { cam?: V3; look?: V3; player?: V3; yaw?: number; pitch?: number }
+interface View { cam?: V3; look?: V3; player?: V3; yaw?: number; pitch?: number; fixed?: boolean }
 const hx = map.hx, hz = map.hz;
 const VIEWS: Record<string, View> = {};
 const stand = (x: number, z: number, y?: number): V3 => [x, y ?? Math.max(groundAt(map, x, z), floorAt(map.obstacles, x, z, groundAt(map, x, z) + 0.2)), z];
 const h0 = map.home[0], h1 = map.home[1];
+/** the game's shoulder camera (src/game/camera.ts) for a player standing at p, without the smoothing */
+function shoulder(p: V3, yaw: number, pitch: number) {
+  const c = Math.cos(pitch), pivot = new THREE.Vector3(p[0], p[1] + 1.25, p[2]);
+  const f = new THREE.Vector3(Math.sin(yaw) * c, Math.sin(pitch), Math.cos(yaw) * c);
+  const rx = -Math.cos(yaw), rz = Math.sin(yaw);
+  const want = new THREE.Vector3(pivot.x - f.x * 3.4 + rx * 0.7, pivot.y - f.y * 3.4 + 0.15, pivot.z - f.z * 3.4 + rz * 0.7);
+  if (want.y < 0.35) want.y = 0.35;
+  const gy = arena.heightAt(want.x, want.z) + 0.3; if (want.y < gy) want.y = gy;
+  const t = segment(map.obstacles, pivot.x, pivot.y, pivot.z, want.x, want.y, want.z, 0.25);
+  if (t < 1) want.lerpVectors(pivot, want, Math.max(0.15, t - 0.05));
+  return { f, want, dist: want.distanceTo(pivot) };
+}
+/** a clear place to stand near (x, z) looking at (tx, tz): on the ground, with room for the camera behind */
+function facing(x: number, z: number, tx: number, tz: number, pitch = 0.08): View {
+  for (const r of [0, 0.8, 1.6, 2.4, 3.2]) for (let k = 0; k < (r ? 8 : 1); k++) {
+    const px = x + Math.cos((k * Math.PI) / 4) * r, pz = z + Math.sin((k * Math.PI) / 4) * r, g = groundAt(map, px, pz);
+    if (Math.abs(px) > hx - 1 || Math.abs(pz) > hz - 1 || floorAt(map.obstacles, px, pz, g + 0.2) > g + 0.05) continue;
+    const yaw = Math.atan2(tx - px, tz - pz);
+    if (shoulder([px, g, pz], yaw, pitch).dist >= 3.0) return { player: [px, g, pz], yaw, pitch, fixed: true };
+  }
+  return { player: stand(x, z), yaw: Math.atan2(tx - x, tz - z), pitch };
+}
 VIEWS.over = { cam: [0, 44, hz + 30], look: [0, 0, 3] };
 VIEWS.over2 = { cam: [-hx - 16, 26, -hz - 14], look: [0, 0, 0] };
 VIEWS.over3 = { cam: [hx + 16, 26, hz + 14], look: [0, 0, 0] };
 VIEWS.top = { cam: [0.01, 70, 0.5], look: [0, 0, 0] };
-VIEWS.red = { player: stand(h0.x + 3, h0.z + 1), yaw: Math.atan2(h0.x - (h0.x + 3), h0.z - (h0.z + 1)) };
+VIEWS.red = facing(h0.x - Math.sign(h0.x) * 3.2, h0.z + 1.2, h0.x, h0.z);
 VIEWS.redout = { player: stand(h0.x + 1.5, h0.z), yaw: Math.atan2(-h0.x, -h0.z) };
-VIEWS.green = { player: stand(h1.x - 3, h1.z + 1), yaw: Math.atan2(3, -1) };
+VIEWS.green = facing(h1.x - Math.sign(h1.x) * 3.2, h1.z + 1.2, h1.x, h1.z);
 VIEWS.greenout = { player: stand(h1.x - 1.5, h1.z), yaw: Math.atan2(-h1.x, -h1.z) };
 arena.houses.forEach((h, i) => {
   const n = `${h.tag}${i}`, cx = (h.x0 + h.x1) / 2, cz = (h.z0 + h.z1) / 2, w = h.x1 - h.x0, d = h.z1 - h.z0, r = Math.max(w, d);
-  VIEWS[n + '-ext1'] = { cam: [h.x1 + r * 0.75, h.H * 0.55 + 2.2, h.z1 + r * 0.9], look: [cx, h.H * 0.5, cz] };
-  VIEWS[n + '-ext2'] = { cam: [h.x0 - r * 0.75, h.H * 0.55 + 2.2, h.z0 - r * 0.9], look: [cx, h.H * 0.5, cz] };
-  VIEWS[n + '-ext3'] = { cam: [h.x1 + r * 0.9, h.H + 4.5, h.z0 - r * 0.7], look: [cx, h.H * 0.6, cz] };
+  // three outside views from the corners that have the most room inside the fence
+  const corners = [[1, 1], [-1, -1], [1, -1], [-1, 1]].map(([sx, sz]) => {
+    const x = THREE.MathUtils.clamp(cx + sx * (w / 2 + r * 0.75), -hx + 1.2, hx - 1.2), z = THREE.MathUtils.clamp(cz + sz * (d / 2 + r * 0.9), -hz + 1.2, hz - 1.2);
+    return { x, z, dist: Math.max(Math.abs(x - cx) - w / 2, Math.abs(z - cz) - d / 2) };
+  }).sort((a, b) => b.dist - a.dist);
+  VIEWS[n + '-ext1'] = { cam: [corners[0].x, h.H * 0.55 + 2.2, corners[0].z], look: [cx, h.H * 0.5, cz] };
+  VIEWS[n + '-ext2'] = { cam: [corners[1].x, h.H * 0.55 + 2.2, corners[1].z], look: [cx, h.H * 0.5, cz] };
+  VIEWS[n + '-ext3'] = { cam: [corners[2].x, h.H + 6.5, corners[2].z], look: [cx, h.H * 0.6, cz] };
   // inside, at shoulder-camera height
   const lx = h.lamp.x, lz = h.lamp.z;
-  VIEWS[n + '-in1'] = { player: [lx, 0, lz], yaw: 0 };
-  VIEWS[n + '-in2'] = { player: [lx, 0, lz], yaw: Math.PI / 2 };
-  VIEWS[n + '-in3'] = { player: [lx, 0, lz], yaw: Math.PI };
-  VIEWS[n + '-in4'] = { player: [lx, 0, lz], yaw: -Math.PI / 2 };
+  VIEWS[n + '-in1'] = { player: [lx, 0, lz], yaw: 0, fixed: true };
+  VIEWS[n + '-in2'] = { player: [lx, 0, lz], yaw: Math.PI / 2, fixed: true };
+  VIEWS[n + '-in3'] = { player: [lx, 0, lz], yaw: Math.PI, fixed: true };
+  VIEWS[n + '-in4'] = { player: [lx, 0, lz], yaw: -Math.PI / 2, fixed: true };
   // looked at from above with the player inside: the roof (and floor) lift off
   VIEWS[n + '-cut'] = { cam: [cx + w * 0.55, h.H + 5.5, cz + d * 0.9 + 2], look: [cx, 0.8, cz], player: [lx, 0, lz] };
   // from outside at eye height through the wall: the see-through cone
-  VIEWS[n + '-cone'] = { cam: [h.x1 + 4, 2.2, cz + 1.5], look: [lx, 1, lz], player: [lx, 0, lz] };
+  VIEWS[n + '-cone'] = { cam: h.x1 + 4 < hx - 1 ? [h.x1 + 4, 2.2, cz + 1.5] : [h.x0 - 4, 2.2, cz + 1.5], look: [lx, 1, lz], player: [lx, 0, lz] };
   if (h.floorRect) {
     // a standing spot on the upper floor
     let best: V3 | null = null, bd = 1e9;
@@ -99,8 +126,8 @@ arena.houses.forEach((h, i) => {
       if (dd < bd) { bd = dd; best = [x, fy, z]; }
     }
     if (best) {
-      VIEWS[n + '-up1'] = { player: best, yaw: 0 }; VIEWS[n + '-up2'] = { player: best, yaw: Math.PI / 2 };
-      VIEWS[n + '-up3'] = { player: best, yaw: Math.PI }; VIEWS[n + '-up4'] = { player: best, yaw: -Math.PI / 2 };
+      VIEWS[n + '-up1'] = { player: best, yaw: 0, fixed: true }; VIEWS[n + '-up2'] = { player: best, yaw: Math.PI / 2, fixed: true };
+      VIEWS[n + '-up3'] = { player: best, yaw: Math.PI, fixed: true }; VIEWS[n + '-up4'] = { player: best, yaw: -Math.PI / 2, fixed: true };
       VIEWS[n + '-upcut'] = { cam: [cx - w * 0.5, h.H + 5.5, cz + d * 0.9 + 2], look: [cx, h.floorY, cz], player: best };
     }
   }
@@ -114,7 +141,7 @@ arena.houses.forEach((h, i) => {
 });
 const EXTRA: Record<string, Record<string, View>> = {
   plaza: {
-    tree: { player: stand(-5, 4.5), yaw: Math.atan2(7, -6.5), pitch: 0.25 },
+    tree: facing(-4.5, 9.5, 0, 0, 0.22),
     treeclose: { cam: [6.5, 2.2, 2.5], look: [2, 3.2, -2] },
     stalls: { cam: [-1.5, 2.2, 9.5], look: [-5, 1.1, 4.5] },
     stage: { cam: [14.5, 2.6, 11.5], look: [9, 0.8, 5.5] },
@@ -173,7 +200,7 @@ const EXTRA: Record<string, Record<string, View>> = {
     ridge: { cam: [-6, 3.5, -13], look: [3, 1.5, -23] },
     ridgetop: { player: stand(3, -23), yaw: 0, pitch: -0.1 },
     rocks: { cam: [-17, 3.2, 17], look: [-12.5, 1.2, 22.3] },
-    rockstop: { player: stand(-12.2, 22.3), yaw: Math.PI * 0.75 },
+    rockstop: { cam: [-9.5, 4.6, 19.5], look: [-12.6, 1.0, 22.6] },
     knoll: { cam: [-22, 3, 14], look: [-30, 1, 20] },
     tower: { cam: [26, 4.5, 0.5], look: [33, 2.2, -6] },
     tower2: { cam: [39, 5.5, -13.5], look: [34, 2.4, -6.5] },
@@ -193,6 +220,16 @@ const EXTRA: Record<string, Record<string, View>> = {
     house: { cam: [5, 2.5, -6], look: [11.5, 2.5, -12.2] },
     side: { cam: [0, 2.5, -hz - 6], look: [0, 1.5, 0] },
     edge: { cam: [4, 2.0, hz - 2.5], look: [12, 2.5, hz + 8] },
+    mid: { player: stand(-6, 3), yaw: Math.atan2(6, -3), pitch: 0.12 },
+    lane: { player: stand(-14, -8), yaw: Math.PI / 2 },
+    lane2: { player: stand(12, 9), yaw: -Math.PI / 2 },
+    fort: { cam: [h0.x + 7, 2.6, h0.z + 5], look: [h0.x, 0.8, h0.z] },
+    fort2: { cam: [h1.x - 7, 2.6, h1.z - 5], look: [h1.x, 0.8, h1.z] },
+    gifts: { cam: [3.5, 1.5, 4.5], look: [0, 0.8, 0] },
+    corner: { cam: [-hx + 3, 2.2, -hz + 3], look: [0, 1.5, 0] },
+    corner2: { cam: [hx - 3, 2.2, hz - 3], look: [0, 1.5, 0] },
+    fencegraze: { cam: [-hx + 0.6, 1.2, -hz + 4], look: [-hx + 0.3, 0.9, hz] },
+    low: { cam: [0.5, 0.6, hz - 2.5], look: [0, 2.2, 0] },
   },
 };
 Object.assign(VIEWS, EXTRA[mapId] ?? {});
@@ -208,14 +245,14 @@ function applyView() {
   if (v.cam && v.look) { camPos.fromArray(v.cam); camLook.fromArray(v.look); }
   else if (v.player) {
     // the game's shoulder camera (src/game/camera.ts), without the smoothing
-    const yaw = v.yaw ?? 0, pitch = v.pitch ?? 0.08, c = Math.cos(pitch);
-    const f = new THREE.Vector3(Math.sin(yaw) * c, Math.sin(pitch), Math.cos(yaw) * c);
-    const pivot = new THREE.Vector3(v.player[0], v.player[1] + 1.25, v.player[2]);
-    const rx = -Math.cos(yaw), rz = Math.sin(yaw);
-    const want = new THREE.Vector3(pivot.x - f.x * 3.4 + rx * 0.7, pivot.y - f.y * 3.4 + 0.15, pivot.z - f.z * 3.4 + rz * 0.7);
-    if (want.y < 0.35) want.y = 0.35;
-    const t = segment(map.obstacles, pivot.x, pivot.y, pivot.z, want.x, want.y, want.z, 0.25);
-    if (t < 1) want.lerpVectors(pivot, want, Math.max(0.15, t - 0.05));
+    // a preset whose camera ends up in the player's neck turns until there is room behind (as a player would)
+    const pitch = v.pitch ?? 0.08;
+    let best = shoulder(v.player, v.yaw ?? 0, pitch);
+    if (!v.fixed) for (const dy of [0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6, Math.PI]) {
+      if (best.dist >= 2.6) break;
+      const o = shoulder(v.player, (v.yaw ?? 0) + dy, pitch); if (o.dist > best.dist + 0.3) best = o;
+    }
+    const { f, want } = best;
     camPos.copy(want); camLook.copy(want).addScaledVector(f, 10);
   }
   camera.position.copy(camPos); camera.lookAt(camLook);

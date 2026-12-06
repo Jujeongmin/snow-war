@@ -2,7 +2,8 @@
 // cell holds one node per surface a body can stand on there (the ground, a crate top, an upper floor...). Nodes in
 // neighbouring cells connect when the height difference can be walked (a stair step), jumped (up to about a metre)
 // or dropped; the ground follows the hills, and ground next to ground is always a walk. A* over that graph, then the
-// path is pulled tight along stretches of ground or of one floor.
+// path is pulled tight along stretches of ground or of one floor. Snow walls come and go, so they are not in the
+// graph: a search is told which ones stand and keeps clear of them.
 import { segment, floorAt, groundAt, groundClear, STEP } from './map.ts';
 import type { MapDef, Obstacle } from './map.ts';
 import { R } from './rules.ts';
@@ -184,7 +185,8 @@ export class Nav {
     nodes.reverse();
     const pts: WP[] = nodes.map((k) => [this.px[k], this.pz[k], this.ny[k]]);
     const on = nodes.map((k) => this.gnd[k]);
-    pts.push([bx, bz, yg]); on.push(this.gnd[goal]);
+    // the exact spot asked for, unless a body cannot stand there (inside a tree, against a wall): then the node beside it
+    if (this.straight(this.px[goal], this.pz[goal], bx, bz, this.ny[goal], yg, this.gnd[goal])) { pts.push([bx, bz, yg]); on.push(this.gnd[goal]); }
     // pull tight along stretches of ground or of one floor
     const out: WP[] = []; let px = ax, pz = az, py = ys, pg = this.gnd[start], i = 1;
     while (i < pts.length) {

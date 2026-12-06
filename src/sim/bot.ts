@@ -1,12 +1,11 @@
 // Bot players. Each bot has a personality (rusher, guard, sniper) and a difficulty, and produces the same
 // PlayerInput a person would, so bots and people follow exactly the same rules.
 import { R, BALLS, flightTime } from './rules.ts';
-import { sees, pileAt, floorAt, groundAt } from './map.ts';
+import { sees, segment, pileAt, floorAt, groundAt, STEP } from './map.ts';
 import type { MapDef, Obstacle } from './map.ts';
 import { Nav } from './nav.ts';
 import type { WP } from './nav.ts';
-import { STEP } from './map.ts';
-import type { Match, Player, PlayerInput, Team } from './match.ts';
+import type { Match, Player, PlayerInput, Team, Wall } from './match.ts';
 
 export type Role = 'rush' | 'guard' | 'snipe';
 export type Skill = 'easy' | 'normal' | 'hard';
@@ -23,26 +22,48 @@ export const botName = (i: number) => BOT_NAMES[i % BOT_NAMES.length];
 // a tiny seeded random so a match can be replayed in tests
 function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 
-/** what a team's bots have seen lately: they call out enemies to each other */
-export class Intel { seen = new Map<string, { x: number; y: number; z: number; t: number }>(); }
+type Spot = { x: number; z: number };
+/** what a team's bots share: the enemies they have seen lately, who plays which part, and the attack under way */
+export class Intel {
+  seen = new Map<string, { x: number; y: number; z: number; t: number }>();
+  roles = new Map<string, Role>();
+  /** sack attack: the waypoint the attackers gather at, when it was picked, and when the last of them went in */
+  lane: [number, number] | null = null; laneAt = -99; goAt = -99;
+}
 
 export class Bot {
   rand: () => number; sk: SkillDef; intel = new Intel();
-  path: WP[] = []; goal: number[] | null = null; repathAt = 0;
+  /** the way being walked, where it ends (the goal as far as it can be reached), and the goal it was made for */
+  path: WP[] = []; goal: number[] | null = null; want: number[] | null = null; repathAt = 0;
   target: string | null = null; seenAt = 0; holdCharge = 0; strafe = 1; strafeAt = 0;
-  post: number[] | null = null; postAt = 0; stuckT = 0; lastPos: [number, number] = [0, 0];
+  post: number[] | null = null; postAt = 0; wing: number;
   id: string; role: Role; skill: Skill; nav: Nav;
+  // one life: set again after every respawn
+  private fresh = true; private urgent = false; private rallyAt = -1; private goingIn = false; private empty = false;
+  private lane: [number, number] | null = null; private hunting = false;
+  // getting unstuck
+  private shut = false; private anchor: [number, number] = [0, 0]; private anchorAt = 0; private hops = 0;
+  private sideDir: [number, number] = [0, 0]; private sideUntil = 0;
+  private area: [number, number] = [0, 0]; private areaAt = 0; private detour: number[] | null = null; private detourUntil = 0;
+  /** how often this bot gave a way up as not walkable (tests want to see none) */
+  gaveUp = 0;
+
   constructor(id: string, role: Role, skill: Skill, nav: Nav, seed = 1) {
     this.id = id; this.role = role; this.skill = skill; this.nav = nav;
     this.rand = rng(seed); this.sk = SKILLS[skill];
+    this.wing = this.rand() < 0.5 ? -1 : 1;
   }
 
   think(m: Match, dt: number): PlayerInput {
     const me = m.get(this.id);
     const inp: PlayerInput = { mx: 0, mz: 0, yaw: me ? me.yaw : 0, aim: null, fire: false, scoop: false, wall: false, dash: false, jump: false, drop: false };
-    if (!me || !me.alive || m.phase !== 'play') { this.target = null; return inp; }
+    if (!me || !me.alive || m.phase !== 'play') { this.target = null; this.fresh = true; return inp; }
+    if (this.fresh) {
+      this.fresh = false; this.path = []; this.want = null; this.lane = null; this.rallyAt = -1; this.goingIn = false; this.detourUntil = 0;
+      this.anchor = this.area = [me.x, me.z]; this.anchorAt = this.areaAt = m.t; this.hops = 0;
+      this.intel.roles.set(this.id, this.role);
+    }
     const enemy = (1 - me.team) as Team, home = m.map.home[me.team], foeHome = m.map.home[enemy];
-    const mySack = m.sacks[me.team], foeSack = m.sacks[enemy];
     // direction towards the enemy base, and across it
     const fl = Math.hypot(foeHome.x - home.x, foeHome.z - home.z) || 1;
     const fwd: [number, number] = [(foeHome.x - home.x) / fl, (foeHome.z - home.z) / fl], side: [number, number] = [-fwd[1], fwd[0]];
@@ -50,33 +71,20 @@ export class Bot {
     const foe = this.pickTarget(m, me);
 
     // ---- where to go ----
+    this.urgent = false;
     let goal: number[]; // x, z and, for a raised spot, its height
-    let urgent = false;
-    const carrierOfMine = mySack.carrier ? m.get(mySack.carrier) : null;
-    if (m.rule === 'tdm') goal = this.fightGoal(m, me, !!foe, fwd, side);
-    else if (me.carrying !== -1) { goal = [home.x, home.z]; urgent = true; }
-    else if (carrierOfMine && (this.role !== 'rush' || dist(me, carrierOfMine) < 12)) { goal = [carrierOfMine.x, carrierOfMine.z]; urgent = true; }
-    else if (mySack.state === 'dropped' && (this.role === 'guard' || Math.hypot(me.x - mySack.x, me.z - mySack.z) < 14)) { goal = [mySack.x, mySack.z]; urgent = true; }
-    else if (me.snow < 2 && !foe) goal = this.nearestPile(m, me);
-    else if (foeSack.state === 'carried' && foeSack.carrier) {
-      const c = m.get(foeSack.carrier)!; // escort the team mate with the sack, a few metres ahead of them
-      const k = this.role === 'snipe' ? 4 : -2;
-      goal = this.role === 'guard' ? this.guardPost(m, me, fwd, side) : [c.x - fwd[0] * 3 + side[0] * k, c.z - fwd[1] * 3 + side[1] * k];
-    } else if (this.role === 'rush' || this.pushing(m, me) || (this.role === 'snipe' && foeSack.state === 'dropped')) goal = this.attackGoal(m, me, foeSack);
-    else if (this.role === 'guard') goal = this.guardPost(m, me, fwd, side);
-    else goal = this.snipePost(m, me, fwd, side);
-    // rushers also grab the sack whenever it lies close
-    if (m.rule === 'sack' && me.carrying === -1 && foeSack.state !== 'carried' && Math.hypot(me.x - foeSack.x, me.z - foeSack.z) < 9) goal = [foeSack.x, foeSack.z];
+    if (this.detour && m.t < this.detourUntil) goal = this.detour;
+    else if (m.rule === 'tdm') goal = this.fightGoal(m, me, !!foe, fwd, side);
+    else goal = this.sackGoal(m, me, !!foe, fwd, side);
+    const urgent = this.urgent;
 
     // ---- path ----
     // (not in the air: half way up a jump the body is level with a ledge it is not on)
-    if (!this.path.length || (me.ground && (!this.goal || Math.hypot(goal[0] - this.goal[0], goal[1] - this.goal[1]) > 1.5 || m.t > this.repathAt))) {
-      this.goal = goal; this.path = this.nav.path(me.x, me.z, goal[0], goal[1], me.y, goal[2] ?? -1); this.repathAt = m.t + 0.7 + this.rand() * 0.3;
-    }
-    const go = steer(m.map, me, this.path), wp = this.path[0];
+    if (!this.path.length || (me.ground && (!this.want || Math.hypot(goal[0] - this.want[0], goal[1] - this.want[1]) > 1.5 || m.t > this.repathAt))) this.route(m, me, goal);
+    const go = steer(m.map, me, this.path), wp = this.path[0], end = this.goal!;
     let mx = go.mx, mz = go.mz;
     inp.jump = go.jump;
-    const atGoal = Math.hypot(goal[0] - me.x, goal[1] - me.z) < 1.0;
+    const atGoal = Math.hypot(end[0] - me.x, end[1] - me.z) < 1.0 && Math.abs(end[2] - me.y) < 1.2;
 
     // ---- combat ----
     const def = BALLS[me.ball];
@@ -108,57 +116,81 @@ export class Bot {
       if (me.hp <= 1 && d < 16 && me.snow >= R.wallCost + 1 && this.rand() < this.sk.wallUse * dt * 3 && me.charge < 0) { inp.wall = true; inp.yaw = Math.atan2(foe.x - me.x, foe.z - me.z); }
     } else {
       this.target = null;
-      if (me.charge >= 0) inp.fire = false;
       if (mx || mz) inp.yaw = Math.atan2(mx, mz);
+      // a snow wall shuts the only way: knock it down
+      const w = this.shut && me.snow >= def.cost ? this.wallAhead(m, me) : null;
+      if (w) { inp.aim = [w.x, w.o.h - 0.5, w.z]; inp.yaw = Math.atan2(w.x - me.x, w.z - me.z); inp.fire = me.charge < 0 && m.t >= me.throwReady; }
       // guards build a wall at their post when they have spare snow
-      if (this.role === 'guard' && atGoal && me.snow >= 9 && this.rand() < this.sk.wallUse * dt) { inp.wall = true; inp.yaw = Math.atan2(fwd[0], fwd[1]); }
+      else if (this.role === 'guard' && atGoal && me.snow >= 9 && this.rand() < this.sk.wallUse * dt) { inp.wall = true; inp.yaw = Math.atan2(fwd[0], fwd[1]); }
     }
 
-    // refill: stand on a pile, or scoop where it is quiet
+    // refill: stand on a pile, or scoop where it is quiet; with nothing left to throw, scoop a couple right here
+    // even under fire (two enemies facing each other empty-handed would dance for ever)
     const onPile = pileAt(m.map, me.x, me.z);
-    if (me.snow < R.snowMax && me.charge < 0 && !urgent && ((onPile && me.snow < 8) || (!foe && me.snow < 4) || (atGoal && !foe && me.snow < 7))) {
+    if (me.snow < def.cost) this.empty = true; else if (me.snow > def.cost) this.empty = false;
+    if (me.snow < R.snowMax && me.charge < 0 && !urgent && !inp.fire && (this.empty || (onPile && me.snow < 8) || (!foe && me.snow < 4) || (atGoal && !foe && me.snow < 7))) {
       inp.scoop = true;
     }
 
     // dash: towards the sack along a clear line, or into a carrier of our sack
     if (me.carrying === -1 && m.t >= me.dashReady && me.charge < 0) {
-      const tgt = carrierOfMine && dist(me, carrierOfMine) < 6 ? carrierOfMine : null;
+      const thief = m.rule === 'sack' && m.sacks[me.team].carrier ? m.get(m.sacks[me.team].carrier!) : null;
+      const tgt = thief && dist(me, thief) < 6 ? thief : null;
       if (tgt && this.nav.clear(me.x, me.z, tgt.x, tgt.z)) { inp.dash = true; const d = dist(me, tgt); mx = (tgt.x - me.x) / d; mz = (tgt.z - me.z) / d; }
       else if (this.role === 'rush' && !foe && wp && Math.hypot(wp[0] - me.x, wp[1] - me.z) > 7 && this.rand() < dt * 0.8) inp.dash = true;
     }
     // carrier passes the sack to a team mate when nearly knocked out and a mate is right there
     if (me.carrying !== -1 && me.hp === 1 && foe && m.teamOf(me.team).some((q) => q !== me && q.alive && dist(q, me) < 2.2)) inp.drop = true;
 
-    // unstick: if we have not moved for a while, hop and re-path
-    if (Math.hypot(me.x - this.lastPos[0], me.z - this.lastPos[1]) < 0.02 && (mx || mz) && !inp.scoop) {
-      this.stuckT += dt; if (this.stuckT > 0.6) { inp.jump = true; this.repathAt = 0; this.stuckT = 0; }
-    } else this.stuckT = 0;
-    this.lastPos = [me.x, me.z];
-
     if (atGoal && !foe && !urgent) { mx *= 0.2; mz *= 0.2; }
+
+    // ---- unstick ----
+    // no headway although walking: hop and look for the way again, then a step to the side, and so on in turns
+    const trying = (mx !== 0 || mz !== 0) && !inp.scoop && !atGoal && m.t >= me.stunUntil;
+    if (!trying || Math.hypot(me.x - this.anchor[0], me.z - this.anchor[1]) > 0.7) { this.anchor = [me.x, me.z]; this.anchorAt = m.t; this.hops = 0; }
+    if (m.t - this.anchorAt > 0.6 * (this.hops + 1)) {
+      this.repathAt = 0;
+      if (++this.hops % 2) inp.jump = true;
+      else { const s = this.rand() < 0.5 ? -1 : 1, b = this.rand() < 0.4 ? -1 : 0.3; this.sideDir = unit(-mz * s + mx * b, mx * s + mz * b); this.sideUntil = m.t + 0.45; }
+    }
+    if (m.t < this.sideUntil) { mx = this.sideDir[0]; mz = this.sideDir[1]; }
+    // still around the same spot after a long while: this way cannot be walked. Somewhere else first, then again
+    if (!trying || Math.hypot(me.x - this.area[0], me.z - this.area[1]) > 3) { this.area = [me.x, me.z]; this.areaAt = m.t; }
+    else if (m.t - this.areaAt > 6) {
+      const far = m.map.lanes.filter(([x, z]) => Math.hypot(x - me.x, z - me.z) > 8).sort((a, b) => Math.hypot(a[0] - me.x, a[1] - me.z) - Math.hypot(b[0] - me.x, b[1] - me.z));
+      const [x, z] = far.length ? far[Math.floor(this.rand() * Math.min(3, far.length))] : [home.x, home.z];
+      this.detour = [x, z]; this.detourUntil = m.t + 4; this.areaAt = m.t; this.lane = null; this.post = null; this.gaveUp++;
+    }
+
     inp.mx = mx; inp.mz = mz;
     return inp;
   }
 
-  /** more of us standing than of them: the sniper (one up) and the guard (two up) join the attack */
-  private pushing(m: Match, me: Player): boolean {
-    const up = m.players.filter((q) => q.team === me.team && q.alive).length - m.players.filter((q) => q.team !== me.team && q.alive).length;
-    return (this.role === 'snipe' && up >= 1) || (this.role === 'guard' && up >= 2);
+  /** find the way to a goal, around the snow walls; when they shut every way, the way through them */
+  private route(m: Match, me: Player, goal: number[]) {
+    const walls = m.walls.map((w) => w.o), gy = goal[2] ?? -1;
+    let path = this.nav.path(me.x, me.z, goal[0], goal[1], me.y, gy, walls);
+    this.shut = !path.length && walls.length > 0;
+    if (this.shut) path = this.nav.path(me.x, me.z, goal[0], goal[1], me.y, gy);
+    // nothing leads to that height (someone seen up on a thing nobody can climb): the ground below it will do
+    if (!path.length && gy >= 0) path = this.nav.path(me.x, me.z, goal[0], goal[1], me.y, -1);
+    this.want = goal; this.path = path; this.repathAt = m.t + 0.7 + this.rand() * 0.3;
+    const end = path[path.length - 1];
+    this.goal = end ? [end[0], end[1], end[2]] : [me.x, me.z, me.y];
   }
-  /** run for the enemy sack through one of the map's routes (a waypoint on the way), picked at random per run */
-  lane: [number, number] | null = null;
-  private attackGoal(m: Match, me: Player, sack: { x: number; z: number; state: string }): [number, number] {
-    const toSack = Math.hypot(me.x - sack.x, me.z - sack.z);
-    if (sack.state !== 'home' || toSack < 14) { this.lane = null; return [sack.x, sack.z]; }
-    if (!this.lane) {
-      // waypoints that lie on the way: closer to the sack than we are, without a big detour
-      const ok = m.map.lanes.filter(([x, z]) => { const a = Math.hypot(x - me.x, z - me.z), b = Math.hypot(x - sack.x, z - sack.z); return b < toSack - 4 && a + b < toSack * 1.6; });
-      this.lane = ok.length ? ok[Math.floor(this.rand() * ok.length)] : [sack.x, sack.z];
+  /** the snow wall standing across the next stretch of the path (else the nearest one close by) */
+  private wallAhead(m: Match, me: Player): Wall | null {
+    let px = me.x, pz = me.z;
+    for (const wp of this.path.slice(0, 3)) {
+      for (const w of m.walls) if (dist(me, w) < 9 && segment([w.o], px, w.o.h - 0.3, pz, wp[0], w.o.h - 0.3, wp[1], 0.45) < 1) return w;
+      px = wp[0]; pz = wp[1];
     }
-    const [lx, lz] = this.lane;
-    // reached it, or already closer to the sack than the waypoint is: head in
-    if (Math.hypot(me.x - lx, me.z - lz) < 3 || toSack < Math.hypot(lx - sack.x, lz - sack.z) + 1) { this.lane = [sack.x, sack.z]; return [sack.x, sack.z]; }
-    return [lx, lz];
+    return m.walls.filter((w) => dist(me, w) < 4).sort((a, b) => dist(me, a) - dist(me, b))[0] ?? null;
+  }
+
+  /** how many more of us are standing than of them */
+  private upBy(m: Match, me: Player): number {
+    return m.players.filter((q) => q.team === me.team && q.alive).length - m.players.filter((q) => q.team !== me.team && q.alive).length;
   }
 
   private chargePlan(me: Player, foe: Player): number {
@@ -168,6 +200,62 @@ export class Bot {
     return Math.min(R.chargeTime, want * R.chargeTime * this.sk.chargeMul * (0.85 + this.rand() * 0.3));
   }
 
+  // ---------------- gift sacks ----------------
+  /**
+   * the carrier runs home with the others covering the rear; a stolen sack is chased and a dropped one fetched;
+   * otherwise rushers and snipers attack together and the guard keeps the base (and joins when the enemy is thin)
+   */
+  private sackGoal(m: Match, me: Player, inSight: boolean, fwd: [number, number], side: [number, number]): number[] {
+    const home = m.map.home[me.team], foeHome = m.map.home[1 - me.team], mine = m.sacks[me.team], theirs = m.sacks[1 - me.team];
+    this.urgent = true;
+    if (me.carrying !== -1) return [home.x, home.z];
+    const thief = mine.carrier ? m.get(mine.carrier) : null;
+    if (thief && (this.role !== 'rush' || dist(me, thief) < 22)) {
+      // cut the thief off: head for where they will be on their way home
+      const l = dist(thief, foeHome) || 1, k = Math.min(l, dist(me, thief) * 0.5, 10);
+      return k < 2 ? [thief.x, thief.z, thief.y] : [thief.x + (foeHome.x - thief.x) / l * k, thief.z + (foeHome.z - thief.z) / l * k];
+    }
+    if (mine.state === 'dropped' && (this.role === 'guard' || dist(me, mine) < 16)) return [mine.x, mine.z, mine.y];
+    this.urgent = false;
+    if (me.snow < 2 && !inSight) return this.nearestPile(m, me);
+    const near = dist(me, theirs) < 9 ? [theirs.x, theirs.z, theirs.y] : null;
+    if (theirs.state === 'carried') {
+      const c = m.get(theirs.carrier!);
+      this.goingIn = false; this.rallyAt = -1;
+      if (!c || this.role === 'guard') return this.guardPost(m, me, fwd, side);
+      // between the carrier and the base the sack came from, a little to one side
+      return this.inside(m, c.x + fwd[0] * 3.5 + side[0] * 2.5 * this.wing, c.z + fwd[1] * 3.5 + side[1] * 2.5 * this.wing);
+    }
+    if (this.role === 'guard' && this.upBy(m, me) < 2) return near ?? this.guardPost(m, me, fwd, side);
+    return near ?? this.attackGoal(m, me, theirs);
+  }
+
+  /**
+   * the attack on the enemy sack: everyone attacking takes the same route and waits at its waypoint until the
+   * others have caught up (not for ever); then they go in together
+   */
+  private attackGoal(m: Match, me: Player, sack: Spot & { y: number; state: string }): number[] {
+    const it = this.intel, own = m.map.home[me.team], toSack = dist(me, sack), in_ = [sack.x, sack.z, sack.y];
+    if (this.goingIn || sack.state !== 'home' || toSack < 12) { this.goingIn = true; return in_; }
+    if (!it.lane || (m.t - it.laneAt > 35 && dist(me, own) < 15)) {
+      // waypoints that lie on the way: nearer to the sack than our base is, without a big detour, and not at its door
+      const d0 = dist(own, sack);
+      const ok = m.map.lanes.filter(([x, z]) => { const a = Math.hypot(x - own.x, z - own.z), b = Math.hypot(x - sack.x, z - sack.z); return b < d0 - 4 && b > 12 && a + b < d0 * 1.6; });
+      it.lane = ok.length ? ok[Math.floor(this.rand() * ok.length)] : [sack.x, sack.z]; it.laneAt = m.t;
+    }
+    const [lx, lz] = it.lane, toLane = Math.hypot(me.x - lx, me.z - lz);
+    if (toLane > 3.5 && toSack > Math.hypot(lx - sack.x, lz - sack.z) + 1) return [lx, lz];
+    if (this.rallyAt < 0) this.rallyAt = m.t;
+    // someone attacking who is not here yet (knocked out, or still on the way)
+    const late = m.players.some((q) => {
+      if (q.team !== me.team || q === me) return false;
+      const role = it.roles.get(q.id);
+      return role ? role !== 'guard' && (!q.alive || dist(q, me) > 9) : q.alive && dist(q, me) > 9 && dist(q, me) < 25;
+    });
+    if (!late || m.t - this.rallyAt > 10 || m.t - it.goAt < 6) { this.goingIn = true; it.goAt = m.t; return in_; }
+    return toLane > 3.5 ? [me.x, me.z] : [lx, lz];
+  }
+
   // ---------------- team deathmatch ----------------
   /**
    * no sack to run for: rushers hunt (the enemy the team saw last, else a sweep through the lanes on the enemy
@@ -175,20 +263,21 @@ export class Bot {
    */
   private fightGoal(m: Match, me: Player, inSight: boolean, fwd: [number, number], side: [number, number]): number[] {
     if (me.snow < 2 && !inSight) return this.nearestPile(m, me);
-    const known = this.lastSeen(m, me);
-    if (this.role === 'rush' || this.pushing(m, me)) return known && dist(me, known) < 30 ? [known.x, known.z, known.y] : this.sweep(m, me);
+    const known = this.lastSeen(m, me), up = this.upBy(m, me);
+    // (once after someone, a bot stays after them from a little further off: the way round a house can lead away first)
+    const hunt = (r: number) => (this.hunting = !!known && dist(me, known) < (this.hunting ? r * 1.4 : r));
+    if (this.role === 'rush' || (this.role === 'snipe' && up >= 1) || up >= 2) return hunt(30) ? [known!.x, known!.z, known!.y] : this.sweep(m, me);
     if (this.role === 'guard') {
-      const home = m.map.home[me.team], ahead = (q: { x: number; z: number }) => (q.x - home.x) * fwd[0] + (q.z - home.z) * fwd[1];
+      const home = m.map.home[me.team], ahead = (q: Spot) => (q.x - home.x) * fwd[0] + (q.z - home.z) * fwd[1];
       const lead = m.players.filter((q) => q.team === me.team && q !== me && q.alive).sort((a, b) => ahead(b) - ahead(a))[0];
       if (!lead) return this.guardPost(m, me, fwd, side);
-      if (known && dist(me, known) < 14) return [known.x, known.z, known.y];
+      if (hunt(14)) return [known!.x, known!.z, known!.y];
       // a few metres behind and to one side of the leader (the side is kept for a while)
       if (m.t > this.postAt) { this.wing = this.rand() < 0.5 ? -1 : 1; this.postAt = m.t + 8 + this.rand() * 6; }
       return this.inside(m, lead.x - fwd[0] * 4 + side[0] * 3 * this.wing, lead.z - fwd[1] * 4 + side[1] * 3 * this.wing);
     }
     return this.perchPost(m, me, known, fwd, side);
   }
-  wing = 1;
   /** the freshest enemy position the team knows (seen in the last few seconds and still standing) */
   private lastSeen(m: Match, me: Player): { x: number; y: number; z: number } | null {
     let best: { x: number; y: number; z: number } | null = null, bd = Infinity;
@@ -209,15 +298,15 @@ export class Bot {
     return this.lane;
   }
   /** a perch on our side of the fight: near enough to throw from, picked again after a while */
-  private perchPost(m: Match, me: Player, known: { x: number; z: number } | null, fwd: [number, number], side: [number, number]): number[] {
+  private perchPost(m: Match, me: Player, known: Spot | null, fwd: [number, number], side: [number, number]): number[] {
     if (!this.post || m.t > this.postAt) {
       const own = m.map.home[me.team], foe = m.map.home[1 - me.team];
       const at = known ?? { x: (own.x + foe.x) / 2, z: (own.z + foe.z) / 2 };
       const ok = m.map.perches.filter(([x, , z]) => Math.hypot(x - own.x, z - own.z) < Math.hypot(x - foe.x, z - foe.z) + 12)
         .map((p) => ({ p, d: Math.abs(Math.hypot(p[0] - at.x, p[2] - at.z) - 14) + this.rand() * 8 })).sort((a, b) => a.d - b.d);
-      if (!ok.length) return this.snipePost(m, me, fwd, side);
-      const [x, y, z] = ok[0].p;
-      this.post = [x, z, y]; this.postAt = m.t + 10 + this.rand() * 8;
+      if (ok.length) { const [x, y, z] = ok[0].p; this.post = [x, z, y]; }
+      else { const a = 14 + this.rand() * 6, b = this.wing * (3 + this.rand() * 9); this.post = this.inside(m, own.x + fwd[0] * a + side[0] * b, own.z + fwd[1] * a + side[1] * b); }
+      this.postAt = m.t + 10 + this.rand() * 8;
     }
     return this.post;
   }
@@ -230,15 +319,16 @@ export class Bot {
       if (q.team === me.team || !q.alive || m.t < q.shieldUntil) continue;
       const d = dist(me, q); if (d > this.sk.sight) continue;
       if (!sees(m.map, obs, me.x, me.y + R.eye, me.z, q.x, q.y + 0.9, q.z)) continue;
-      this.intel.seen.set(q.id, { x: q.x, y: q.y, z: q.z, t: m.t });
+      this.intel.seen.set(q.id, { x: q.x, y: q.ground ? q.y : -1, z: q.z, t: m.t }); // in the air: the ground below
       const s = d - (q.carrying === me.team ? 15 : 0) - (q.id === this.target ? 3 : 0);
       if (s < bs) { bs = s; best = q; }
     }
     return best;
   }
   private nearestPile(m: Match, me: Player): [number, number] {
+    const own = m.map.home[me.team], foe = m.map.home[1 - me.team];
     let best = m.map.piles[0], bd = Infinity;
-    for (const p of m.map.piles) { const d = Math.hypot(p.x - me.x, p.z - me.z) + (Math.hypot(p.x - m.map.home[1 - me.team].x, p.z - m.map.home[1 - me.team].z) < Math.hypot(p.x - m.map.home[me.team].x, p.z - m.map.home[me.team].z) ? 8 : 0); if (d < bd) { bd = d; best = p; } }
+    for (const p of m.map.piles) { const d = dist(p, me) + (dist(p, foe) < dist(p, own) ? 8 : 0); if (d < bd) { bd = d; best = p; } }
     return [best.x, best.z];
   }
   private guardPost(m: Match, me: Player, fwd: [number, number], side: [number, number]): number[] {
@@ -248,35 +338,25 @@ export class Bot {
     }
     return this.post;
   }
-  private snipePost(m: Match, me: Player, fwd: [number, number], side: [number, number]): number[] {
-    if (!this.post || m.t > this.postAt) {
-      const own = m.map.home[me.team], foe = m.map.home[1 - me.team];
-      const mine = m.map.perches.filter(([x, , z]) => Math.hypot(x - own.x, z - own.z) < Math.hypot(x - foe.x, z - foe.z) + 6);
-      if (mine.length && this.rand() < 0.65) {
-        const [x, y, z] = mine[Math.floor(this.rand() * mine.length)];
-        this.post = [x, z, y]; this.postAt = m.t + 10 + this.rand() * 8;
-        return this.post;
-      }
-      const h = own, a = 14 + this.rand() * 6, b = (this.rand() < 0.5 ? -1 : 1) * (3 + this.rand() * 9);
-      this.post = this.inside(m, h.x + fwd[0] * a + side[0] * b, h.z + fwd[1] * a + side[1] * b); this.postAt = m.t + 5 + this.rand() * 5;
-    }
-    return this.post;
-  }
   private inside(m: Match, x: number, z: number): [number, number] {
     return [Math.max(-m.map.hx + 1.5, Math.min(m.map.hx - 1.5, x)), Math.max(-m.map.hz + 1.5, Math.min(m.map.hz - 1.5, z))];
   }
 }
 
-const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+const dist = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
 const unit = (x: number, z: number): [number, number] => { const l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
 /** longest throw on flat ground at speed v */
 export const rangeOf = (v: number, g: number) => (v * v) / g * 0.98;
 
-/** fill a match: give every bot slot a personality in turn */
+/** fill a match: give every bot slot a personality in turn; the bots of a team share what they know */
 export function makeBots(m: Match, nav: Nav, skill: Skill, seed = 7): Bot[] {
   const roles: Role[] = ['rush', 'guard', 'snipe'];
   const count = [0, 0], intel = [new Intel(), new Intel()];
-  return m.players.filter((p) => p.bot).map((p, i) => { const b = new Bot(p.id, roles[count[p.team]++ % 3], skill, nav, seed + i * 101); b.intel = intel[p.team]; return b; });
+  return m.players.filter((p) => p.bot).map((p, i) => {
+    const b = new Bot(p.id, roles[count[p.team]++ % 3], skill, nav, seed + i * 101);
+    b.intel = intel[p.team]; b.intel.roles.set(b.id, b.role);
+    return b;
+  });
 }
 
 type Body = { x: number; y: number; z: number; vx: number; vz: number; ground: boolean };

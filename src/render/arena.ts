@@ -306,7 +306,7 @@ function lampPost(ctx: Ctx, K: Kit, h: number, prio: number, garland: boolean) {
 
 function treeProfile() {
   const tiers: { yb: number; H: number; R: number }[] = [];
-  for (let i = 0; i < 7; i++) tiers.push({ yb: 0.72 + i * 1.0, H: 1.9 - i * 0.08, R: 2.15 - i * 0.27 });
+  for (let i = 0; i < 7; i++) tiers.push({ yb: 0.72 + i * 1.0, H: 1.9 - i * 0.08, R: 1.92 - i * 0.235 });
   const r = (y: number) => { let m = 0; for (const t of tiers) if (y >= t.yb - 0.1 && y <= t.yb + t.H) m = Math.max(m, t.R * (1 - (y - t.yb) / t.H)); return m; };
   return { tiers, r, top: tiers[6].yb + tiers[6].H };
 }
@@ -559,14 +559,14 @@ const FX_FRAG_DECL = `varying vec4 vFx; varying vec3 vFW; varying vec3 vFN; unif
 float fxIgn(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void fxCut(){
   float hide = vFx.x;
-  if (uCutP.w > 0.5 && vFx.y > 0.5) {
+  if (uCutP.w > 0.003 && vFx.y > 0.5) {
     vec3 v = uCutP.xyz - cameraPosition; float L = max(length(v), 0.001); vec3 d = v / L;
     vec3 rel = vFW - cameraPosition; float t = dot(rel, d);
     float perp = length(rel - d * t);
     float front = smoothstep(L - 0.3, L - 0.75, t) * step(0.0, t);
     float above = smoothstep(uCutP.y - 0.8, uCutP.y - 0.55, vFW.y);
-    float rad = 1.05;
-    hide = max(hide, (1.0 - smoothstep(rad * 0.6, rad, perp)) * front * above);
+    float rad = 0.95;
+    hide = max(hide, (1.0 - smoothstep(rad * 0.6, rad, perp)) * front * above * uCutP.w);
   }
   if (hide > 0.003 && hide > fxIgn(gl_FragCoord.xy) * 0.97 + 0.02) discard;
 }`;
@@ -697,7 +697,7 @@ function makeEnvTexture() {
 }
 
 function iceMaterial(env: THREE.Texture) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.08, metalness: 0.0, envMap: env, envMapIntensity: 1.4 });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.17, metalness: 0.0, envMap: env, envMapIntensity: 1.2 });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aShore; varying vec3 vIW; varying float vShore;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvIW = (modelMatrix * vec4(transformed, 1.0)).xyz; vShore = aShore;');
@@ -724,7 +724,9 @@ float iceFrost(vec2 q){ float n = an(q * 0.9 + 4.0) * 0.6 + an(q * 3.0) * 0.4;
   c = mix(c, vec3(0.86, 0.9, 0.97), iceFrost(q));
   diffuseColor.rgb = c;
 }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.06, 0.85, iceFrost(vIW.xz));');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.17, 0.85, iceFrost(vIW.xz));');
+    // the moon's glint on the ice stays a glint: without this it blows out to a white disc at low angles
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.3;');
   };
   m.customProgramCacheKey = () => 'arena-ice';
   return m;
@@ -1053,8 +1055,8 @@ function makeHalos(list: { p: THREE.Vector3; size: number; c: THREE.Color }[], u
     uniforms: { uScale: { value: 400 }, uTime, uFog: { value: fogDensity } },
     vertexShader: `attribute float aSize; attribute vec3 aCol; uniform float uScale; uniform float uTime; uniform float uFog; varying vec3 vC;
       void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; float d = max(0.3, -mv.z);
-        gl_PointSize = min(aSize * uScale / d, 600.0); float fd = d * uFog;
-        vC = aCol * exp(-fd * fd) * (0.9 + 0.1 * sin(uTime * 2.3 + position.x * 3.1 + position.z * 1.7)) * smoothstep(0.5, 2.5, d); }`,
+        gl_PointSize = min(aSize * uScale / d, 380.0); float fd = d * uFog;
+        vC = aCol * exp(-fd * fd) * (0.9 + 0.1 * sin(uTime * 2.3 + position.x * 3.1 + position.z * 1.7)) * smoothstep(0.8, 4.5, d); }`,
     fragmentShader: `varying vec3 vC; void main(){ vec2 c = gl_PointCoord - 0.5; float r = length(c) * 2.0; if (r > 1.0) discard;
       float a = exp(-r * r * 5.0) * (1.0 - r); gl_FragColor = vec4(vC * a, 1.0); }`,
   });
@@ -1419,7 +1421,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
         case 'lamp': lampPost(ctx, K, h, 10 - Math.abs(c.z) * 0.1 + Math.abs(c.x) * 0.2, true); break;
         case 'tree': bigTree(ctx, K); break;
         case 'pine': {
-          const ph = h * 1.12, rad = c.r * 1.42;
+          const ph = h * 1.12, rad = c.r * 1.25; // the lowest boughs reach a hand's width past the trunk's collision, never a body's
           const low = 0.09;
           pine(ctx, K.sub(T(0, -0.2, 0)), ph + 0.2, rad, 14, c.x * 3.3 + c.z, low, 0.5);
           for (let i = 0; i < (mobile ? 28 : 46); i++) {
@@ -1494,7 +1496,8 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     g.computeBoundingSphere(); g.computeBoundingBox();
     const mesh = new THREE.Mesh(own(g), mats[bk]);
     mesh.name = key;
-    mesh.castShadow = region === 'in' && bk !== 'glow';
+    // on phones only the main bucket casts: snow caps and metal trim add triangles to the shadow pass, not silhouette
+    mesh.castShadow = region === 'in' && (mobile ? bk === 'std' : bk !== 'glow');
     mesh.receiveShadow = bk !== 'glow';
     group.add(mesh);
   }
@@ -1532,7 +1535,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
   if (ctx.fires.length) { const f = makeFlames(ctx.fires, uTime); own(f.geometry); own(f.material as THREE.Material); group.add(f); }
 
   // ---------------- lights ----------------
-  const hemi = new THREE.HemisphereLight(0x7f95d6, 0x2a2238, 0.85);
+  const hemi = new THREE.HemisphereLight(0x7f95d6, 0x4a4f78, 0.85); // the ground colour is moonlight thrown back up by the snow
   const moonDir = new THREE.Vector3(-0.35, 0.42, 0.84).normalize();
   const moon = new THREE.DirectionalLight(0xb4c8ff, 1.35);
   moon.position.copy(moonDir).multiplyScalar(80);
@@ -1567,8 +1570,9 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     return { pl, base: pl.intensity, fire: l.prio === 90 };
   });
   // one more light lives in whichever building the local player is in (see setView)
-  const room = new THREE.PointLight(0xffb878, 0, 9, 1.6); room.name = 'room-light'; group.add(room);
+  const room = new THREE.PointLight(0xffb070, 0, 9, 0); room.name = 'room-light'; group.add(room);
   let roomTarget = 0;
+  const ROOM_LIGHT = 1.9;
 
   // ---------------- fog ----------------
   const prevFog = scene.fog, prevBg = scene.background;
@@ -1614,12 +1618,32 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
 
   // ---------------- the cut-away ----------------
   const cutTarget = new Float32Array(CUT_SLOTS);
-  let cutSnap = true;
+  let cutSnap = true, coneTarget = 0;
+  // the see-through cone only opens when something built stands between the camera and the player
+  const coneBoxes = [...structures.handled].filter((o): o is Box => o.kind === 'box');
+  const occluded = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, L = Math.hypot(dx, dy, dz);
+    if (L < 0.6) return false;
+    const tEnd = 1 - 0.45 / L;
+    for (const b of coneBoxes) {
+      let t0 = 0, t1 = tEnd;
+      const slab = (p: number, d: number, lo: number, hi: number) => {
+        if (Math.abs(d) < 1e-6) { if (p < lo || p > hi) t1 = -1; return; }
+        const u = (lo - p) / d, v = (hi - p) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+      };
+      slab(ax, dx, b.x - b.hw, b.x + b.hw); if (t1 < t0) continue;
+      slab(ay, dy, b.y0, b.h); if (t1 < t0) continue;
+      slab(az, dz, b.z - b.hd, b.z + b.hd); if (t1 < t0) continue;
+      return true;
+    }
+    return false;
+  };
   const setView = (player: { x: number; y: number; z: number } | null, cam: THREE.Vector3) => {
-    cutTarget.fill(0); roomTarget = 0;
+    cutTarget.fill(0); roomTarget = 0; coneTarget = 0;
     if (!player) { fxU.uCutP.value.w = 0; return; }
     const cy = player.y + 0.95;
-    fxU.uCutP.value.set(player.x, cy, player.z, 1);
+    fxU.uCutP.value.set(player.x, cy, player.z, fxU.uCutP.value.w);
+    if (occluded(cam.x, cam.y, cam.z, player.x, cy, player.z)) coneTarget = 1;
     for (const h of structures.houses) {
       if (player.x < h.x0 || player.x > h.x1 || player.z < h.z0 || player.z > h.z1 || player.y > h.H - 0.3) continue;
       // does the line from the camera to the player pass down through a horizontal slab at height y, within the rect?
@@ -1631,13 +1655,15 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
       const underFloor = !!h.floorRect && player.y < h.floorY - 0.4 && player.x > h.floorRect.x0 && player.x < h.floorRect.x1 && player.z > h.floorRect.z0 && player.z < h.floorRect.z1;
       if (through(h.H, h.x0, h.x1, h.z0, h.z1, h.roof === 'peak' ? 0.6 : 0.05) || (h.roof === 'peak' && cam.y > h.H + 0.2 && cam.x > h.x0 - 0.5 && cam.x < h.x1 + 0.5 && cam.z > h.z0 - 0.5 && cam.z < h.z1 + 0.5)) cutTarget[h.roofSlot] = 1;
       if (h.floorRect && through(h.floorY, h.floorRect.x0, h.floorRect.x1, h.floorRect.z0, h.floorRect.z1, 0.05)) cutTarget[h.floorSlot] = 1;
-      // park the room light at this building's lantern (the upper one when the player is upstairs)
-      const up = (h as HouseInfo & { lampUp?: THREE.Vector3 }).lampUp;
-      const lp = !underFloor && up && (h.floorY < Infinity ? player.y > h.floorY - 0.4 || !h.floorRect : true) ? up : h.lamp;
+      // park the room light at this building's lantern (the upper one when the player is upstairs or beside a loft)
+      const upper = !underFloor && !!h.lampUp && (h.floorY === Infinity || player.y > h.floorY - 0.4 || !h.floorRect);
+      const lp = upper ? h.lampUp! : h.lamp;
       if (roomTarget === 0 || room.position.distanceToSquared(lp) > 0.01) { if (room.intensity < 0.05) room.position.copy(lp); else room.position.lerp(lp, 0.2); }
-      roomTarget = mobile ? 7 : 6;
+      room.distance = upper ? h.reachUp : h.reach;
+      roomTarget = ROOM_LIGHT;
     }
-    if (cutSnap) { fxU.uCut.value.set(cutTarget); room.intensity = roomTarget; cutSnap = false; }
+    cutTarget[0] = 0;
+    if (cutSnap) { fxU.uCut.value.set(cutTarget); fxU.uCutP.value.w = coneTarget; room.intensity = roomTarget; cutSnap = false; }
   };
 
   // ---------------- animation ----------------
@@ -1650,6 +1676,7 @@ export function buildArena(scene: THREE.Scene, map: MapDef, opts: { mobile: bool
     const k = Math.min(1, dt * 9), cut = fxU.uCut.value;
     for (let i = 1; i < CUT_SLOTS; i++) { const d = cutTarget[i] - cut[i]; cut[i] = Math.abs(d) < 0.01 ? cutTarget[i] : cut[i] + d * k; }
     room.intensity += (roomTarget - room.intensity) * Math.min(1, dt * 6);
+    const cw = fxU.uCutP.value; cw.w += (coneTarget - cw.w) * Math.min(1, dt * 10); if (Math.abs(coneTarget - cw.w) < 0.01) cw.w = coneTarget;
   };
 
   const dispose = () => {

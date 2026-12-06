@@ -15,8 +15,8 @@ export const emptyTally = (): Tally => ({ hitsFull: 0, returns: 0, captures: 0, 
 
 export const MISSIONS: { id: string; text: string; need: number; key: keyof Tally }[] = [
   { id: 'full5', text: '꽉 뭉친 눈덩이로 5번 맞히기', need: 5, key: 'hitsFull' },
-  { id: 'ret1', text: '우리 자루 1번 되찾기', need: 1, key: 'returns' },
-  { id: 'cap1', text: '상대 자루 1번 가져오기', need: 1, key: 'captures' },
+  { id: 'ret1', text: '선물 쟁탈: 우리 자루 1번 되찾기', need: 1, key: 'returns' },
+  { id: 'cap1', text: '선물 쟁탈: 상대 자루 1번 가져오기', need: 1, key: 'captures' },
   { id: 'ko10', text: '10번 쓰러뜨리기', need: 10, key: 'kos' },
   { id: 'wall3', text: '눈벽 3번 세우기', need: 3, key: 'walls' },
   { id: 'tackle2', text: '돌진으로 2번 넘어뜨리기', need: 2, key: 'tackles' },

@@ -6,9 +6,9 @@
  *   target - best target challenge score of the week
  *   raid   - best Krampus raid wave of the week
  *
- * Online 3 v 3 rooms (max 6 people). One player's client is the host: it runs the match rules and the bots and
- * sends snapshots; the others send their own movement and actions. The server seats players, picks the host
- * (and a new one when the host leaves), relays messages and keeps a lobby list so quick match finds open rooms.
+ * Online rooms of two teams (TEAM people a side). One player's client is the host: it runs the match rules and the
+ * bots and sends snapshots; the others send their own movement and actions. The server seats players, picks the
+ * host (and a new one when the host leaves), relays messages and keeps a lobby list so quick match finds open rooms.
  *   room state:  { host, seats: { [account]: Seat }, open }
  *   messages:    'st' (movement), 'act' (throw, wall, drop, tackle), 'snap' (host snapshot), 'host' (new host)
  */
@@ -41,7 +41,8 @@ function checkName(nickname: unknown): string {
 }
 
 export interface Seat { team: 0 | 1; name: string; ball: string; looks: number[]; at: number }
-const ROOM_MAX = 6;
+const TEAM = 3;             // players a side: the same number as TEAM in the client's sim/rules.ts
+const ROOM_MAX = TEAM * 2;
 const BALL_TYPES = ['normal', 'ice', 'big', 'glitter'];
 const lobbyKey = (roomId: string) => `lobby_${roomId}`;
 

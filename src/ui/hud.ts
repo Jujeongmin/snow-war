@@ -1,5 +1,5 @@
-// In-match HUD: score and clock, sack status, health / snow / cooldowns, crosshair with the packing ring,
-// kill feed, big messages, sack markers, hurt flash, the knocked-out screen and the Tab scoreboard.
+// In-match HUD: score and clock, sack status (or the knock-out target), health / snow / cooldowns, crosshair with
+// the packing ring, kill feed, big messages, sack markers, hurt flash, the knocked-out screen and the Tab scoreboard.
 import * as THREE from 'three';
 import { R, BALLS } from '../sim/rules.ts';
 import type { Match, Player, Team } from '../sim/match.ts';
@@ -43,11 +43,12 @@ export class Hud {
     $('sR').style.display = $('sG').style.display = opts.free ? 'none' : '';
     const t = Math.max(0, Math.ceil(m.timeLeft));
     $('clock').textContent = opts.clockText ?? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-    $('clockSub').textContent = opts.sub ?? (m.overtime ? '연장' : '');
+    const sacks = !opts.free && m.rule === 'sack';
+    $('clockSub').textContent = opts.sub ?? (m.overtime ? '연장' : !opts.free && m.rule === 'tdm' ? `목표 ${m.toWin}` : '');
 
     // sacks
-    $('sacks').style.display = opts.free ? 'none' : '';
-    if (!opts.free) {
+    $('sacks').style.display = sacks ? '' : 'none';
+    if (sacks) {
       const mine = m.sacks[me.team], foe = m.sacks[(1 - me.team) as Team];
       const st = (s: typeof mine, own: boolean) => s.state === 'home' ? (own ? '우리 자루: 진영' : '상대 자루: 진영') :
         s.state === 'carried' ? (own ? '우리 자루를 빼앗겼어요' : (s.carrier === me.id ? '자루를 들고 있어요. 진영으로' : '우리 편이 자루를 들고 있어요')) :
@@ -76,7 +77,7 @@ export class Hud {
     // markers over the sacks (clamped to the screen edge when off screen)
     for (let i = 0; i < 2; i++) {
       const el = this.marks[i];
-      if (opts.free || m.phase === 'countdown') { el.style.display = 'none'; continue; }
+      if (!sacks || m.phase === 'countdown') { el.style.display = 'none'; continue; }
       const s = m.sacks[i], own = s.team === me.team;
       const carrier = s.carrier ? m.get(s.carrier) : null;
       if (carrier === me) { el.style.display = 'none'; continue; }
@@ -100,7 +101,7 @@ export class Hud {
 }
 
 export function scoreTable(m: Match, meId: string): string {
-  const rows = [...m.players].sort((a, b) => a.team - b.team || b.score - a.score);
-  return `<table class="st"><tr><th>이름</th><th>점수</th><th>맞힘</th><th>쓰러뜨림</th><th>쓰러짐</th><th>자루</th></tr>` +
-    rows.map((p) => `<tr class="${p.team ? 'g' : 'r'} ${p.id === meId ? 'me' : ''}"><td>${esc(p.name)}${p.bot ? ' <small style="opacity:.6">봇</small>' : ''}</td><td>${p.score}</td><td>${p.stats.hits}</td><td>${p.stats.kos}</td><td>${p.stats.downs}</td><td>${p.stats.captures}</td></tr>`).join('') + '</table>';
+  const rows = [...m.players].sort((a, b) => a.team - b.team || b.score - a.score), sacks = m.rule === 'sack';
+  return `<table class="st"><tr><th>이름</th><th>점수</th><th>맞힘</th><th>쓰러뜨림</th><th>쓰러짐</th>${sacks ? '<th>자루</th>' : ''}</tr>` +
+    rows.map((p) => `<tr class="${p.team ? 'g' : 'r'} ${p.id === meId ? 'me' : ''}"><td>${esc(p.name)}${p.bot ? ' <small style="opacity:.6">봇</small>' : ''}</td><td>${p.score}</td><td>${p.stats.hits}</td><td>${p.stats.kos}</td><td>${p.stats.downs}</td>${sacks ? `<td>${p.stats.captures}</td>` : ''}</tr>`).join('') + '</table>';
 }

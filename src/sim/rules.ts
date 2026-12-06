@@ -24,7 +24,7 @@ export const R = {
   // body
   radius: 0.36, height: 1.35, hand: 1.05, eye: 1.15,
   // movement
-  run: 5.8, carryMul: 0.75, chargeMul: 0.8, scoopSpeed: 2.2, accel: 42, airAccel: 12, iceAccel: 6, iceFric: 0.6,
+  run: 5.8, carryMul: 0.85, chargeMul: 0.8, scoopSpeed: 2.2, accel: 42, airAccel: 12, iceAccel: 6, iceFric: 0.6,
   jumpV: 6.6, g: 21,
   dashSpeed: 13, dashTime: 0.55, dashCool: 6, dashIceMul: 2, stunTime: 1.0, dashHitR: 0.95,
   // health
@@ -43,11 +43,17 @@ export const R = {
 
 /** the two ways to win a match: carry the enemy's gift sack home, or knock the other team out more often */
 export type Rule = 'sack' | 'tdm';
-export interface RuleDef { name: string; time: number; toWin: number }
+/**
+ * time: length of the match; toWin: the score that ends it early; respawn: seconds out after a knock-out (longer
+ * with sacks: everyone comes back next to their own sack, so an attack needs time to get away with it)
+ */
+export interface RuleDef { name: string; time: number; toWin: number; respawn: number }
 export const RULES: Record<Rule, RuleDef> = {
-  sack: { name: '선물 쟁탈', time: 300, toWin: 3 },
-  tdm: { name: '팀 데스매치', time: 360, toWin: 25 },
+  sack: { name: '선물 쟁탈', time: 300, toWin: 3, respawn: 7 },
+  tdm: { name: '팀 데스매치', time: 360, toWin: 50, respawn: 4 },
 };
+/** players on a team (every arena has six spawn points a side) */
+export const TEAM = 3;
 
 /** points for the personal score that picks the MVP and feeds experience */
 export const PTS = { hit: 10, ko: 25, pickup: 10, ret: 20, capture: 100, wallBlock: 5, tackle: 15 };

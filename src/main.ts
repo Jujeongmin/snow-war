@@ -17,8 +17,8 @@ import { loadProfile, saveProfile, applyGame, levelOf, missionText, ballUnlocked
 import type { Tally } from './game/profile.ts';
 import { Hud, scoreTable } from './ui/hud.ts';
 import { createTips } from './game/tips.ts';
-import { R, BALLS, launch } from './sim/rules.ts';
-import type { BallType } from './sim/rules.ts';
+import { R, BALLS, RULES, TEAM, launch } from './sim/rules.ts';
+import type { BallType, Rule } from './sim/rules.ts';
 import { segment, groundAt } from './sim/map.ts';
 import { ALL_MAPS } from './sim/arenas.ts';
 import { idleInput } from './sim/match.ts';
@@ -104,7 +104,7 @@ const walls = new Map<number, THREE.Object3D>();
 let session: Session | null = null;
 let mode: 'menu' | 'play' | 'result' = 'menu';
 let paused = false, acc = 0, lastKind: ModeKind = 'bots';
-let lastSetup: { kind: ModeKind; map: string; skill: Skill } = { kind: 'bots', map: 'plaza', skill: 'normal' };
+let lastSetup: { kind: ModeKind; map: string; skill: Skill; rule: Rule } = { kind: 'bots', map: 'plaza', skill: 'normal', rule: 'tdm' };
 let tally: Tally | null = null;
 let boardHeld = false;
 addEventListener('keydown', (e) => { if (e.code === 'Tab') boardHeld = true; });
@@ -122,6 +122,7 @@ async function startSession(make: () => Session, kind: ModeKind, mapId: string) 
   mode = 'play'; paused = false; acc = 0; tips.reset();
   showScreen(null); document.body.classList.add('playing');
   hud.setTouch(input.read(0).touch);
+  $('keys').textContent = KEYS + (teamMatch(session) && session.match.rule === 'sack' ? ' · E 자루' : '') + ' · Tab 점수';
   if (!MOBILE) input.lock();
   audio.start(); audio.music(true);
   window.__session = session;
@@ -141,6 +142,12 @@ function endSession() {
   ballMesh.count = 0; arc.visible = false; landRing.visible = false;
   document.body.classList.remove('playing');
 }
+
+/** a team match under one of the two rules (not the raid or the range) */
+const teamMatch = (s: Session) => s.kind === 'bots' || s.kind === 'quick';
+const KEYS = 'WASD 이동 · 클릭 던지기(누르면 뭉치기) · R 모으기 · 우클릭 눈벽 · Shift 돌진';
+/** what a rule asks of the players, in one line */
+const goalText = (rule: Rule, toWin: number) => rule === 'tdm' ? `먼저 ${toWin}번 쓰러뜨리는 팀이 이겨요` : `상대 선물 자루를 ${toWin}번 가져오면 이겨요`;
 
 // ---------------- input -> PlayerInput ----------------
 let pendingEdges = { wall: false, dash: false, jump: false, drop: false };
@@ -202,8 +209,8 @@ function onEvents(evs: GameEvent[]) {
       case 'scoop': if (e.id === me.id) { audio.scoop(); const p = me; fx.burst([p.x + Math.sin(p.face) * 0.4, p.y + 0.1, p.z + Math.cos(p.face) * 0.4], 4, SNOW, 1.2, 0.4, 5, 0.08); } break;
       case 'respawn': if (e.id === me.id) { const p = me; cam.snap(p, p.yaw); } break;
       case 'empty': if (e.id === me.id) hud.noSnow(); break;
-      case 'overtime': hud.msg('연장전<small>먼저 득점하는 팀이 이겨요</small>', 2.5); audio.bell(520, 0.5); break;
-      case 'phase': if (e.phase === 'play') { hud.msg('시작', 1); audio.bell(880, 0.5); } else if (e.phase === 'over') {
+      case 'overtime': hud.msg(`연장전<small>먼저 ${m.rule === 'tdm' ? '쓰러뜨리는' : '득점하는'} 팀이 이겨요</small>`, 2.5); audio.bell(520, 0.5); break;
+      case 'phase': if (e.phase === 'play') { hud.msg(teamMatch(s) ? `시작<small>${goalText(m.rule, m.toWin)}</small>` : '시작', teamMatch(s) ? 2.2 : 1); audio.bell(880, 0.5); } else if (e.phase === 'over') {
         const w = m.winner; hud.msg(w === -1 ? '무승부' : w === me.team ? '승리' : '패배', 3); if (w === me.team) audio.fanfare();
       } break;
     }
@@ -266,7 +273,7 @@ function draw(dt: number) {
     // sacks on the ground (carried ones ride on the carrier's back)
     if (arena) for (let i = 0; i < 2; i++) {
       const s = m.sacks[i], o = arena.sacks[i];
-      o.visible = !session.hud().free && s.state !== 'carried';
+      o.visible = !session.hud().free && m.rule === 'sack' && s.state !== 'carried';
       o.position.set(s.x, s.y, s.z);
     }
     drawArc(me, m);
@@ -348,6 +355,8 @@ function toTitle() { endSession(); mode = 'menu'; input.unlock(); audio.music(fa
 // match setup
 const SKILLS: [Skill, string][] = [['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']];
 const MAP_LIST: [string, string][] = [['plaza', '트리 광장'], ['lake', '얼음 호수']];
+const RULE_LIST: [Rule, string][] = [['tdm', RULES.tdm.name], ['sack', RULES.sack.name]];
+const clock = (sec: number) => `${Math.floor(sec / 60)}분${sec % 60 ? ` ${sec % 60}초` : ''}`;
 let setupKind: ModeKind = 'bots';
 function opts(el: HTMLElement, list: [string, string, boolean?][], sel: string, on: (v: string) => void) {
   el.innerHTML = list.map(([v, t, dis]) => `<button class="opt ${v === sel ? 'sel' : ''}" data-v="${v}" ${dis ? 'disabled' : ''}>${t}</button>`).join('');
@@ -359,8 +368,13 @@ function openSetup(kind: ModeKind) {
   $<HTMLInputElement>('nameIn').value = profile.name;
   $('setupSkill').style.display = kind === 'bots' || kind === 'raid' ? '' : 'none';
   $('setupMap').style.display = kind === 'bots' ? '' : 'none';
+  $('setupRule').style.display = kind === 'bots' || kind === 'quick' ? '' : 'none';
   $('goStart').textContent = kind === 'quick' ? '상대 찾기' : '시작';
   const draw = () => {
+    // online rooms all play one rule for now; against bots the player picks
+    const rule = kind === 'quick' ? 'tdm' : lastSetup.rule;
+    opts($('optRule'), kind === 'quick' ? RULE_LIST.slice(0, 1) : RULE_LIST, rule, (v) => { if (kind !== 'quick') lastSetup.rule = v as Rule; draw(); });
+    $('ruleDesc').textContent = `${goalText(rule, RULES[rule].toWin)} · ${clock(RULES[rule].time)}`;
     opts($('optSkill'), SKILLS, lastSetup.skill, (v) => { lastSetup.skill = v as Skill; draw(); });
     opts($('optMap'), MAP_LIST, lastSetup.map, (v) => { lastSetup.map = v; draw(); });
     const lv = levelOf(profile.xp).level;
@@ -378,7 +392,7 @@ function launchSetup() {
 }
 let joining = false;
 function runMode(kind: ModeKind) {
-  const { map, skill } = lastSetup;
+  const { map, skill, rule } = lastSetup;
   if (kind === 'quick') {
     if (joining) return;
     joining = true; const btn = $<HTMLButtonElement>('goStart'), was = btn.textContent;
@@ -388,12 +402,12 @@ function runMode(kind: ModeKind) {
       joining = false; btn.textContent = was; btn.disabled = false;
       if (got) startSession(() => got.session, 'quick', got.mapId);
       else {
-        startSession(() => new Versus({ map, skill: 'normal', name: profile.name, ball: profile.ball }), 'bots', map);
+        startSession(() => new Versus({ map, rule: 'tdm', skill: 'normal', name: profile.name, ball: profile.ball }), 'bots', map);
         hud.msg('서버에 연결하지 못했어요<small>봇과 대전합니다</small>', 3);
       }
     });
   } else if (kind === 'bots') {
-    startSession(() => new Versus({ map, skill, name: profile.name, ball: profile.ball }), kind, map);
+    startSession(() => new Versus({ map, rule, skill, name: profile.name, ball: profile.ball }), kind, map);
   } else if (kind === 'raid') {
     import('./modes/raid.ts').then(({ Raid }) => startSession(() => new Raid({ skill, name: profile.name, ball: profile.ball, scene, fx, audio, hud }), 'raid', 'square'));
   } else if (kind === 'target') {
@@ -494,10 +508,12 @@ addEventListener('resize', () => {
 });
 
 // boot: the arena is ready at once; Santas arrive from the worker
+$('tSub').textContent = `${TEAM}대${TEAM} 눈싸움. ${RULES.tdm.name}와 ${RULES.sack.name}.`;
+$('mQuickSub').textContent = `온라인 ${RULES.tdm.name}, 빈자리는 봇`;
 useArena('plaza');
 refreshTitle();
 santaData.then(() => $('loading').classList.add('off'));
-window.__start = (kind: ModeKind = 'bots', map = 'plaza', skill: Skill = 'normal') => { lastSetup = { kind, map, skill }; runMode(kind); };
+window.__start = (kind: ModeKind = 'bots', map = 'plaza', skill: Skill = 'normal', rule: Rule = 'tdm') => { lastSetup = { kind, map, skill, rule }; runMode(kind); };
 window.__frame = (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) { const now = performance.now(); lastT = now - dt * 1000; frame(now); } };
 window.__cam = cam; window.__results = showResults; window.__input = input; window.__renderer = renderer;
 if (!CAP) requestAnimationFrame(frame);

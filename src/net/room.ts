@@ -1,7 +1,7 @@
 // Quick match over the Verse8 room server: find a room, join it, take a seat, and wrap the SDK calls the online
 // session uses. Returns null when anything fails, so the caller can fall back to a bot match.
 import { server } from './gs.ts';
-import { Online, mapFor } from '../modes/online.ts';
+import { Online, mapFor, ruleFor } from '../modes/online.ts';
 import type { Net } from '../modes/online.ts';
 import type { BallType } from '../sim/rules.ts';
 
@@ -23,7 +23,7 @@ export async function joinQuick(name: string, ball: BallType, looks: number[]): 
       close: () => { try { gs.leaveRoom(); } catch { /* already gone */ } },
     };
     const mapId = mapFor(roomId);
-    return { session: new Online(net, mapId, { name, ball, looks, team: seat.team, host: seat.host === gs.account }), mapId };
+    return { session: new Online(net, mapId, { name, ball, looks, team: seat.team, host: seat.host === gs.account, rule: ruleFor(roomId) }), mapId };
   } catch (e) {
     console.warn('quick match failed', e);
     if (joined) { try { gs.leaveRoom(); } catch { /* ignore */ } }

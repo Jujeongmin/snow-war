@@ -74,6 +74,8 @@ export class Match {
   map: MapDef; rule: Rule; t = 0; phase: Phase = 'countdown'; phaseT = R.countdown;
   /** length of the match, and what is left of it */
   matchTime: number; timeLeft: number; overtime = false; toWin: number; score: [number, number] = [0, 0]; winner: Team | -1 | null = null;
+  /** seconds a knocked-out player stays out */
+  respawn: number;
   players: Player[] = []; balls: Ball[] = []; walls: Wall[] = []; sacks: [Sack, Sack];
   events: GameEvent[] = [];
   opts: MatchOptions;
@@ -81,12 +83,16 @@ export class Match {
 
   constructor(opts: MatchOptions) {
     this.opts = opts; this.map = opts.map;
-    this.rule = opts.rule ?? 'sack';
-    this.timeLeft = this.matchTime = opts.matchTime ?? RULES[this.rule].time; this.toWin = opts.toWin ?? RULES[this.rule].toWin;
+    this.setRule(opts.rule ?? 'sack'); this.timeLeft = this.matchTime;
     this.sacks = [0, 1].map((t) => ({ team: t as Team, state: 'home', ...this.homeSpot(t as Team), carrier: null, droppedAt: 0 })) as [Sack, Sack];
     this.solid = this.map.obstacles;
   }
 
+  /** the rule set and the numbers that go with it (an online guest takes the host's word for it) */
+  setRule(rule: Rule) {
+    const d = RULES[rule], o = this.opts;
+    this.rule = rule; this.matchTime = o.matchTime ?? d.time; this.toWin = o.toWin ?? d.toWin; this.respawn = o.free ? R.respawn : d.respawn;
+  }
   /** where a team's sack rests at home */
   private homeSpot(t: Team) { const h = this.map.home[t]; return { x: h.x, y: groundAt(this.map, h.x, h.z), z: h.z }; }
   /** static obstacles plus the snow walls standing right now */
@@ -389,7 +395,7 @@ export class Match {
     if (p.hp <= 0) this.knockOut(p, by);
   }
   knockOut(p: Player, by: string) {
-    p.hp = 0; p.alive = false; p.respawnAt = this.t + R.respawn; p.charge = -1; p.scooping = false;
+    p.hp = 0; p.alive = false; p.respawnAt = this.t + this.respawn; p.charge = -1; p.scooping = false;
     p.stats.downs++;
     const src = this.get(by); if (src) { src.score += PTS.ko; src.stats.kos++; }
     if (p.carrying !== -1) this.dropSack(p, false);

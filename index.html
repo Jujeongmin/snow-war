@@ -151,17 +151,17 @@
 <div class="hud" id="hurt"></div>
 <div class="hud sh" id="dead"><div>쓰러졌어요</div><div id="deadT" style="font-size:15px;margin-top:6px"></div></div>
 <div class="hud" id="board"></div>
-<div class="hud sh" id="keys">WASD 이동 · 클릭 던지기(누르면 뭉치기) · R 모으기 · 우클릭 눈벽 · Shift 돌진 · E 자루 · Tab 점수</div>
+<div class="hud sh" id="keys"></div>
 <div class="hud sh" id="net"></div>
 
 <!-- title -->
 <div class="screen on" id="scrTitle"><div class="panel">
   <h1>눈싸움 전쟁</h1>
-  <p class="sub">상대 진영의 선물 자루를 빼앗아 오세요. 3대3, 5분.</p>
+  <p class="sub" id="tSub">3대3 눈싸움. 팀 데스매치와 선물 쟁탈.</p>
   <div class="lvl"><span id="tLevel">레벨 1</span><span class="bar"><i id="tXp" style="width:0%"></i></span></div>
   <div class="menu">
-    <button class="btn" id="mQuick">빠른 대전<small id="mQuickSub">온라인 방, 빈자리는 봇</small></button>
-    <button class="btn" id="mBots">봇 대전<small>혼자, 난이도 선택</small></button>
+    <button class="btn" id="mQuick">빠른 대전<small id="mQuickSub">온라인 팀 데스매치, 빈자리는 봇</small></button>
+    <button class="btn" id="mBots">봇 대전<small>혼자, 모드와 맵 선택</small></button>
     <button class="btn" id="mRaid">크람푸스 습격<small>협동, 선물 더미를 지켜요</small></button>
     <button class="btn" id="mTarget">사격 도전<small>60초 과녁 맞히기</small></button>
     <button class="btn ghost" id="mStyle">꾸미기</button>
@@ -175,8 +175,9 @@
 <div class="screen" id="scrSetup"><div class="panel paper">
   <h2 id="setupTitle">봇 대전</h2>
   <div class="lab">이름</div><input class="name" id="nameIn" maxlength="10" />
-  <div id="setupSkill"><div class="lab">난이도</div><div class="row" id="optSkill"></div></div>
+  <div id="setupRule"><div class="lab">모드</div><div class="row" id="optRule"></div><div class="note" id="ruleDesc"></div></div>
   <div id="setupMap"><div class="lab">맵</div><div class="row" id="optMap"></div></div>
+  <div id="setupSkill"><div class="lab">난이도</div><div class="row" id="optSkill"></div></div>
   <div class="lab">눈덩이</div><div class="row" id="optBall"></div><div class="note" id="ballDesc"></div>
   <div class="menu"><button class="btn" id="goStart">시작</button><button class="btn ghost" id="goBack">뒤로</button></div>
 </div></div>

@@ -1,4 +1,4 @@
-// Online quick match (3 v 3, up to 6 people, bots fill the empty seats).
+// Online quick match (two teams, bots fill the empty seats).
 // One client is the host: it runs the full rules and the bots and sends a snapshot about eight times a second.
 // Every client moves its own player and sends its movement; throws are sent to everyone so the ball flies on every
 // screen, but only the host's copy can hurt anyone. If the host leaves, the server names another player, whose
@@ -6,12 +6,12 @@
 import { Match, wallBox } from '../sim/match.ts';
 import type { PlayerInput, Player, Team, Wall, GameEvent, Phase, MatchOptions } from '../sim/match.ts';
 import { MAPS } from '../sim/arenas.ts';
-import { R, BALLS } from '../sim/rules.ts';
-import type { BallType } from '../sim/rules.ts';
+import { R, BALLS, TEAM } from '../sim/rules.ts';
+import type { BallType, Rule } from '../sim/rules.ts';
 import { Nav } from '../sim/nav.ts';
 import { makeBots, botName } from '../sim/bot.ts';
 import type { Bot } from '../sim/bot.ts';
-import { emptyTally } from '../game/profile.ts';
+import { teamResult } from './session.ts';
 import type { Session, ResultInfo } from './session.ts';
 
 /** what the session needs from the room connection (net/room.ts, or a fake in tests) */
@@ -26,27 +26,34 @@ export interface Net {
   close(): void;
 }
 export interface Seat { team: Team; name: string; ball: string; looks: number[] }
-export interface OnlineOptions { name: string; ball: BallType; looks: number[]; team: Team; host: boolean; now?: () => number }
+export interface OnlineOptions {
+  name: string; ball: BallType; looks: number[]; team: Team; host: boolean;
+  /** the room's rule (default: what the room id says) and players a side */
+  rule?: Rule; size?: number;
+  now?: () => number;
+}
 
-const SIZE = 3, LOBBY = 12, SNAP = 0.125, ST = 0.12, FLUSH = 0.1, DELAY = 0.16, HOST_LOST = 4;
+const LOBBY = 12, SNAP = 0.125, ST = 0.12, FLUSH = 0.1, DELAY = 0.16, HOST_LOST = 4;
 const BALL_LIST: BallType[] = ['normal', 'ice', 'big', 'glitter'];
 const PHASES: Phase[] = ['countdown', 'play', 'over'];
+const RULE_LIST: Rule[] = ['sack', 'tdm'];
 /** events the host rules on and passes to the others */
 const RULED = new Set(['hit', 'ko', 'pickup', 'drop', 'return', 'capture', 'tackle', 'respawn', 'overtime']);
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
+const hash = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 /** the map follows the room, so everyone in it plays the same one */
-export function mapFor(roomId: string): string {
-  let h = 0; for (const c of roomId) h = (h * 31 + c.charCodeAt(0)) | 0;
-  const ids = Object.keys(MAPS); return ids[Math.abs(h) % ids.length];
-}
+export function mapFor(roomId: string): string { const ids = Object.keys(MAPS); return ids[hash(roomId) % ids.length]; }
+/** the rules follow the room too. Every room is team deathmatch for now: add 'sack' here and the rooms split */
+const QUICK_RULES: Rule[] = ['tdm'];
+export function ruleFor(roomId: string): Rule { return QUICK_RULES[hash('rule ' + roomId) % QUICK_RULES.length]; }
 
 interface Sample { t: number; s: number[] }
 
 export class Online implements Session {
   kind: 'quick' = 'quick';
   match: Match; meId: string; net: Net; isHost = false; hostId: string | null = null;
-  private mo: MatchOptions; private o: OnlineOptions; private now: () => number;
+  private mo: MatchOptions; private o: OnlineOptions; private now: () => number; private size: number;
   private nav: Nav; private bots: Bot[] = []; private botN = 0;
   private inputs = new Map<string, PlayerInput>();
   private seats: Record<string, Seat> = {};
@@ -59,8 +66,8 @@ export class Online implements Session {
 
   constructor(net: Net, mapId: string, o: OnlineOptions) {
     this.net = net; this.o = o; this.meId = net.account; this.now = o.now ?? (() => performance.now() / 1000);
-    this.lastSnap = this.now();
-    this.mo = { map: MAPS[mapId]() };
+    this.lastSnap = this.now(); this.size = o.size ?? TEAM;
+    this.mo = { map: MAPS[mapId](), rule: o.rule ?? ruleFor(net.roomId) };
     this.match = new Match(this.mo);
     this.nav = new Nav(this.match.map);
     const me = this.match.addPlayer(this.meId, o.name, o.team, false, o.ball);
@@ -113,19 +120,19 @@ export class Online implements Session {
     for (const p of [...m.players]) if (!p.bot && p.id !== this.meId && !seats[p.id]) { m.removePlayer(p.id); this.buf.delete(p.id); }
     this.fillBots();
     const humans = m.players.filter((p) => !p.bot).length;
-    if (m.phase === 'countdown' && humans >= SIZE * 2 && m.phaseT > R.countdown) m.phaseT = R.countdown;
+    if (m.phase === 'countdown' && humans >= this.size * 2 && m.phaseT > R.countdown) m.phaseT = R.countdown;
   }
-  /** host: bots up to three a side */
+  /** host: bots fill each team up */
   private fillBots() {
     const m = this.match;
     if (m.phase !== 'over') {
       for (const team of [0, 1] as Team[]) {
-        while (m.teamOf(team).length < SIZE) {
+        while (m.teamOf(team).length < this.size) {
           const n = ++this.botN, p = m.addPlayer('bot' + n, botName(n + 2), team, true, BALL_LIST[n % 3]);
           p.skin = n;
         }
         // too many after a late seat change: bots leave first
-        while (m.teamOf(team).length > SIZE) { const b = m.teamOf(team).find((p) => p.bot); if (!b) break; m.removePlayer(b.id); }
+        while (m.teamOf(team).length > this.size) { const b = m.teamOf(team).find((p) => p.bot); if (!b) break; m.removePlayer(b.id); }
       }
     }
     this.bots = makeBots(m, this.nav, 'normal', 1000 + this.botN);
@@ -163,7 +170,9 @@ export class Online implements Session {
     if (this.isHost) return;
     const m = this.match, now = this.now(), t = m.t;
     this.lastSnap = now;
-    // phase and clock
+    // rule, phase and clock
+    const rule = RULE_LIST[s.ru];
+    if (rule && rule !== m.rule) m.setRule(rule);
     const ph = PHASES[s.ph];
     if (ph !== m.phase) { m.phase = ph; if (ph !== 'countdown') m.events.push({ e: 'phase', phase: ph }); }
     m.phaseT = s.pt; m.timeLeft = s.tl; m.overtime = !!s.ot; m.score = [s.sc[0], s.sc[1]]; m.winner = s.w;
@@ -290,7 +299,7 @@ export class Online implements Session {
   snapshot() {
     const m = this.match, t = m.t;
     return {
-      ph: PHASES.indexOf(m.phase), pt: r2(m.phaseT), tl: r2(m.timeLeft), ot: m.overtime ? 1 : 0, sc: m.score, w: m.winner,
+      ru: RULE_LIST.indexOf(m.rule), ph: PHASES.indexOf(m.phase), pt: r2(m.phaseT), tl: r2(m.timeLeft), ot: m.overtime ? 1 : 0, sc: m.score, w: m.winner,
       p: m.players.map((p) => [p.id, p.name, p.team, p.bot ? 1 : 0, p.skin, BALL_LIST.indexOf(p.ball), r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.face),
         p.hp, p.alive ? 1 : 0, p.carrying, r2(Math.max(0, p.shieldUntil - t)), r2(Math.max(0, p.stunUntil - t)), r2(p.charge), this.flags(p),
         p.score, p.stats.hits, p.stats.kos, p.stats.captures, p.stats.returns, p.stats.walls, p.stats.tackles, r2(Math.max(0, p.respawnAt - t)), p.looks ?? null]),
@@ -304,7 +313,7 @@ export class Online implements Session {
   humans() { return this.match.players.filter((p) => !p.bot).length; }
   hud() {
     const m = this.match;
-    if (m.phase === 'countdown' && m.phaseT > R.countdown) return { clockText: `${Math.ceil(m.phaseT)}`, sub: `참가자 모으는 중 ${this.humans()}/${SIZE * 2} · 빈 자리는 봇` };
+    if (m.phase === 'countdown' && m.phaseT > R.countdown) return { clockText: `${Math.ceil(m.phaseT)}`, sub: `참가자 모으는 중 ${this.humans()}/${this.size * 2} · 빈 자리는 봇` };
     return {};
   }
   status() {
@@ -312,14 +321,7 @@ export class Online implements Session {
     return `온라인 ${this.humans()}명${this.isHost ? ' · 방장' : ''}`;
   }
   done() { return this.overAt >= 0 && this.match.t - this.overAt > 3; }
-  result(): ResultInfo {
-    const m = this.match, me = m.get(this.meId)!;
-    const win = m.winner === me.team;
-    const tally = emptyTally();
-    tally.win = win; tally.score = me.score; tally.kos = me.stats.kos; tally.captures = me.stats.captures; tally.returns = me.stats.returns;
-    tally.walls = me.stats.walls; tally.tackles = me.stats.tackles;
-    return { head: m.winner === -1 ? '무승부' : win ? '승리' : '패배', sub: `${m.score[0]} : ${m.score[1]}`, tally, table: true };
-  }
+  result(): ResultInfo { return teamResult(this.match, this.meId); }
   dispose() {
     for (const u of this.unsub) u();
     this.net.call('bye', []).catch(() => { /* leaving anyway */ }).finally(() => this.net.close());

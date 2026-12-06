@@ -1,4 +1,5 @@
 // First-play hints: one short line at a time, each shown when it becomes useful and never again once done.
+// The sack hints only come up in a sack match.
 import type { Match, Player } from '../sim/match.ts';
 import { R } from '../sim/rules.ts';
 
@@ -11,13 +12,13 @@ const TIPS: Tip[] = [
   { id: 'scoop', pc: 'R을 누르고 있으면 눈을 모아요. 눈 더미 위에서는 두 배', touch: '모으기 버튼을 누르고 있으면 눈을 모아요',
     when: (_m, me) => me.snow <= 2, done: (_m, me) => me.snow >= 5 },
   { id: 'sack', pc: '상대 진영의 자루를 집어 우리 진영으로 가져오면 1점', touch: '상대 진영의 자루를 집어 우리 진영으로 가져오면 1점',
-    when: (m) => m.phase === 'play' && m.t > 25, done: (_m, me) => me.stats.pickups > 0 },
+    when: (m) => m.rule === 'sack' && m.phase === 'play' && m.t > 25, done: (_m, me) => me.stats.pickups > 0 },
   { id: 'wall', pc: '우클릭으로 눈벽을 세워요 (눈 4개)', touch: '눈벽 버튼으로 앞에 벽을 세워요 (눈 4개)',
     when: (m, me) => m.phase === 'play' && me.snow >= R.wallCost + 2 && m.t > 40, done: (_m, me) => me.stats.walls > 0 },
   { id: 'dash', pc: 'Shift로 돌진하면 부딪힌 상대가 잠깐 멈춰요', touch: '돌진 버튼으로 부딪힌 상대를 잠깐 멈춰요',
     when: (m) => m.phase === 'play' && m.t > 60, done: (_m, me) => me.stats.tackles > 0 || me.dashReady > 0 },
   { id: 'carry', pc: '자루를 들면 느려져요. E로 동료에게 내려놓을 수 있어요', touch: '자루를 들면 느려져요. 내려놓기 버튼으로 동료에게 넘겨요',
-    when: (_m, me) => me.carrying !== -1, done: (m, me) => me.carrying === -1 && m.t > 0 },
+    when: (m, me) => m.rule === 'sack' && me.carrying !== -1, done: (m, me) => me.carrying === -1 && m.t > 0 },
 ];
 
 export function createTips(el: HTMLElement) {
