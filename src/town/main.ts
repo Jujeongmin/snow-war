@@ -394,8 +394,7 @@ function doEmote(k: Emote) {
   if (k === 'ho') sound.hoho(); else sound.jingle(0.7);
   bubble(EMOTE_TXT[k]);
   tutor.on('emote');
-  const px = riding ? sleigh.x : player.x, pz = riding ? sleigh.z : player.z;
-  const fresh = kids.greet(px, pz);
+  const fresh = riding ? kids.greet(sleigh.x, sleigh.y, sleigh.z) : kids.greet(player.x, player.y, player.z);
   if (fresh.length) {
     const pts = 50 * fresh.length; score += pts;
     setTimeout(() => { popup(`+${pts}`, fresh.length > 1 ? `창가의 아이들 ${fresh.length}명` : '창가의 아이가 손을 흔들어요'); sound.deliver(1); hud(true); }, 500);
@@ -538,7 +537,7 @@ function tick(dt: number) {
     else placeCamera(dt, player.x, player.y, player.z, 4.6, 1.55);
     poseSanta(dt);
     wishMarks();
-    kids.update(dt, T, riding ? sleigh.x : player.x, riding ? sleigh.z : player.z);
+    if (riding) kids.update(dt, T, sleigh.x, sleigh.y, sleigh.z); else kids.update(dt, T, player.x, player.y, player.z);
     placeBubble(dt);
     if (subT > 0) { subT -= dt; if (subT <= 0) subtitle(null); }
   }

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { Town } from './world.ts';
 import { floorAt } from './world.ts';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const felt = (c: number, sheen = 0.8) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.9, sheen, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.5, 0.45, 0.4) });
 const gold = new THREE.MeshStandardMaterial({ color: 0xd9a43a, metalness: 0.85, roughness: 0.3 });
@@ -72,8 +73,36 @@ function reindeer(nose: boolean) {
     const hoof = add(new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.056, 0.07, 10), dark), low); hoof.position.y = -0.34;
     legs.push({ up, low, front });
   }
+  mergeRigid(g);
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return { g, body, legs, head };
+}
+/** fold the plain meshes under each node into one mesh per material, keeping the moving groups apart: a reindeer
+ *  goes from ~60 draws to a dozen */
+function mergeRigid(root: THREE.Object3D) {
+  const nodes: THREE.Object3D[] = [];
+  root.traverse((o) => { if (!(o as THREE.Mesh).isMesh) nodes.push(o); });
+  for (const n of nodes) {
+    const byMat = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const c of n.children) {
+      const m = c as THREE.Mesh;
+      if (!m.isMesh || m.children.length || Array.isArray(m.material)) continue;
+      const l = byMat.get(m.material as THREE.Material) ?? []; l.push(m); byMat.set(m.material as THREE.Material, l);
+    }
+    for (const [mt, ms] of byMat) {
+      if (ms.length < 2) continue;
+      const geos = ms.map((m) => {
+        m.updateMatrix(); const g = m.geometry.clone().applyMatrix4(m.matrix);
+        for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+        return g;
+      });
+      const indexed = geos.every((g) => g.index);
+      const merged = mergeGeometries(indexed ? geos : geos.map((g) => (g.index ? g.toNonIndexed() : g)), false);
+      if (!merged) continue;
+      for (const m of ms) n.remove(m);
+      const mm = new THREE.Mesh(merged, mt); mm.castShadow = true; n.add(mm);
+    }
+  }
 }
 let _glow: THREE.Texture | null = null;
 function glowTex() {
@@ -105,6 +134,7 @@ function sleighBody() {
   const sack = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), felt(0x7a5232)); sack.scale.set(1, 1.1, 0.9); sack.position.set(0, 0.85, -0.95); g.add(sack);
   const cols = [0x2f7d3a, 0x2a5aa8, 0xd9a43a, 0xc8312b];
   for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.28), felt(cols[k])); b.position.set(-0.3 + k * 0.2, 1.15 + (k % 2) * 0.12, -1.0); b.rotation.set(0.2 * k, 0.6 * k, 0.1); g.add(b); }
+  mergeRigid(g);
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return g;
 }

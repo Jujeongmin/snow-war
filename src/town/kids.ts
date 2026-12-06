@@ -46,23 +46,23 @@ export class Kids {
   /** a child nearby who has seen Santa and not been greeted yet (for the prompt) */
   watching() { return this.list.find((k) => k.state === 'notice' && !k.greeted) ?? null; }
   /** Santa greets: everyone who can see him waves back; returns the kids greeted for the first time */
-  greet(px: number, pz: number) {
+  greet(px: number, py: number, pz: number) {
     const fresh: Kid[] = [];
     for (const k of this.list) {
-      if (!this.sees(k, px, pz)) continue;
+      if (!this.sees(k, px, py, pz)) continue;
       if (!k.greeted) fresh.push(k);
       k.greeted = true; k.state = 'wave'; k.t = 0;
     }
     return fresh;
   }
-  private sees(k: Kid, px: number, pz: number) {
+  private sees(k: Kid, px: number, py: number, pz: number) {
     const dx = px - k.x, dz = pz - k.z, d = Math.hypot(dx, dz);
-    return d < 18 && dz * k.w.side > -1;
+    return d < 18 && py - k.y < 12 && dz * k.w.side > -1;
   }
-  update(dt: number, time: number, px: number, pz: number) {
+  update(dt: number, time: number, px: number, py: number, pz: number) {
     for (const k of this.list) {
       k.t += dt;
-      const near = this.sees(k, px, pz);
+      const near = this.sees(k, px, py, pz);
       if (k.state === 'idle' && near) { k.state = 'notice'; k.t = 0; }
       if (k.state === 'notice' && !near) { k.state = 'idle'; k.t = 0; }
       if (k.state === 'wave' && k.t > 2.8) { k.state = 'cheer'; k.t = 0; }
