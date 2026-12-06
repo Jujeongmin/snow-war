@@ -23,6 +23,16 @@ export interface Baked {
   uniforms: { uTime: { value: number }; uFire: { value: THREE.Vector4 }; uLmScale: { value: number } };
 }
 
+/** house.bin, or house.bin.txt (the same bytes in base64) where a host will not serve .bin */
+async function fetchBin(url: string): Promise<ArrayBuffer> {
+  const r = await fetch(url);
+  if (r.ok && !(r.headers.get('content-type') || '').includes('text/html')) return r.arrayBuffer();
+  const t = await fetch(url + '.txt').then((r) => r.text());
+  const b = atob(t.trim()), out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out.buffer;
+}
+
 async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   const b = new Uint8Array(buf);
   if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;     // the server already took the gzip off
@@ -71,7 +81,7 @@ void main() {
 export async function loadBaked(base: string, opts: { mobile: boolean; creak: { r: THREE.Vector4[]; y: number[] } }): Promise<Baked> {
   const [meta, bin] = await Promise.all([
     fetch(base + 'house.json').then((r) => r.json() as Promise<BakedMeta>),
-    fetch(base + 'house.bin').then((r) => r.arrayBuffer()).then(gunzip),
+    fetchBin(base + 'house.bin').then(gunzip),
   ]);
   const loader = new THREE.TextureLoader();
   const uniforms = { uTime: { value: 0 }, uFire: { value: new THREE.Vector4(-6.25, 0.3, 0, 0) }, uLmScale: { value: 1 } };
