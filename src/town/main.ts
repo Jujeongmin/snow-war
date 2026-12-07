@@ -23,7 +23,7 @@ import { Intro } from './intro.ts';
 import { Sound } from './sound.ts';
 import { Tutor } from './tutor.ts';
 import { Kids } from './kids.ts';
-import { Net } from './net.ts';
+import { Net, cleanName } from './net.ts';
 import type { Other } from './net.ts';
 import { Crowd, SUITS, EMOTES, EMOTE_TXT } from './others.ts';
 import type { EmoteK } from './others.ts';
@@ -119,7 +119,12 @@ function setSuit(i: number) {
     b.addEventListener('click', () => setSuit(i)); row.appendChild(b);
   });
   setSuit(suit);
+  const nick = $('nick') as HTMLInputElement;
+  nick.value = cleanName(localStorage.getItem('town-name'));
+  nick.addEventListener('input', () => { try { localStorage.setItem('town-name', cleanName(nick.value)); } catch { /* private mode */ } });
+  nick.addEventListener('keydown', (e) => e.stopPropagation());
 }
+const myName = () => cleanName(($('nick') as HTMLInputElement).value);
 // moments the others should see: each goes out with a new sequence number
 let emoteSeq = 0, emoteK = 0, giftSeq = 0, giftV: number[] = [], delivSeq = 0, delivI = 0;
 const R2 = (v: number) => Math.round(v * 100) / 100;
@@ -133,7 +138,7 @@ function publish(force = false) {
     x: R2(rx), y: R2(ry), z: R2(rz), r: R2(riding ? sleigh.yaw : player.yaw),
     vx: R2(riding ? sleigh.vx : player.vx), vy: R2(riding ? sleigh.vy : player.vy), vz: R2(riding ? sleigh.vz : player.vz),
     f: (player.ground ? 1 : 0) | (player.sliding ? 2 : 0) | (player.mantle && player.mantle.t < P.mantleT * 0.55 ? 4 : 0),
-    k: out, e: [emoteK, emoteSeq], g: [giftSeq, ...giftV], d: [delivSeq, delivI], c: suit, s: score, n: delivered,
+    k: out, e: [emoteK, emoteSeq], g: [giftSeq, ...giftV], d: [delivSeq, delivI], c: suit, s: score, n: delivered, nm: myName() || undefined,
   }, force);
 }
 // greetings between Santas: wave near someone who waved at you (or wave first and have them answer) and you both

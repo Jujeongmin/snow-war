@@ -91,6 +91,8 @@
   .rb.in { animation: bub 0.35s cubic-bezier(.2,1.6,.4,1); }
   #suitRow { display: flex; align-items: center; gap: 12px; margin: -8px 0 22px; font-weight: 800; font-size: 14px; color: var(--dim); pointer-events: auto; }
   #suits { display: flex; gap: 8px; }
+  #nick { width: 130px; height: 32px; padding: 0 10px; margin-right: 10px; border-radius: 8px; border: 2px solid rgba(255,255,255,0.2); background: rgba(10,16,34,0.6); color: var(--ink); font: 800 15px var(--sans); outline: none; user-select: text; -webkit-user-select: text; }
+  #nick:focus { border-color: var(--gold); }
   #suits button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); padding: 0; cursor: pointer; }
   #suits button.on { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,0.25); }
   #crew { position: absolute; left: max(22px, env(safe-area-inset-left)); top: calc(max(16px, env(safe-area-inset-top)) + 78px); min-width: 170px; font-size: 14px; font-weight: 800; }
@@ -141,7 +143,7 @@
   <div>
     <h1>지붕 위의<br><em>산타</em></h1>
     <p>새벽이 오기 전에, 소원 별이 뜬 굴뚝마다 선물을.</p>
-    <div id="suitRow"><span>옷 색</span><div id="suits"></div></div>
+    <div id="suitRow"><span>이름</span><input id="nick" maxlength="12" placeholder="비워 두면 별명" autocomplete="off" spellcheck="false"><span>옷 색</span><div id="suits"></div></div>
     <button class="btn" id="go">출발</button>
   </div>
 </div>

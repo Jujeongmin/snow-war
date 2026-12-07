@@ -13,6 +13,9 @@
  * host (and a new one when the host leaves), relays messages and keeps a lobby list so quick match finds open rooms.
  *   room state:  { host, seats: { [account]: Seat }, open }
  *   messages:    'st' (movement), 'act' (throw, wall, drop, tackle), 'snap' (host snapshot), 'host' (new host)
+ *
+ * Town rooms ("town1", "town2", ...) for "Santa on the Roofs": up to TOWN_MAX Santas share a village. Each client
+ * relays its own state ('tp'); the server only fills rooms in order and passes the messages on.
  */
 
 type BoardId = 'wins' | 'target' | 'raid' | 'stealth';
@@ -47,6 +50,8 @@ const TEAM = 3;             // players a side: the same number as TEAM in the cl
 const ROOM_MAX = TEAM * 2;
 const BALL_TYPES = ['normal', 'ice', 'big', 'glitter'];
 const lobbyKey = (roomId: string) => `lobby_${roomId}`;
+const TOWN_MAX = 24;
+const isTown = (roomId: string) => /^town\d+$/.test(roomId);
 
 function inRoom(): string {
   if ($sender.roomId === '__no_room__') throw new Error('Not in a room.');
@@ -73,18 +78,37 @@ export class Server {
     return 'snow' + Math.random().toString(36).slice(2, 10);
   }
 
+  // ---------------- the town ----------------
+  /** the first town that still has room (so Santas end up together), or the next new one */
+  async townRoom(): Promise<string> {
+    const ids = new Set((await $global.getAllRoomIds()).filter(isTown));
+    for (let k = 1; k <= ids.size + 1; k++) {
+      const id = `town${k}`;
+      if (!ids.has(id) || (await $global.countRoomUsers(id)) < TOWN_MAX) return id;
+    }
+    return `town${ids.size + 1}`;
+  }
+  /** a Santa's own state, passed on to everyone in the town */
+  async tp(p: unknown): Promise<void> {
+    const roomId = inRoom();
+    if (!isTown(roomId) || !p || typeof p !== 'object' || Array.isArray(p) || JSON.stringify(p).length > 1500) return;
+    await $room.broadcastToRoom('tp', { a: $sender.account, p });
+  }
+
   async onRoomCreate(roomId: string) {
+    if (isTown(roomId)) return;
     await $room.updateRoomState({ host: null, seats: {}, open: true, createdAt: Date.now() });
     await $global.updateGlobalState({ [lobbyKey(roomId)]: { open: true, at: Date.now() } });
   }
   async onRoomJoin(_roomId: string, account: string) {
+    if (isTown(_roomId)) return;
     await $lock(`room:${_roomId}`, async () => {
       const r = await roomInfo();
       if (!r.host || !r.users.includes(r.host)) await $room.updateRoomState({ host: account });
     });
   }
-  async onRoomLeave(roomId: string, account: string) { await this.unseat(roomId, account); }
-  async onRoomDestroy(roomId: string) { await $global.clearGlobalState([lobbyKey(roomId)]); }
+  async onRoomLeave(roomId: string, account: string) { if (isTown(roomId)) return; await this.unseat(roomId, account); }
+  async onRoomDestroy(roomId: string) { if (isTown(roomId)) return; await $global.clearGlobalState([lobbyKey(roomId)]); }
 
   /** take a seat: the team with fewer people (the host's bots fill the rest) */
   async hello(name: string, ball: string, looks: number[]): Promise<{ team: 0 | 1; host: string | null }> {
