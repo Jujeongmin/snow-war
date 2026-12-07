@@ -23,6 +23,10 @@ import { Intro } from './intro.ts';
 import { Sound } from './sound.ts';
 import { Tutor } from './tutor.ts';
 import { Kids } from './kids.ts';
+import { Net } from './net.ts';
+import type { Other } from './net.ts';
+import { Crowd, SUITS, EMOTES, EMOTE_TXT } from './others.ts';
+import type { EmoteK } from './others.ts';
 
 declare global { interface Window { __t: any } }
 const CAP = new URLSearchParams(location.search).has('cap');
@@ -90,7 +94,95 @@ const santaReady = loadSantaData(STEP).then((data) => {
   body.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; } });
   const root = new THREE.Group(); root.add(body); scene.add(root);
   santa = { root, body, anim: createAnimator(body) };
+  setSuit(suit);
+  crowd = new Crowd({ scene, town, net, env, step: STEP, data, scale: SCALE, mobile: MOBILE, layer: $('hud'), hooks: {
+    gift: (x, y, z, vx, vy, vz) => launchGift(x, y, z, vx, vy, vz, 'toss', true),
+    delivered: (_o, i) => { const h = town.houses[i]; if (h) puff(h.chimney.x, h.chimney.top + 0.3, h.chimney.z); },
+    emote: (o, k) => heardEmote(o, k),
+  } });
 });
+
+// ------------------------------------------------------------------------------------------------ other Santas
+const net = new Net();
+void net.start();
+let crowd: Crowd | null = null;
+let suit = Math.max(0, Math.min(SUITS.length - 1, Number(localStorage.getItem('town-suit')) || 0));
+function setSuit(i: number) {
+  suit = i; try { localStorage.setItem('town-suit', String(i)); } catch { /* private mode */ }
+  (santa?.body.userData.rig as { setCloth(c: THREE.Color): void } | undefined)?.setCloth(SUITS[i].lin);
+  document.querySelectorAll('#suits button').forEach((b, k) => b.classList.toggle('on', k === i));
+}
+{
+  const row = $('suits');
+  SUITS.forEach((s, i) => {
+    const b = document.createElement('button'); b.style.background = s.css; b.title = s.ko; b.setAttribute('aria-label', s.ko + ' 옷');
+    b.addEventListener('click', () => setSuit(i)); row.appendChild(b);
+  });
+  setSuit(suit);
+}
+// moments the others should see: each goes out with a new sequence number
+let emoteSeq = 0, emoteK = 0, giftSeq = 0, giftV: number[] = [], delivSeq = 0, delivI = 0;
+const R2 = (v: number) => Math.round(v * 100) / 100;
+function publish(force = false) {
+  if (net.kind === 'off') return;
+  const inTown = mode === 'play';
+  const out = sleigh.state !== 'away' && inTown ? [sleigh.x, sleigh.y, sleigh.z, sleigh.yaw, sleigh.pitch, sleigh.roll, sleigh.speed].map(R2) : null;
+  const rx = riding ? sleigh.x : player.x, ry = riding ? sleigh.y : player.y, rz = riding ? sleigh.z : player.z;
+  net.send({
+    m: !inTown ? 2 : riding ? 1 : 0,
+    x: R2(rx), y: R2(ry), z: R2(rz), r: R2(riding ? sleigh.yaw : player.yaw),
+    vx: R2(riding ? sleigh.vx : player.vx), vy: R2(riding ? sleigh.vy : player.vy), vz: R2(riding ? sleigh.vz : player.vz),
+    f: (player.ground ? 1 : 0) | (player.sliding ? 2 : 0) | (player.mantle && player.mantle.t < P.mantleT * 0.55 ? 4 : 0),
+    k: out, e: [emoteK, emoteSeq], g: [giftSeq, ...giftV], d: [delivSeq, delivI], c: suit, s: score, n: delivered,
+  }, force);
+}
+// greetings between Santas: wave near someone who waved at you (or wave first and have them answer) and you both
+// get a bonus, once per Santa per night
+const heard = new Map<string, number>(); // peer -> T of his last emote near us
+const metPeers = new Set<string>();
+let lastEmoteT = -99;
+function heardEmote(o: Other, k: EmoteK) {
+  if (mode !== 'play' || !crowd) return;
+  const me = riding ? sleigh : player;
+  const a = crowd.avatar(o.peer); if (!a) return;
+  const d = Math.hypot(a.x - me.x, a.y - me.y, a.z - me.z);
+  if (d > 20) return;
+  heard.set(o.peer, T);
+  if (T - lastEmoteT < 8) meet(o.peer);
+  else if (!metPeers.has(o.peer)) toast(`${o.name} 님이 ${k === 'dance' ? '춤을 춰요' : '인사해요'}`);
+}
+function meet(peer: string) {
+  if (metPeers.has(peer)) return;
+  metPeers.add(peer);
+  const o = net.others.get(peer);
+  score += 100;
+  setTimeout(() => { popup('+100', `${o?.name ?? '산타'} 님과 인사`); sound.deliver(2); hud(true); }, 400);
+}
+function toast(text: string) {
+  const el = document.createElement('div'); el.className = 'toast'; el.textContent = text;
+  $('toasts').appendChild(el); setTimeout(() => el.remove(), 3200);
+  while ($('toasts').children.length > 3) $('toasts').firstElementChild!.remove();
+}
+// who else is in town, best first
+let crewT = 0;
+function crew(dt: number) {
+  crewT -= dt; if (crewT > 0) return; crewT = 0.5;
+  const el = $('crew');
+  const list = [...net.others.values()].map((o) => ({ name: o.name, s: o.snaps.at(-1)?.p.s ?? 0, c: o.snaps.at(-1)?.p.c ?? 0, me: false, out: o.snaps.at(-1)?.p.m === 2 }));
+  if (!list.length || mode !== 'play') { el.classList.add('hide'); return; }
+  list.push({ name: '나', s: score, c: suit, me: true, out: false });
+  list.sort((a, b) => b.s - a.s);
+  el.classList.remove('hide');
+  el.innerHTML = '';
+  const h = document.createElement('h3'); h.textContent = `마을의 산타 ${list.length}명`; el.appendChild(h);
+  for (const it of list.slice(0, 6)) {
+    const row = document.createElement('div'); if (it.me) row.className = 'me'; if (it.out) row.classList.add('out');
+    const dot = document.createElement('i'); dot.style.background = SUITS[(it.c | 0) % SUITS.length].css;
+    const nm = document.createElement('span'); nm.textContent = it.name;
+    const sc = document.createElement('b'); sc.textContent = it.s.toLocaleString();
+    row.append(dot, nm, sc); el.appendChild(row);
+  }
+}
 
 // ------------------------------------------------------------------------------------------------ gifts
 const GIFT_COLS = [[0xc8312b, 0xf2d06b], [0x2a5aa8, 0xf4f1ea], [0x2f7d3a, 0xd94a3a], [0xd9a43a, 0x8a2a8a], [0xf4f1ea, 0xc8312b]];
@@ -104,13 +196,15 @@ function giftMesh(k: number) {
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return g;
 }
-interface Gift { m: THREE.Group; x: number; y: number; z: number; vx: number; vy: number; vz: number; how: 'toss' | 'air'; dead: number; spin: THREE.Vector3 }
+interface Gift { m: THREE.Group; x: number; y: number; z: number; vx: number; vy: number; vz: number; how: 'toss' | 'air'; dead: number; spin: THREE.Vector3; ghost: boolean }
 const gifts: Gift[] = [];
 let giftN = 0;
-function launchGift(x: number, y: number, z: number, vx: number, vy: number, vz: number, how: Gift['how']) {
+function launchGift(x: number, y: number, z: number, vx: number, vy: number, vz: number, how: Gift['how'], ghost = false) {
+  if (ghost && gifts.length > 40) return;
   const m = giftMesh(giftN++); m.position.set(x, y, z); scene.add(m);
-  gifts.push({ m, x, y, z, vx, vy, vz, how, dead: -1, spin: new THREE.Vector3(Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3) });
-  sound.whoosh();
+  gifts.push({ m, x, y, z, vx, vy, vz, how, dead: -1, spin: new THREE.Vector3(Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3), ghost });
+  if (!ghost) { sound.whoosh(); giftSeq++; giftV = [x, y, z, vx, vy, vz].map(R2); publish(true); }
+  else if (Math.hypot(x - cam.position.x, z - cam.position.z) < 25) sound.whoosh();
 }
 function updateGifts(dt: number) {
   for (let i = gifts.length - 1; i >= 0; i--) {
@@ -121,7 +215,7 @@ function updateGifts(dt: number) {
     g.m.position.set(g.x, g.y, g.z); g.m.rotation.x += g.spin.x * dt; g.m.rotation.y += g.spin.y * dt; g.m.rotation.z += g.spin.z * dt;
     // down a chimney?
     let done = false;
-    for (const h of wishes) {
+    if (!g.ghost) for (const h of wishes) {
       const c = h.chimney, top = c.top + 0.25;
       if (py >= top && g.y < top && Math.hypot(g.x - c.x, g.z - c.z) < c.r + 0.32) { deliver(h, g.how); scene.remove(g.m); gifts.splice(i, 1); done = true; break; }
     }
@@ -129,7 +223,7 @@ function updateGifts(dt: number) {
     const fl = floorAt(town, g.x, g.z, g.y + 0.3);
     if (g.y - 0.18 <= fl || filled(town, g.x, g.z, g.y - 0.15, g.y + 0.15)) {
       g.y = Math.max(fl + 0.18, g.y); g.m.position.y = g.y; g.dead = 0; g.m.rotation.set(0, g.m.rotation.y, 0);
-      sound.thud(); popup('빗나감', '', true); tutor.on('miss');
+      if (!g.ghost) { sound.thud(); popup('빗나감', '', true); tutor.on('miss'); }
     }
   }
 }
@@ -213,6 +307,7 @@ function deliver(h: House, how: 'hand' | 'toss' | 'air') {
   popup(`+${pts}`, how === 'air' ? '썰매에서 명중' : how === 'toss' ? '지붕에서 골인' : '굴뚝 배달');
   sound.deliver(combo);
   puff(h.chimney.x, h.chimney.top + 0.3, h.chimney.z);
+  delivSeq++; delivI = h.i; publish(true);
   if (tutor.active) tutor.on(how, h);
   else setTimeout(() => { if (mode === 'play' && !tutor.active) lightWish(h); }, 2500);
   hud(true);
@@ -357,7 +452,7 @@ function startPlay(from?: { x: number; z: number; y?: number; yaw: number }, tea
   input.yaw = s.yaw; input.pitch = -0.28;
   for (const h of wishes) view.setWish(h.i, false);
   wishes = []; score = 0; delivered = 0; combo = 0; comboT = 0; nightT = 0; best = { air: 0, toss: 0, hand: 0 };
-  nightSaid.clear(); kids.reset(); greetedAny = false; emote = null; bubble(null);
+  nightSaid.clear(); kids.reset(); greetedAny = false; emote = null; bubble(null); metPeers.clear(); heard.clear();
   if (teach) tutor.begin(town, player.x, player.z);
   else { tutor.active = false; for (let k = 0; k < 9; k++) lightWish(); }
   lastP.x = player.x; lastP.z = player.z; lastP.yaw = input.yaw; lastP.pitch = input.pitch;
@@ -383,10 +478,9 @@ function nearChimney(): House | null {
 }
 // ------------------------------------------------------------------------------------------------ emotes
 // 1 wave, 2 ho ho ho, 3 a little dance. Children at the windows answer them.
-type Emote = 'wave' | 'ho' | 'dance';
+type Emote = EmoteK;
 let emote: { k: Emote; t: number } | null = null;
 let greetedAny = false;
-const EMOTE_TXT: Record<Emote, string> = { wave: '메리 크리스마스!', ho: '호호호!', dance: '랄랄라~' };
 function doEmote(k: Emote) {
   if (emote && emote.t < 0.6) return;
   emote = { k, t: 0 };
@@ -394,6 +488,12 @@ function doEmote(k: Emote) {
   if (k === 'ho') sound.hoho(); else sound.jingle(0.7);
   bubble(EMOTE_TXT[k]);
   tutor.on('emote');
+  emoteSeq++; emoteK = EMOTES.indexOf(k); publish(true);
+  lastEmoteT = T;
+  if (crowd) {
+    const me = riding ? sleigh : player;
+    for (const n of crowd.near(me.x, me.y, me.z, 20)) if (T - (heard.get(n.peer) ?? -99) < 8) meet(n.peer);
+  }
   const fresh = riding ? kids.greet(sleigh.x, sleigh.y, sleigh.z) : kids.greet(player.x, player.y, player.z);
   if (fresh.length) {
     const pts = 50 * fresh.length; score += pts;
@@ -476,7 +576,9 @@ function playStep(dt: number) {
   // prompt
   const near = !riding && nearChimney();
   const kid = !near && !emote ? kids.watching() : null;
-  show('prompt', !!near || !!kid);
+  const answer = !near && !kid && !emote ? waiting() : null;
+  show('prompt', !!near || !!kid || !!answer);
+  if (answer) { $('promptK').textContent = input.touch ? '인사' : '1'; $('promptT').textContent = `${answer} 님에게 답인사`; }
   if (near) { $('promptK').textContent = input.touch ? '넣기' : 'E'; $('promptT').textContent = '굴뚝에 선물 넣기'; }
   else if (kid) { $('promptK').textContent = input.touch ? '인사' : '1'; $('promptT').textContent = '창가의 아이에게 인사'; }
   if (tutor.active) {
@@ -490,6 +592,13 @@ function playStep(dt: number) {
   hud();
 }
 const lastP = { x: 0, z: 0, yaw: 0, pitch: 0 };
+/** someone nearby greeted us and we have not answered yet: his name */
+function waiting(): string | null {
+  if (!crowd) return null;
+  const me = riding ? sleigh : player;
+  for (const n of crowd.near(me.x, me.y, me.z, 20)) if (!metPeers.has(n.peer) && T - (heard.get(n.peer) ?? -99) < 8) return net.others.get(n.peer)?.name ?? null;
+  return null;
+}
 // Tinsel checks in through the night
 const nightSaid = new Set<number>();
 function radioNight() {
@@ -541,6 +650,8 @@ function tick(dt: number) {
     placeBubble(dt);
     if (subT > 0) { subT -= dt; if (subT <= 0) subtitle(null); }
   }
+  if (crowd) { const fx = mode === 'play' ? (riding ? sleigh.x : player.x) : cam.position.x, fz = mode === 'play' ? (riding ? sleigh.z : player.z) : cam.position.z; crowd.update(dt, T, cam, fx, fz); }
+  net.sweep(); publish(); crew(dt);
   if (mode !== 'play' && mode !== 'intro' && santa) santa.root.visible = false;
   if (mode === 'play' && santa) santa.root.visible = true;
   // light rig follows whatever we look at
@@ -581,4 +692,5 @@ window.__t = {
   ride: () => { sleigh.call(player.x, player.y, player.z, input.yaw); },
   mode: () => mode,
   info: () => renderer.info.render,
+  net, crowd: () => crowd, emote: (k: Emote) => doEmote(k), score: () => score, suit: (i: number) => setSuit(i),
 };
