@@ -552,8 +552,8 @@ function doEmote(k: Emote) {
   const fresh = riding ? kids.greet(sleigh.x, sleigh.y, sleigh.z) : kids.greet(player.x, player.y, player.z);
   if (fresh.length) {
     const pts = 50 * fresh.length; score += pts;
-    setTimeout(() => { popup(`+${pts}`, fresh.length > 1 ? `창가의 아이들 ${fresh.length}명` : '창가의 아이가 손을 흔들어요'); sound.deliver(1); hud(true); }, 500);
-    if (!greetedAny) { greetedAny = true; if (!tutor.active) setTimeout(() => say('틴슬', '저 애, 오늘 밤 평생 기억할 거예요.', 3.5), 1600); }
+    setTimeout(() => { popup(`+${pts}`, fresh.length > 1 ? `아이들 ${fresh.length}명` : '아이가 손을 흔들어요'); sound.deliver(1); hud(true); }, 500);
+    if (!greetedAny) { greetedAny = true; if (!tutor.active) setTimeout(() => say('틴슬', '좋아하네요!', 2.5), 1600); }
   }
 }
 let bubbleT = 0;
@@ -642,9 +642,9 @@ function playStep(dt: number) {
   const kid = !near && !emote ? kids.watching() : null;
   const answer = !near && !kid && !emote ? waiting() : null;
   show('prompt', !!near || !!kid || !!answer);
-  if (answer) { $('promptK').textContent = input.touch ? '인사' : '1'; $('promptT').textContent = `${answer} 님에게 답인사`; }
-  if (near) { $('promptK').textContent = input.touch ? '넣기' : 'E'; $('promptT').textContent = '굴뚝에 선물 넣기'; }
-  else if (kid) { $('promptK').textContent = input.touch ? '인사' : '1'; $('promptT').textContent = '창가의 아이에게 인사'; }
+  if (answer) { $('promptK').textContent = input.touch ? '인사' : '1'; $('promptT').textContent = `${answer} 님에게 인사`; }
+  if (near) { $('promptK').textContent = input.touch ? '넣기' : 'E'; $('promptT').textContent = '선물 넣기'; }
+  else if (kid) { $('promptK').textContent = input.touch ? '인사' : '1'; $('promptT').textContent = '아이에게 인사'; }
   if (tutor.active) {
     const fx = riding ? sleigh.x : player.x, fy = riding ? sleigh.y : player.y, fz = riding ? sleigh.z : player.z;
     const moved = riding ? 0 : Math.hypot(player.x - lastP.x, player.z - lastP.z);
@@ -667,7 +667,7 @@ function waiting(): string | null {
 const nightSaid = new Set<number>();
 function radioNight() {
   if (tutor.active) return;
-  const lines: [number, string][] = [[NIGHT * 0.5, '자정 반 넘었어요. 페이스 좋아요.'], [NIGHT * 0.85, '동쪽 하늘이 밝아와요. 서둘러요!']];
+  const lines: [number, string][] = [[NIGHT * 0.5, '절반 왔어요.'], [NIGHT * 0.85, '곧 새벽이에요!']];
   lines.forEach(([at, text], i) => { if (nightT >= at && !nightSaid.has(i)) { nightSaid.add(i); say('틴슬', text, 3.5); } });
 }
 function poseSanta(dt: number) {

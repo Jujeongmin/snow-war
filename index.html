@@ -4,19 +4,20 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="theme-color" content="#0a1226" />
-<title>지붕 위의 산타</title>
+<title>Too Many Santas</title>
 <style>
   /* VOICE: a toy village on Christmas night, warm and quick; IDEA: gift tags and a pocket watch;
      PICTURE: the game itself; COLOUR: night blue, snow white, Santa red, gold; TYPE: heavy rounded Korean sans */
   :root {
-    --ink: #f4f1ea; --dim: #9fb0c8; --gold: #ffc84a; --red: #e0402f; --night: #0a1226; --green: #3fc07a;
+    --ink: #fbf8f1; --dim: #d3dcea; --gold: #ffc84a; --red: #e0402f; --night: #0a1226; --green: #3fc07a;
     --sans: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--ink); font-family: var(--sans); user-select: none; -webkit-user-select: none; touch-action: none; }
   canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   .hide { display: none !important; }
-  #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 2px 6px rgba(0,0,0,0.55); }
+  #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 0 rgba(0,0,0,0.85), 0 0 3px rgba(0,0,0,0.8), 0 2px 10px rgba(0,0,0,0.55); }
+  .shade { text-shadow: 0 1px 0 rgba(0,0,0,0.85), 0 0 3px rgba(0,0,0,0.8), 0 2px 10px rgba(0,0,0,0.55); }
   #score { position: absolute; left: max(22px, env(safe-area-inset-left)); top: max(16px, env(safe-area-inset-top)); }
   #score b { display: block; font-size: 40px; font-weight: 900; letter-spacing: -0.02em; line-height: 1; }
   #score span { display: inline-block; margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--dim); }
@@ -39,15 +40,15 @@
   .wish { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; }
   .wish i { position: absolute; inset: 0; background: radial-gradient(circle, rgba(255,214,110,0.9) 0 30%, rgba(255,200,74,0) 70%); }
   .wish svg { position: absolute; inset: 5px; width: 24px; height: 24px; fill: var(--gold); filter: drop-shadow(0 1px 2px rgba(0,0,0,0.6)); }
-  .wish span { position: absolute; left: 50%; top: 32px; transform: translateX(-50%); font-size: 12px; font-weight: 800; white-space: nowrap; }
+  .wish span { position: absolute; left: 50%; top: 32px; transform: translateX(-50%); font-size: 13px; font-weight: 800; white-space: nowrap; }
   .wish.edge svg { transform: rotate(var(--a)); }
   #cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255,255,255,0.8); box-shadow: 0 0 3px #000; }
 
   .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
-  #title { justify-content: flex-start; align-items: flex-end; padding: 0 max(6vw, 24px) max(10vh, 40px); background: linear-gradient(90deg, rgba(6,10,24,0.75), rgba(6,10,24,0) 60%); }
+  #title { justify-content: flex-start; align-items: flex-end; padding: 0 max(6vw, 24px) max(10vh, 40px); background: linear-gradient(90deg, rgba(6,10,24,0.9), rgba(6,10,24,0.6) 40%, rgba(6,10,24,0) 72%), linear-gradient(0deg, rgba(6,10,24,0.7), rgba(6,10,24,0) 45%); }
   #title h1 { margin: 0; font-size: clamp(44px, 7vw, 86px); font-weight: 900; line-height: 1; letter-spacing: -0.03em; }
   #title h1 em { font-style: normal; color: var(--red); }
-  #title p { margin: 14px 0 26px; font-size: 18px; color: var(--dim); font-weight: 600; max-width: 420px; line-height: 1.5; }
+  #title p { margin: 14px 0 26px; font-size: 19px; color: var(--ink); font-weight: 700; max-width: 420px; line-height: 1.5; }
   .btn { pointer-events: auto; cursor: pointer; border: 0; border-radius: 12px; padding: 16px 34px; font: 900 20px var(--sans); background: var(--red); color: #fff; box-shadow: 0 5px 0 #8e2318, 0 10px 24px rgba(0,0,0,0.35); }
   .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #8e2318; }
   .btn.ghost { background: rgba(255,255,255,0.1); box-shadow: none; color: var(--ink); }
@@ -62,7 +63,8 @@
   #caption { position: fixed; left: max(6vw, 24px); bottom: 12vh; pointer-events: none; text-shadow: 0 2px 10px rgba(0,0,0,0.7); }
   #caption small { display: block; font-size: 15px; font-weight: 800; color: var(--gold); margin-bottom: 4px; }
   #caption b { font-size: 34px; font-weight: 900; }
-  #sub { word-break: keep-all; position: fixed; left: 50%; bottom: 7vh; transform: translateX(-50%); max-width: min(720px, 90vw); text-align: center; font-size: 19px; font-weight: 700; line-height: 1.4; pointer-events: none; text-shadow: 0 2px 8px #000, 0 0 2px #000; }
+  #sub { padding: 8px 16px; border-radius: 10px; background: rgba(6,10,24,0.55); word-break: keep-all; position: fixed; left: 50%; bottom: 7vh; transform: translateX(-50%); max-width: min(720px, 90vw); text-align: center; font-size: 19px; font-weight: 700; line-height: 1.4; pointer-events: none; text-shadow: 0 2px 8px #000, 0 0 2px #000; }
+  body.cine #sub { bottom: calc(9vh + 14px); } #sub { z-index: 3; }
   #sub em { font-style: normal; color: var(--gold); margin-right: 6px; }
   #bars::before, #bars::after { content: ''; position: fixed; left: 0; right: 0; height: 0; background: #000; transition: height 0.6s ease; z-index: 1; }
   #bars::before { top: 0; } #bars::after { bottom: 0; }
@@ -89,14 +91,15 @@
   .rb { position: absolute; transform: translate(-50%, -100%); padding: 5px 11px; border-radius: 12px; background: var(--ink); color: #14203a; font-weight: 900; font-size: 14px; white-space: nowrap; text-shadow: none; box-shadow: 0 4px 14px rgba(0,0,0,0.35); }
   .rb::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: var(--ink); }
   .rb.in { animation: bub 0.35s cubic-bezier(.2,1.6,.4,1); }
-  #suitRow { display: flex; align-items: center; gap: 12px; margin: -8px 0 22px; font-weight: 800; font-size: 14px; color: var(--dim); pointer-events: auto; }
+  #suitRow { display: flex; align-items: center; gap: 12px; margin: -8px 0 22px; font-weight: 800; font-size: 15px; color: var(--ink); pointer-events: auto; }
+  #suitRow { flex-wrap: wrap; row-gap: 10px; } #suitRow span { white-space: nowrap; }
   #suits { display: flex; gap: 8px; }
   #nick { width: 130px; height: 32px; padding: 0 10px; margin-right: 10px; border-radius: 8px; border: 2px solid rgba(255,255,255,0.2); background: rgba(10,16,34,0.6); color: var(--ink); font: 800 15px var(--sans); outline: none; user-select: text; -webkit-user-select: text; }
   #nick:focus { border-color: var(--gold); }
   #suits button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); padding: 0; cursor: pointer; }
   #suits button.on { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,0.25); }
   #crew { position: absolute; left: max(22px, env(safe-area-inset-left)); top: calc(max(16px, env(safe-area-inset-top)) + 78px); min-width: 170px; font-size: 14px; font-weight: 800; }
-  #crew h3 { margin: 0 0 5px; font-size: 12px; font-weight: 800; color: var(--dim); }
+  #crew h3 { margin: 0 0 5px; font-size: 13px; font-weight: 800; color: var(--dim); }
   #crew div { display: flex; align-items: center; gap: 7px; padding: 2px 0; }
   #crew div.out { opacity: 0.5; }
   #crew div.me span { color: var(--gold); }
@@ -152,12 +155,12 @@
 <div id="bars"></div>
 <div id="caption" class="hide"></div>
 <div id="sub" class="hide"></div>
-<div id="skip" class="hide">클릭하면 건너뛰기</div>
-<div id="title" class="screen hide">
+<div id="skip" class="shade hide">클릭: 건너뛰기</div>
+<div id="title" class="screen shade hide">
   <div>
-    <h1>지붕 위의<br><em>산타</em></h1>
-    <p>새벽이 오기 전에, 소원 별이 뜬 굴뚝마다 선물을.</p>
-    <div id="suitRow"><span>이름</span><input id="nick" maxlength="12" placeholder="비워 두면 별명" autocomplete="off" spellcheck="false"><span>옷 색</span><div id="suits"></div></div>
+    <h1>Too Many<br><em>Santas</em></h1>
+    <p>별 뜬 굴뚝에 선물을 넣어요.</p>
+    <div id="suitRow"><input id="nick" maxlength="12" placeholder="닉네임" autocomplete="off" spellcheck="false"><span>옷 색</span><div id="suits"></div></div>
     <button class="btn" id="go">출발</button>
   </div>
 </div>
@@ -180,7 +183,7 @@
   <div class="ebtn" id="eWave">인사</div><div class="ebtn" id="eHo">호호</div><div class="ebtn" id="eDance">춤</div>
 </div>
 <div id="fade"></div>
-<div id="loading">마을을 꾸미는 중</div>
+<div id="loading">불러오는 중</div>
 <script type="module" src="/src/town/main.ts"></script>
 </body>
 </html>

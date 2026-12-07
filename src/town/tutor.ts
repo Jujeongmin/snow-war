@@ -30,33 +30,33 @@ export interface TutDeps {
 const near2 = (h: House, x: number, z: number) => Math.hypot(h.chimney.x - x, h.chimney.z - z);
 
 const BEATS: Beat[] = [
-  { id: 'feet', line: '착지 좋았어요. 지붕은 미끄러우니까 먼저 감부터 잡아요.',
+  { id: 'feet', line: '지붕이에요. 먼저 움직여 봐요.',
     keys: [{ k: 'WASD', t: '이동', tk: '왼쪽 스틱', btn: '' }, { k: '마우스', t: '둘러보기', tk: '오른쪽 드래그' }],
     done: (c) => c.moved > 5 && c.looked > 0.8 },
-  { id: 'cross', wish: 'a', line: '옆집 굴뚝에 별 떴죠? 첫 번째예요. 건너가요.',
+  { id: 'cross', wish: 'a', line: '옆집 굴뚝에 별이 떴어요. 건너가요.',
     keys: [{ k: 'Space', t: '점프', tk: '점프', btn: 'tJump' }, { k: 'Shift', t: '달리기', tk: '스틱 끝까지' }],
     done: (c) => c.near === c.houses.a || c.got.has(c.houses.a),
-    hint: { line: '떨어져도 괜찮아요. 처마를 향해 뛰면 매달려서 올라가요.', keys: [{ k: 'Space', t: '처마 쪽으로 점프', tk: '점프', btn: 'tJump' }], when: (c) => c.ev.has('fall') } },
-  { id: 'hand', line: '굴뚝 앞이에요. 하나 넣어 줘요.',
+    hint: { line: '처마로 뛰면 매달려 올라가요.', keys: [{ k: 'Space', t: '처마 쪽으로 점프', tk: '점프', btn: 'tJump' }], when: (c) => c.ev.has('fall') } },
+  { id: 'hand', line: '선물 하나 넣어요.',
     keys: [{ k: 'E', t: '굴뚝에 넣기', tk: '넣기', btn: 'tUse' }],
     done: (c) => c.got.has(c.houses.a) },
-  { id: 'toss', wish: 'b', line: '다음 집은 걸어가긴 멀어요. 여기서 던져 넣어요.',
+  { id: 'toss', wish: 'b', line: '다음 집은 여기서 던져요.',
     keys: [{ k: '클릭', t: '선물 던지기', tk: '선물', btn: 'tGift' }, { k: '마우스', t: '별 쪽으로 조준', tk: '오른쪽 드래그' }],
     done: (c) => c.got.has(c.houses.b),
-    hint: { line: '별 쪽을 똑바로 보고 던지면 알아서 휘어 들어가요.', when: (c) => c.misses >= 2 },
-    bail: { line: '이건 하다 보면 늘어요. 일단 넘어가요.', when: (c) => c.misses >= 6 || c.t > 50 } },
-  { id: 'call', line: '나머지는 멀리 흩어져 있어요. 썰매 불러요.',
+    hint: { line: '별을 보고 던지면 들어가요.', when: (c) => c.misses >= 2 },
+    bail: { line: '괜찮아요. 넘어가요.', when: (c) => c.misses >= 6 || c.t > 50 } },
+  { id: 'call', line: '나머지는 멀어요. 썰매 불러요.',
     keys: [{ k: 'F', t: '썰매 부르기', tk: '썰매', btn: 'tSleigh' }],
     done: (c) => c.riding },
-  { id: 'fly', wish: 'c', line: '보는 쪽으로 날아가요. 별 뜬 집까지 가요.',
+  { id: 'fly', wish: 'c', line: '별 뜬 집까지 날아가요.',
     keys: [{ k: 'A / D', t: '왼쪽 / 오른쪽', tk: '스틱 좌우' }, { k: 'W / S', t: '위 / 아래', tk: '스틱 위 / 아래' }, { k: 'Shift', t: '빠르게', tk: '' }],
     done: (c) => c.got.has(c.houses.c) || c.riding && near2(c.houses.c, c.px, c.pz) < 30 },
-  { id: 'drop', line: '바닥에 동그라미 보이죠? 그게 금색이 되면 떨어뜨려요.',
+  { id: 'drop', line: '동그라미가 금색일 때 떨어뜨려요.',
     keys: [{ k: '클릭', t: '선물 떨어뜨리기', tk: '선물', btn: 'tGift' }],
     done: (c) => c.got.has(c.houses.c),
     hint: { line: '낮게 지나가면 잘 들어가요.', keys: [{ k: 'S', t: '아래로', tk: '스틱 아래' }], when: (c) => c.misses >= 2 },
-    bail: { line: '연습은 여기까지. 실전에서 맞히면 점수가 제일 커요.', when: (c) => c.misses >= 7 || c.t > 60 } },
-  { id: 'greet', line: '참, 오늘 밤 안 자고 기다리는 애들이 있어요. 창가에 보이면 인사해 줘요.',
+    bail: { line: '연습 끝. 썰매 배달이 점수가 제일 커요.', when: (c) => c.misses >= 7 || c.t > 60 } },
+  { id: 'greet', line: '창가에 아이가 보이면 인사해요.',
     keys: [{ k: '1', t: '인사', tk: '인사', btn: 'eWave' }, { k: '2', t: '호호호', tk: '호호', btn: 'eHo' }, { k: '3', t: '춤', tk: '춤', btn: 'eDance' }],
     done: (c) => c.ev.has('emote') || c.t > 14 },
 ];
@@ -120,7 +120,7 @@ export class Tutor {
     if (!this.active) return;
     this.active = false; this.d.card(null);
     try { localStorage.setItem('town-tut', '1'); } catch { /* private mode */ }
-    this.d.say('틴슬', '좋아요, 빅 레드. 이제 진짜예요. 해 뜨기 전에 전부!', 4);
+    this.d.say('틴슬', '좋아요. 이제 실전이에요!', 4);
     this.d.finish();
   }
 }
