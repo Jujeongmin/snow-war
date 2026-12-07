@@ -1,13 +1,70 @@
-// Children who stayed up. Some deep lit front windows have a little felt doll of a child in them: idle, they fidget and peek; when
+// Children who stayed up. Some deep lit front windows have a little clay doll of a child in them: idle, they fidget and peek; when
 // Santa comes near they notice and bounce on their toes; wave at them (or laugh, or dance) and they wave back, the
 // first time with a little cheer. They stand in the box between the window's glow and its glazing bars (build.ts).
+// The dolls are sculpted once (clay.ts: blobs blended smoothly into one surface, colours and contact shade baked into the
+// vertices) in a handful of looks, and every window clones one; geometry and materials are shared and never disposed.
 import * as THREE from 'three';
 import type { Win } from './build.ts';
 import { rng } from './world.ts';
+import { Clay, ell, cap, tor, surf, type D } from './clay.ts';
 
 interface Kid {
   g: THREE.Group; arms: THREE.Group[]; w: Win; x: number; y: number; z: number;
-  state: 'idle' | 'notice' | 'wave' | 'cheer'; t: number; greeted: boolean; ph: number; size: number;
+  state: 'idle' | 'notice' | 'wave' | 'cheer'; t: number; greeted: boolean; ph: number; size: number; ready: boolean;
+}
+
+const PJ = [0xd8473a, 0x3d9a5c, 0x4a78d8, 0xf0b54a, 0xa070dc, 0x8fc0e6];
+const HAIR = [0x4a2e1e, 0x7d4a28, 0xd99a48, 0x2a201c, 0xb4602f];
+const SKIN = 0xffd9c2, CREAM = 0xfff4e6, PINK = 0xf27f8a;
+
+/** one look: pyjama colour, hair colour, hairstyle (0 pigtails, 1 bobble hat, 2 tuft), hat colour */
+type Look = { pj: number; hair: number; style: number; hat: number };
+
+const sub = (a: D, b: D): D => (x, y, z) => Math.max(a(x, y, z), -b(x, y, z));
+
+/** the head with hair (and hat): one sculpt. Head centre is the origin, as the old doll had it. */
+function sculptHead(l: Look) {
+  const c = new Clay([-0.24, -0.2, -0.22], [0.24, 0.42, 0.24], 0.0095);
+  c.add(ell(0, 0, 0, 0.145, 0.135, 0.135), SKIN, 0.02, 0.008)
+    .add(ell(0, -0.045, 0.06, 0.12, 0.085, 0.085), SKIN, 0.05, 0.008) // round chubby jaw
+    .add(ell(0, -0.03, 0.133, 0.02, 0.017, 0.016), 0xffc9ae, 0.02, 0.006) // button nose
+    .add(ell(0.142, -0.005, 0, 0.022, 0.034, 0.02), SKIN, 0.03, 0.006).add(ell(-0.142, -0.005, 0, 0.022, 0.034, 0.02), SKIN, 0.03, 0.006);
+  // hair: a cap over the head with the face scooped out of its front, a little fringe falling on the forehead
+  const capD = sub(ell(0, 0.03, -0.012, 0.158, 0.15, 0.152), ell(0, -0.075, 0.13, 0.15, 0.13, 0.13));
+  c.add(capD, l.hair, 0.025, 0.006).add(ell(0.035, 0.085, 0.112, 0.06, 0.03, 0.03, -0.35), l.hair, 0.03, 0.006);
+  if (l.style === 0) for (const sd of [-1, 1]) {
+    c.add(ell(sd * 0.17, -0.01, -0.035, 0.052, 0.07, 0.052, sd * 0.35), l.hair, 0.035, 0.006)
+      .add(ell(sd * 0.145, 0.045, -0.03, 0.022, 0.02, 0.022), 0xe8506e, 0.012, 0.004);
+  } else if (l.style === 1) {
+    c.add(cap([0, 0.1, -0.01], [-0.08, 0.32, -0.03], 0.15, 0.035), l.hat, 0.03, 0.006)
+      .add(tor(0.095, 0.142, 0.036, { sy: 0.9 }), CREAM, 0.02, 0.006)
+      .add(ell(-0.09, 0.345, -0.03, 0.048), CREAM, 0.02, 0.006);
+  } else c.add(ell(0.02, 0.16, 0.04, 0.065, 0.035, 0.045, 0.45), l.hair, 0.04, 0.006);
+  // painted: rosy cheeks, a little smile
+  for (const sd of [-1, 1]) c.paint(ell(sd * 0.078, -0.048, 0.11, 0.036, 0.028, 0.05), PINK, 0.018);
+  const smile: D = (x, y, z) => Math.max(Math.abs(Math.hypot(x, y + 0.045) - 0.036) - 0.007, y + 0.06, 0.1 - z);
+  c.paint(smile, 0x7a2a2a, 0.004);
+  return c.mesh([], 0.8);
+}
+
+/** body: a soft pear in pyjamas with a collar and two buttons (the window sill hides the legs) */
+function sculptBody(l: Look) {
+  const c = new Clay([-0.22, -0.62, -0.2], [0.22, -0.1, 0.2], 0.014);
+  c.add(ell(0, -0.4, 0, 0.16, 0.2, 0.135), l.pj, 0.05, 0.01)
+    .add(ell(0, -0.23, 0, 0.125, 0.085, 0.1), l.pj, 0.06, 0.01)
+    .add(tor(-0.16, 0.075, 0.03, { sy: 0.8 }), CREAM, 0.03, 0.008);
+  for (let b = 0; b < 2; b++) c.add(ell(0, -0.27 - b * 0.08, 0.118 + b * 0.012, 0.018, 0.018, 0.012), CREAM, 0.01, 0.005);
+  return c.lift(1.1).mesh([], 0.8);
+}
+
+/** an arm pointing up from its shoulder pivot: sleeve, cuff, mitten hand */
+function sculptArm(pj: number) {
+  const c = new Clay([-0.09, -0.06, -0.09], [0.09, 0.33, 0.09], 0.01);
+  c.add(cap([0, 0, 0], [0, 0.19, 0], 0.04, 0.035), pj, 0.02, 0.008)
+    .add(tor(0.2, 0.038, 0.016), CREAM, 0.015, 0.005)
+    .add(ell(0, 0.255, 0.004, 0.05, 0.056, 0.042), SKIN, 0.025, 0.006)
+    .add(ell(0.035, 0.235, 0.02, 0.02, 0.026, 0.018, -0.5), SKIN, 0.02, 0.005);
+  return c.lift(1.1).mesh([], 0.6);
 }
 
 export class Kids {
@@ -16,68 +73,55 @@ export class Kids {
     const R = rng(2412);
     const byHouse = new Map<number, Win[]>();
     for (const w of wins) { const a = byHouse.get(w.house) ?? []; a.push(w); byHouse.set(w.house, a); }
-    // small felt dolls standing in the deep lit windows: pyjamas, a round face, hair or a bobble hat, bead eyes and
-    // rosy cheeks. A little warm emissive stands in for the room light falling on them from behind.
-    const mats = new Map<string, THREE.Material>();
-    const felt = (c: number, sheen = 0.9) => {
-      const k = 'f' + c + sheen; let m = mats.get(k);
-      if (!m) { m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.92, sheen, sheenRoughness: 0.45, sheenColor: new THREE.Color(1, 0.85, 0.7), emissive: new THREE.Color(c).multiplyScalar(0.18) }); mats.set(k, m); }
-      return m;
-    };
-    const skinM = new THREE.MeshStandardMaterial({ color: 0xffe2cf, roughness: 0.6, emissive: new THREE.Color(0xb86a40).multiplyScalar(0.42) });
-    const beadM = new THREE.MeshStandardMaterial({ color: 0x1a1010, roughness: 0.2, metalness: 0.1 });
+    // A warm glow stands in for the room light falling on them from behind; felt for clothes and hair, smoother clay skin.
+    const feltM = surf('felt', 0, 0.22), skinM = surf('coat', 0, 0.12);
+    const beadM = new THREE.MeshStandardMaterial({ color: 0x1a1010, roughness: 0.15, metalness: 0.1 });
     const hiM = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const cheekM = new THREE.MeshStandardMaterial({ color: 0xf08a8a, roughness: 0.8, transparent: true, opacity: 0.75 });
-    const S = (r: number, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
-    const headG = S(0.13, 20, 16), bodyG = new THREE.CapsuleGeometry(0.13, 0.16, 6, 14), collarG = new THREE.TorusGeometry(0.085, 0.025, 8, 18).rotateX(Math.PI / 2);
-    const armG = new THREE.CapsuleGeometry(0.042, 0.17, 4, 8).translate(0, 0.13, 0), handG = S(0.048, 10, 8).translate(0, 0.25, 0);
-    const eyeG = S(0.019, 10, 8), hiG = S(0.006, 6, 4), cheekG = S(0.03, 10, 6).scale(1, 0.6, 0.35), noseG = S(0.017, 8, 6);
-    const mouthG = new THREE.TorusGeometry(0.022, 0.006, 5, 10, Math.PI).rotateZ(Math.PI);
-    const PJ = [0xc8392f, 0x2f7d4a, 0x3a63c4, 0xe7a73a, 0x8f5ac8, 0xf2ece0];
-    const HAIR = [0x3a2418, 0x6b3f22, 0xc9893e, 0x1c1614, 0xa0522d];
-    const add = (p: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); p.add(o); return o; };
+    const eyeG = new THREE.SphereGeometry(0.024, 12, 10).scale(1, 1.2, 0.6), hiG = new THREE.SphereGeometry(0.006, 6, 4);
+    // a handful of looks, sculpted once
+    const looks: Look[] = [];
+    for (let i = 0; i < 6; i++) looks.push({ pj: PJ[i % PJ.length], hair: HAIR[(i * 3) % HAIR.length], style: i % 3, hat: PJ[(i + 2) % PJ.length] });
+    // Sculpting all of them takes about half a second, so it runs one look per task after the town is up (the title
+    // screen is showing then); each doll appears once its look is ready.
+    const byLook: Kid[][] = looks.map(() => []);
     for (const [, ws] of byHouse) {
       if (R() > 0.55) continue;
       const w = ws[Math.floor(R() * ws.length)];
-      const g = new THREE.Group();
+      const v = Math.floor(R() * looks.length);
+      const g = new THREE.Group(); g.visible = false;
       const size = 1.0 + R() * 0.25;
-      const pj = felt(PJ[Math.floor(R() * PJ.length)]), hairC = HAIR[Math.floor(R() * HAIR.length)], hair = felt(hairC, 0.6);
-      add(g, bodyG, pj, 0, -0.33, 0).scale.set(1, 1, 0.85);
-      add(g, collarG, felt(0xf4efe6), 0, -0.19, 0);
-      // buttons down the front
-      for (let b = 0; b < 2; b++) add(g, S(0.014, 8, 6), felt(0xf4efe6, 0.4), 0, -0.27 - b * 0.08, 0.11);
-      const head = add(g, headG, skinM, 0, 0, 0); head.scale.set(1.08, 1, 1);
-      // face, slightly below the middle of the head (reads as younger)
       for (const sd of [-1, 1]) {
-        add(g, eyeG, beadM, sd * 0.045, -0.005, 0.118);
-        add(g, hiG, hiM, sd * 0.045 + 0.006, 0.003, 0.135);
-        add(g, cheekG, cheekM, sd * 0.078, -0.04, 0.1).rotation.y = sd * 0.5;
+        const e = new THREE.Mesh(eyeG, beadM); e.position.set(sd * 0.05, -0.006, 0.128); g.add(e);
+        const h = new THREE.Mesh(hiG, hiM); h.position.set(sd * 0.05 + 0.008, 0.006, 0.14); g.add(h);
       }
-      add(g, noseG, skinM, 0, -0.03, 0.13);
-      add(g, mouthG, beadM, 0, -0.06, 0.122);
-      // hair: a cap over the top and back, then one of: pigtails, a bobble hat, a fringe tuft
-      const cap = add(g, S(0.138, 18, 12), hair, 0, 0.035, -0.02); cap.scale.set(1.1, 0.92, 1.02);
-      const look = R();
-      if (look < 0.33) for (const sd of [-1, 1]) { add(g, S(0.05, 10, 8), hair, sd * 0.15, 0.0, -0.02).scale.set(0.8, 1.2, 0.8); add(g, S(0.016, 8, 6), felt(0xd94a6a), sd * 0.13, 0.04, -0.02); }
-      else if (look < 0.66) {
-        const hatC = felt(PJ[Math.floor(R() * PJ.length)]);
-        add(g, new THREE.ConeGeometry(0.13, 0.2, 14, 1, true).translate(0, 0.1, 0), hatC, 0, 0.09, -0.01).rotation.z = 0.25;
-        add(g, new THREE.TorusGeometry(0.125, 0.03, 8, 20).rotateX(Math.PI / 2), felt(0xf4efe6), 0, 0.085, -0.01);
-        add(g, S(0.04, 10, 8), felt(0xf4efe6), -0.05, 0.28, -0.01);
-      } else add(g, S(0.05, 10, 8), hair, 0.03, 0.14, 0.07).scale.set(1.4, 0.6, 0.8);
       const arms: THREE.Group[] = [];
       for (const s of [-1, 1]) {
-        const a = new THREE.Group(); a.position.set(s * 0.14, -0.22, 0);
-        add(a, armG, pj); add(a, handG, skinM); add(a, new THREE.TorusGeometry(0.044, 0.014, 6, 12).rotateX(Math.PI / 2), felt(0xf4efe6), 0, 0.215, 0);
+        const a = new THREE.Group(); a.position.set(s * 0.13, -0.21, 0);
         a.rotation.z = s * 2.9; g.add(a); arms.push(a);
       }
-      g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = false; });
       g.scale.setScalar(size);
       g.position.set(w.x + (R() - 0.5) * 0.12, w.y + 0.03, w.z);
       if (w.side < 0) g.rotation.y = Math.PI;
       scene.add(g);
-      this.list.push({ g, arms, w, x: g.position.x, y: g.position.y, z: g.position.z, state: 'idle', t: R() * 5, greeted: false, ph: R() * 6, size });
+      const kid: Kid = { g, arms, w, x: g.position.x, y: g.position.y, z: g.position.z, state: 'idle', t: R() * 5, greeted: false, ph: R() * 6, size, ready: false };
+      this.list.push(kid); byLook[v].push(kid);
     }
+    const armG = new Map<number, THREE.BufferGeometry>();
+    const arm = (c: number) => { let g = armG.get(c); if (!g) { g = sculptArm(c); armG.set(c, g); } return g; };
+    const bake = (v: number) => {
+      if (v >= looks.length) return;
+      const l = looks[v];
+      if (byLook[v].length) {
+        const head = sculptHead(l), body = sculptBody(l), a = arm(l.pj);
+        for (const k of byLook[v]) {
+          k.g.add(new THREE.Mesh(body, feltM), new THREE.Mesh(head, skinM));
+          k.arms.forEach((p, i) => { const m = new THREE.Mesh(a, feltM); if (i === 0) m.scale.x = -1; p.add(m); });
+          k.ready = true; k.g.visible = true;
+        }
+      }
+      setTimeout(() => bake(v + 1), 0);
+    };
+    setTimeout(() => bake(0), 0);
   }
   reset() { for (const k of this.list) { k.greeted = false; k.state = 'idle'; } }
   /** a child nearby who has seen Santa and not been greeted yet (for the prompt) */
@@ -99,6 +143,8 @@ export class Kids {
   update(dt: number, time: number, px: number, py: number, pz: number) {
     for (const k of this.list) {
       k.t += dt;
+      // about 24k triangles each: only the ones near enough to make out are drawn
+      k.g.visible = k.ready && Math.abs(px - k.x) + Math.abs(pz - k.z) < 60;
       const near = this.sees(k, px, py, pz);
       if (k.state === 'idle' && near) { k.state = 'notice'; k.t = 0; }
       if (k.state === 'notice' && !near) { k.state = 'idle'; k.t = 0; }
