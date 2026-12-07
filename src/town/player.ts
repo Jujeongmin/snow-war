@@ -9,7 +9,9 @@ export const P = {
   walk: 4.6, sprint: 7.6, acc: 14, airAcc: 4.5, grav: 24, jump: 8.8,
   coyote: 0.13, buffer: 0.14,
   /** ledge catch: how far above the feet a ledge can be caught (from the air, or from the ground while running) */
-  reachLo: 0.5, reachHi: 2.35, mantleT: 0.5,
+  reachLo: 0.5, reachHi: 2.35, mantleT: 0.65,
+  /** while climbing he first hangs with the edge this far above his feet (his hands on it), then pulls up */
+  hangDrop: 0.68,
   /** roofs steeper than this are slippery */
   slip: 0.5,
 };
@@ -43,10 +45,11 @@ export class Player {
     if (this.mantle) {
       const m = this.mantle; m.t += dt;
       const k = Math.min(1, m.t / P.mantleT);
-      // up first, then over the edge
-      const ku = Math.min(1, k / 0.6), kf = Math.max(0, (k - 0.35) / 0.65);
-      const e = (v: number) => v * v * (3 - 2 * v);
-      this.y = m.y0 + (m.y1 - m.y0) * e(ku);
+      // a quick reach up till the hands are on the edge, a moment hanging there, the pull up, then over the edge
+      const kf = Math.max(0, (k - 0.35) / 0.65);
+      const e = (v: number) => v * v * (3 - 2 * v), c = (v: number) => Math.min(1, Math.max(0, v));
+      const yHang = Math.max(m.y0, m.y1 - P.hangDrop);
+      this.y = m.y0 + (yHang - m.y0) * e(c(k / 0.14)) + (m.y1 - yHang) * e(c((k - 0.24) / 0.38));
       this.x = m.x0 + (m.x1 - m.x0) * e(kf); this.z = m.z0 + (m.z1 - m.z0) * e(kf);
       if (k >= 1) { this.mantle = null; this.ground = true; this.vy = 0; this.vx *= 0.3; this.vz *= 0.3; this.surf = surfaceAt(t, this.x, this.z, this.y + 0.05); }
       return;

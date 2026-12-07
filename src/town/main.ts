@@ -140,7 +140,7 @@ function publish(force = false) {
     m: !inTown ? 2 : riding ? 1 : 0,
     x: R2(rx), y: R2(ry), z: R2(rz), r: R2(riding ? sleigh.yaw : player.yaw),
     vx: R2(riding ? sleigh.vx : player.vx), vy: R2(riding ? sleigh.vy : player.vy), vz: R2(riding ? sleigh.vz : player.vz),
-    f: (player.ground ? 1 : 0) | (player.sliding ? 2 : 0) | (player.mantle && player.mantle.t < P.mantleT * 0.55 ? 4 : 0) | (stunT > 0 ? 8 : 0),
+    f: (player.ground ? 1 : 0) | (player.sliding ? 2 : 0) | (player.mantle ? 4 : 0) | (stunT > 0 ? 8 : 0),
     k: out, e: [emoteK, emoteSeq], g: [giftSeq, ...giftV], d: [delivSeq, delivI], h: hitBy ? [hitSeq, hitBy] : undefined, c: suit, s: score, n: delivered, nm: myName() || undefined,
   }, force);
 }
@@ -712,14 +712,14 @@ function poseSanta(dt: number) {
   if (riding || sleigh.state === 'coming' && sleigh.arrived) {
     sleigh.seat.updateWorldMatrix(true, false);
     sleigh.seat.getWorldPosition(r.position); r.rotation.set(0, 0, 0); r.rotation.y = sleigh.yaw; r.rotateX(-sleigh.pitch * 0.6);
-    a.setSpeed(0); a.setAir(false); a.setSlide(true);
+    a.setSpeed(0); a.setAir(false); a.setSlide(true); a.setClimb(null);
   } else {
     r.position.set(player.x, player.y, player.z); r.rotation.set(0, player.yaw, 0);
     const hv = Math.hypot(player.vx, player.vz);
     a.setSpeed(player.ground ? hv / SCALE * 0.42 : 0);
     a.setAir(!player.ground && !player.mantle, player.vy);
     a.setSlide(player.sliding);
-    a.setHang(player.mantle && player.mantle.t < P.mantleT * 0.55 ? new THREE.Vector3(Math.sin(player.yaw) * 0.3, 1, Math.cos(player.yaw) * 0.3) : null);
+    a.setClimb(player.mantle ? Math.min(1, player.mantle.t / P.mantleT) : null);
   }
   if (stunT > 0 && !riding) { const w = stunT / STUN; r.rotateZ(Math.sin(T * 19) * 0.28 * w); r.rotateX(-0.15 * w); }
   if (emote && !riding) {

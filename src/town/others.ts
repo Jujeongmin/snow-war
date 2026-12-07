@@ -11,6 +11,7 @@ import { optimizeSanta, furLod } from '../render/characters.ts';
 import { CLOTH_RED } from '../santa/santa2.ts';
 import { Sleigh } from './sleigh.ts';
 import type { Town } from './world.ts';
+import { P } from './player.ts';
 import type { Net, Other, Pres } from './net.ts';
 
 /** suit colours: linear for the cloth shader, CSS for the UI */
@@ -81,6 +82,8 @@ class Avatar {
   bubble: HTMLDivElement;
   bubbleT = 0;
   emote: { k: EmoteK; t: number } | null = null;
+  /** seconds since this Santa started climbing over an eave (-1: not climbing) */
+  climbT = -1;
   seen: { e: number; g: number; d: number; h: number } | null = null;
   x = 0; y = 0; z = 0; yaw = 0; riding = false; vis = false; dist = 1e9;
   constructor(scene: THREE.Scene, layer: HTMLElement) {
@@ -232,13 +235,14 @@ export class Crowd {
     if (!b) return;
     b.rig.setCloth(SUITS[(cur.c | 0) % SUITS.length].lin);
     const an = b.anim, ground = (cur.f & 1) !== 0;
-    if (a.riding) { an.setSpeed(0); an.setAir(false); an.setSlide(true); an.setHang(null); }
+    if (a.riding) { an.setSpeed(0); an.setAir(false); an.setSlide(true); an.setClimb(null); a.climbT = -1; }
     else {
       const hv = Math.hypot(cur.vx, cur.vz), sc = b.body.scale.x;
       an.setSpeed(ground ? hv / sc * 0.42 : 0);
       an.setAir(!ground && !(cur.f & 4), cur.vy);
       an.setSlide((cur.f & 2) !== 0);
-      an.setHang(cur.f & 4 ? new THREE.Vector3(Math.sin(yaw) * 0.3, 1, Math.cos(yaw) * 0.3) : null);
+      // (only the on / off flag comes over the wire: the climb plays here from when it turned on)
+      if (cur.f & 4) { a.climbT = a.climbT < 0 ? 0 : a.climbT + dt; an.setClimb(Math.min(1, a.climbT / P.mantleT)); } else { a.climbT = -1; an.setClimb(null); }
     }
     an.update(dt);
   }

@@ -16,7 +16,7 @@ export interface Pres {
   m: 0 | 1 | 2;
   x: number; y: number; z: number; r: number;
   vx: number; vy: number; vz: number;
-  /** flags: 1 on the ground, 2 sliding, 4 hanging off an eave, 8 knocked off balance */
+  /** flags: 1 on the ground, 2 sliding, 4 climbing over an eave, 8 knocked off balance */
   f: number;
   /** the sleigh, while it is out: x y z yaw pitch roll speed */
   k?: number[] | null;

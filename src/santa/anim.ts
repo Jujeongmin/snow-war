@@ -107,6 +107,8 @@ export function createAnimator(root: THREE.Object3D) {
     extAir: 0, extVy: 0, landK: 1, slide: 0, slideS: 0, hang: 0, hangS: 0, hangDir: V(0.5, 0.85, 0.15),
     // snowball hooks: charge (0..1) / throw timer, scoop and stun blends
     charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0,
+    // ledge climb: on / off blend and how far through the climb he is (0 grab .. 1 standing on top)
+    climb: 0, climbS: 0, climbK: 0,
   };
   const eyes = rig.eyes || [];
 
@@ -220,6 +222,13 @@ export function createAnimator(root: THREE.Object3D) {
       hipsP.y -= K0.sHips * sc + 0.035 * sn; hipsP.z -= K0.sHipsBack * sc; hipsP.x += 0.03 * sn * Math.sin(zph);
       hipsQ.premultiply(setRot(qb, 'x', K0.sLean * sc + K0.zPitch * sn * Math.cos(zph), 'z', K0.zRoll * sn * Math.sin(zph)));
     }
+    // ledge climb: chest to the wall while hanging, then bent right over the edge as the knee comes up
+    const cl = st.climbS, ck = st.climbK;
+    const cPress = smooth(0.22, 0.5, ck), cKnee = smooth(0.38, 0.7, ck), cW = cl * (1 - smooth(0.8, 1, ck));
+    if (cW > 0.001) {
+      hipsP.y -= cW * (0.04 + 0.1 * cKnee); hipsP.z += cW * 0.06 * cKnee;
+      hipsQ.premultiply(setRot(qb, 'x', cW * (0.1 + 0.18 * cPress + 0.2 * cKnee)));
+    }
     const [thW, thS] = throwState();
     pose.hips.copy(hipsQ);
     st.hipsOff.copy(hipsP);
@@ -328,6 +337,23 @@ export function createAnimator(root: THREE.Object3D) {
       }
     }
 
+    // ----- ledge climb: both hands on the edge in front of the face (the plush arms can't reach over the big head),
+    // then they press down by the belly as he pulls up, a knee goes over the edge and he stands -----
+    if (cW > 0.001) {
+      pose.spine.multiply(setRot(qb, 'x', cW * 0.16 * cKnee));
+      pose.head.multiply(setRot(qb, 'x', -cW * (0.28 * (1 - cPress) + 0.1 * cKnee)));
+      chestQ.copy(hipsQ).multiply(pose.spine); qc.copy(chestQ).invert();
+      dnV.set(0, -1, 0).applyQuaternion(qc); fwV.set(0, 0, 1).applyQuaternion(qc);
+      for (const side of [0, 1] as const) {
+        const s = side ? -1 : 1, sd = side ? 'R' : 'L';
+        // (in the chest frame, from the spine joint; the shoulder is at (+-0.56, 0.41, 0))
+        const arc = Math.sin(Math.PI * cPress); // out round the ear cups on the way down
+        ikT.set(s * (mix(0.96, 0.74, cPress) + 0.1 * arc), mix(0.64, 0.08, cPress), mix(0.46, 0.55, cPress) + 0.1 * arc);
+        ikArm(side, ikT, tmp2.set(s * 0.8, -1, -0.1), armTmp, tmp3.set(0, -1, 0.35 * (1 - cPress)), fwV);
+        blendArm(sd, armTmp, cW);
+      }
+    }
+
     // ----- legs: boots follow ground targets, the soft legs stretch / squash between hip and ankle -----
     const lift = mix(0.075, 0.13, r) * m + 0.05 * turnStep, pitchA = mix(0.14, 0.3, r) * m;
     hipsP.add(V(...R.hips)); // hips position in the character frame
@@ -348,6 +374,15 @@ export function createAnimator(root: THREE.Object3D) {
         const lead = leg.s > 0;
         leg.target.lerp(tmp.set(leg.ankRest.x + leg.s * 0.02, leg.ankRest.y + (lead ? 0.08 : 0.04), leg.ankRest.z + (lead ? 0.36 : 0.2)), sl);
         leg.pitch = mix(leg.pitch, lead ? -0.35 : 0.2, sl);
+      }
+      if (cW > 0.001) {
+        // climb: the boots scrabble at the wall, then both tuck up; the left knee goes over the edge, the right trails
+        const lead = leg.s > 0, scr = (1 - cPress) * 0.12 * Math.max(0, Math.sin(t * 16 + (lead ? 0 : Math.PI)));
+        const ky = lead ? 0.5 : 0.06, kz = lead ? 0.34 : -0.12;
+        tmp.set(leg.ankRest.x, leg.ankRest.y + 0.06 + scr + 0.14 * cPress, leg.ankRest.z + 0.1 + scr * 0.6);
+        tmp.x += (leg.ankRest.x > 0 ? -1 : 1) * 0.03 * cKnee; tmp.y = mix(tmp.y, leg.ankRest.y + ky, cKnee); tmp.z = mix(tmp.z, leg.ankRest.z + kz, cKnee);
+        leg.target.lerp(tmp, cW);
+        leg.pitch = mix(leg.pitch, mix(0.45, lead ? -0.1 : 0.6, cKnee), cW);
       }
       // hip joint in the character frame
       tmp.copy(leg.hipLocal).applyQuaternion(hipsQ).add(hipsP);
@@ -445,6 +480,7 @@ export function createAnimator(root: THREE.Object3D) {
     if (st.jumpT < 0 && st.extAir) { st.air = 1; st.vy = st.extVy; } else if (st.jumpT < 0) { st.air = 0; st.vy = 0; }
     st.slideS += (st.slide - st.slideS) * (1 - Math.exp(-dt * (st.slide ? 14 : 9)));
     st.hangS += (st.hang - st.hangS) * (1 - Math.exp(-dt * (st.hang ? 18 : 8)));
+    st.climbS += (st.climb - st.climbS) * (1 - Math.exp(-dt * (st.climb ? 22 : 10)));
     st.chargeS += (st.charge - st.chargeS) * (1 - Math.exp(-dt * 12));
     if (st.throwT >= 0) { st.throwT += dt; const K = TUNE; if (st.throwT > K.tDur + K.tSwing + K.tHold + K.tBack) st.throwT = -1; }
     st.scoopS += (st.scoop - st.scoopS) * (1 - Math.exp(-dt * (st.scoop ? 8 : 6)));
@@ -495,6 +531,8 @@ export function createAnimator(root: THREE.Object3D) {
     land(k = 1) { st.landT = 0; st.landK = clamp(k, 0.3, 1.5); st.extAir = 0; },
     setSlide(on: boolean) { st.slide = on ? 1 : 0; },
     setHang(dir: THREE.Vector3 | null) { if (dir) { st.hang = 1; st.hangDir.copy(dir).normalize(); } else st.hang = 0; },
+    /** pulling up over a ledge: `k` 0 (hands on the edge) .. 1 (standing on top); null when not climbing */
+    setClimb(k: number | null) { if (k === null) st.climb = 0; else { st.climb = 1; st.climbK = clamp(k, 0, 1); } },
     resetSprings() { for (const sp of springs) sp.init = false; st.hasPrev = false; },
     // snowball hooks (call before update; all off = the plain locomotion above)
     /** wind-up of the right arm, 0..1 (hold the ball back further as the throw charges) */
@@ -511,7 +549,7 @@ export function createAnimator(root: THREE.Object3D) {
     reset() {
       Object.assign(st, { time: 0, phase: 0, speed: 0, turn: 0, tpose: 0, tposeTarget: 0, wave: 0, waveT: -1, waveHold: false, blinkT: 2.2, blink: 0, hasPrev: false, jumpY: 0,
         jumpT: -1, landT: -1, crouch: 0, air: 0, airS: 0, airA: 0, vy: 0, vyS: 0, split: 1, extAir: 0, extVy: 0, landK: 1, slide: 0, slideS: 0, hang: 0, hangS: 0,
-        charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0 });
+        charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0, climb: 0, climbS: 0, climbK: 0 });
       rig.body.position.y = 0;
       st.sway.set(0, 0, 0);
       for (const sp of springs) { sp.init = false; sp.bone.quaternion.identity(); }

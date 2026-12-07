@@ -170,6 +170,20 @@ function run(a: Animator, secs: number, dt = 1 / 60) { for (let t = 0; t < secs;
     tiles(3, 3, (i, cam) => { frame(cam, [0.5, Math.PI - 0.4, -Math.PI / 2][i], 3.6, 1.0, 0.62); });
     label(['carrying (red, run) / green charging', 'back', 'side'], 3);
   }
+  if (SCENE === 'climb') {
+    // ledge climb at a few points along the way, side and front 3/4 (?view=yaw for one more angle)
+    const s = mk(data, 0), a = createAnimator(s);
+    const ks = (q.get('ks') || '0,0.15,0.3,0.45,0.6,0.75,0.9,1').split(',').map(Number);
+    const yaws = [-Math.PI / 2, +(q.get('view') || 0.6)];
+    tiles(ks.length * 2, ks.length, (i, cam) => {
+      a.reset(); run(a, 0.3);
+      const k = ks[i % ks.length];
+      a.setClimb(0); run(a, 0.25); for (let u = 0; u <= k; u += 1 / 40) { a.setClimb(u); a.update(1 / 60); }
+      if (k >= 1) { a.setClimb(null); run(a, 0.05); }
+      frame(cam, yaws[Math.floor(i / ks.length)], 3.4, 1.0, 0.7);
+    });
+    label(ks.flatMap((k) => [`k ${k}`]).concat(ks.map((k) => `k ${k} front`)), ks.length);
+  }
   if (SCENE === 'perf') {
     const opt = q.get('opt') !== '0';
     const list: THREE.Group[] = [], anims: Animator[] = [];
@@ -261,6 +275,10 @@ function run(a: Animator, secs: number, dt = 1 / 60) { for (let t = 0; t < secs;
     worst('throw+run', () => { a.setSpeed(2.7); a.setCharge(1); run(a, 1); a.setCharge(0); a.throw(); }, 0.8);
     worst('scoop', () => a.setScoop(true), 2.5);
     worst('stun', () => a.setStun(true), 3);
+    const climbRes: Record<string, { d: number; what: string; k: number }> = {};
+    a.reset(); run(a, 0.3);
+    for (let k = 0; k <= 1; k += 1 / 60) { a.setClimb(k); a.update(1 / 60); const c = check('climb'); for (const n in c) if (!climbRes[n] || c[n].d < climbRes[n].d) climbRes[n] = { ...c[n], k }; }
+    res.climb = Object.entries(climbRes).map(([n, v]) => `${n} ${v.d.toFixed(3)} ${v.what}@k${v.k.toFixed(2)}`).join(' | ');
     worst('wave (ref)', () => a.wave(true), 2);
     worst('run (ref)', () => a.setSpeed(2.7), 2);
     out.clearance = res;
