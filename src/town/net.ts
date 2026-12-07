@@ -16,7 +16,7 @@ export interface Pres {
   m: 0 | 1 | 2;
   x: number; y: number; z: number; r: number;
   vx: number; vy: number; vz: number;
-  /** flags: 1 on the ground, 2 sliding, 4 hanging off an eave */
+  /** flags: 1 on the ground, 2 sliding, 4 hanging off an eave, 8 knocked off balance */
   f: number;
   /** the sleigh, while it is out: x y z yaw pitch roll speed */
   k?: number[] | null;
@@ -24,6 +24,8 @@ export interface Pres {
   e?: number[];
   /** last present thrown: seq, x y z vx vy vz */
   g?: number[];
+  /** last time a present hit us: seq, and the id of the Santa who threw it */
+  h?: [number, string];
   /** last delivery: seq, house index */
   d?: number[];
   /** suit colour index */
@@ -89,6 +91,13 @@ export class Net {
         this.hear(p.peer, p.by ?? null, !!p.isMe, p.presence);
       }
     }, () => { this.online = false; });
+  }
+
+  /** our own id as the others see it (null where the platform does not tell us) */
+  get selfId(): string | null {
+    if (this.kind === 'verse') return this.gs?.account ?? null;
+    if (this.kind === 'local') return this.localId;
+    return null;
   }
 
   private async startVerse(): Promise<boolean> {

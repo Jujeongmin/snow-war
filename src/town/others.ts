@@ -29,8 +29,10 @@ export type EmoteK = typeof EMOTES[number];
 export const EMOTE_TXT: Record<EmoteK, string> = { wave: '메리 크리스마스!', ho: '호호호!', dance: '랄랄라~' };
 
 export interface CrowdHooks {
-  /** a present someone else threw: it flies, but only counts for them */
-  gift(x: number, y: number, z: number, vx: number, vy: number, vz: number): void;
+  /** a present someone else threw: it flies, but only counts for them (it can still knock us off balance) */
+  gift(x: number, y: number, z: number, vx: number, vy: number, vz: number, by: string): void;
+  /** someone else was hit by a present thrown by `by` */
+  hit(o: Other, by: string): void;
   /** someone else got one down house `i` */
   delivered(o: Other, i: number): void;
   /** someone else waved, ho-ho-ed or danced */
@@ -79,7 +81,7 @@ class Avatar {
   bubble: HTMLDivElement;
   bubbleT = 0;
   emote: { k: EmoteK; t: number } | null = null;
-  seen: { e: number; g: number; d: number } | null = null;
+  seen: { e: number; g: number; d: number; h: number } | null = null;
   x = 0; y = 0; z = 0; yaw = 0; riding = false; vis = false; dist = 1e9;
   constructor(scene: THREE.Scene, layer: HTMLElement) {
     this.tag.obj.position.y = 1.95; this.root.add(this.tag.obj); scene.add(this.root);
@@ -157,10 +159,11 @@ export class Crowd {
       a.tag.set(o.name, suit.css);
       // moments: only the ones that happen after we first saw him
       const latest = o.snaps[o.snaps.length - 1].p;
-      const e = latest.e?.[1] ?? 0, g = latest.g?.[0] ?? 0, d = latest.d?.[0] ?? 0;
-      if (!a.seen) a.seen = { e, g, d };
+      const e = latest.e?.[1] ?? 0, g = latest.g?.[0] ?? 0, d = latest.d?.[0] ?? 0, h = latest.h?.[0] ?? 0;
+      if (!a.seen) a.seen = { e, g, d, h };
       if (e !== a.seen.e) { a.seen.e = e; this.onEmote(a, o, EMOTES[(latest.e![0] | 0) % 3]); }
-      if (g !== a.seen.g) { a.seen.g = g; const v = latest.g!; this.hooks.gift(v[1], v[2], v[3], v[4], v[5], v[6]); a.b?.anim.throw(); }
+      if (g !== a.seen.g) { a.seen.g = g; const v = latest.g!; this.hooks.gift(v[1], v[2], v[3], v[4], v[5], v[6], o.peer); a.b?.anim.throw(); }
+      if (h !== a.seen.h) { a.seen.h = h; if (typeof latest.h?.[1] === 'string') this.hooks.hit(o, latest.h[1]); }
       if (d !== a.seen.d) { a.seen.d = d; this.hooks.delivered(o, latest.d![1] | 0); }
       if (!a.vis) { if (a.sleigh) a.sleigh.root.visible = false; continue; }
       this.place(a, p, q, k, dt, T);
@@ -215,6 +218,8 @@ export class Crowd {
       r.position.set(x, y, z); r.rotation.set(0, yaw, 0);
     }
     a.x = r.position.x; a.y = r.position.y; a.z = r.position.z; a.yaw = yaw;
+    // knocked off balance by a present: a quick wobble
+    if (!a.riding && cur.f & 8) { r.rotateZ(Math.sin(T * 19) * 0.28); r.rotateX(-0.15); }
     if (a.emote) {
       a.emote.t += dt; const t = a.emote.t;
       if (t > 2.4) a.emote = null;

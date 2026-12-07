@@ -96,7 +96,8 @@ const santaReady = loadSantaData(STEP).then((data) => {
   santa = { root, body, anim: createAnimator(body) };
   setSuit(suit);
   crowd = new Crowd({ scene, town, net, env, step: STEP, data, scale: SCALE, mobile: MOBILE, layer: $('hud'), hooks: {
-    gift: (x, y, z, vx, vy, vz) => launchGift(x, y, z, vx, vy, vz, 'toss', true),
+    gift: (x, y, z, vx, vy, vz, by) => launchGift(x, y, z, vx, vy, vz, 'toss', true, by),
+    hit: (o, by) => { if (by === net.selfId) hitLanded(o); },
     delivered: (_o, i) => { const h = town.houses[i]; if (h) puff(h.chimney.x, h.chimney.top + 0.3, h.chimney.z); },
     emote: (o, k) => heardEmote(o, k),
   } });
@@ -137,8 +138,8 @@ function publish(force = false) {
     m: !inTown ? 2 : riding ? 1 : 0,
     x: R2(rx), y: R2(ry), z: R2(rz), r: R2(riding ? sleigh.yaw : player.yaw),
     vx: R2(riding ? sleigh.vx : player.vx), vy: R2(riding ? sleigh.vy : player.vy), vz: R2(riding ? sleigh.vz : player.vz),
-    f: (player.ground ? 1 : 0) | (player.sliding ? 2 : 0) | (player.mantle && player.mantle.t < P.mantleT * 0.55 ? 4 : 0),
-    k: out, e: [emoteK, emoteSeq], g: [giftSeq, ...giftV], d: [delivSeq, delivI], c: suit, s: score, n: delivered, nm: myName() || undefined,
+    f: (player.ground ? 1 : 0) | (player.sliding ? 2 : 0) | (player.mantle && player.mantle.t < P.mantleT * 0.55 ? 4 : 0) | (stunT > 0 ? 8 : 0),
+    k: out, e: [emoteK, emoteSeq], g: [giftSeq, ...giftV], d: [delivSeq, delivI], h: hitBy ? [hitSeq, hitBy] : undefined, c: suit, s: score, n: delivered, nm: myName() || undefined,
   }, force);
 }
 // greetings between Santas: wave near someone who waved at you (or wave first and have them answer) and you both
@@ -201,13 +202,13 @@ function giftMesh(k: number) {
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return g;
 }
-interface Gift { m: THREE.Group; x: number; y: number; z: number; vx: number; vy: number; vz: number; how: 'toss' | 'air'; dead: number; spin: THREE.Vector3; ghost: boolean }
+interface Gift { m: THREE.Group; x: number; y: number; z: number; vx: number; vy: number; vz: number; how: 'toss' | 'air'; dead: number; spin: THREE.Vector3; ghost: boolean; by?: string }
 const gifts: Gift[] = [];
 let giftN = 0;
-function launchGift(x: number, y: number, z: number, vx: number, vy: number, vz: number, how: Gift['how'], ghost = false) {
+function launchGift(x: number, y: number, z: number, vx: number, vy: number, vz: number, how: Gift['how'], ghost = false, by?: string) {
   if (ghost && gifts.length > 40) return;
   const m = giftMesh(giftN++); m.position.set(x, y, z); scene.add(m);
-  gifts.push({ m, x, y, z, vx, vy, vz, how, dead: -1, spin: new THREE.Vector3(Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3), ghost });
+  gifts.push({ m, x, y, z, vx, vy, vz, how, dead: -1, spin: new THREE.Vector3(Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3), ghost, by });
   if (!ghost) { sound.whoosh(); giftSeq++; giftV = [x, y, z, vx, vy, vz].map(R2); publish(true); }
   else if (Math.hypot(x - cam.position.x, z - cam.position.z) < 25) sound.whoosh();
 }
@@ -225,11 +226,58 @@ function updateGifts(dt: number) {
       if (py >= top && g.y < top && Math.hypot(g.x - c.x, g.z - c.z) < c.r + 0.32) { deliver(h, g.how); scene.remove(g.m); gifts.splice(i, 1); done = true; break; }
     }
     if (done) continue;
+    // someone else's present hits us
+    if (g.ghost && g.by && hitsMe(g)) { gotHit(g); g.dead = 0; g.vx *= -0.2; g.vz *= -0.2; continue; }
     const fl = floorAt(town, g.x, g.z, g.y + 0.3);
     if (g.y - 0.18 <= fl || filled(town, g.x, g.z, g.y - 0.15, g.y + 0.15)) {
       g.y = Math.max(fl + 0.18, g.y); g.m.position.y = g.y; g.dead = 0; g.m.rotation.set(0, g.m.rotation.y, 0);
       if (!g.ghost) { sound.thud(); popup('빗나감', '', true); tutor.on('miss'); }
     }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ bumps
+// Someone else's present that hits us knocks us off balance for a second (no points lost); in the sleigh it rocks the
+// sleigh instead. The one who was hit decides, so nobody has to trust anyone's aim. The same Santa cannot knock us
+// again for a few seconds, and a Santa who is waving or dancing cannot be hit. Sleighs that meet bounce apart.
+const STUN = 1.0, IMMUNE = 5;
+let stunT = 0, hitSeq = 0, hitBy = '', bumpT = 0;
+const immuneUntil = new Map<string, number>();
+function hitsMe(g: Gift) {
+  if (mode !== 'play' || tutor.active || emote || (immuneUntil.get(g.by!) ?? -1) > T) return false;
+  if (riding) return Math.hypot(g.x - sleigh.x, g.z - sleigh.z) < 1.5 && g.y > sleigh.y - 0.3 && g.y < sleigh.y + 1.8;
+  return Math.hypot(g.x - player.x, g.z - player.z) < 0.6 && g.y > player.y + 0.1 && g.y < player.y + 1.7;
+}
+function gotHit(g: Gift) {
+  immuneUntil.set(g.by!, T + IMMUNE);
+  const name = net.others.get(g.by!)?.name ?? '산타';
+  const hv = Math.hypot(g.vx, g.vz) || 1;
+  if (riding) {
+    sleigh.roll += (Math.random() < 0.5 ? -1 : 1) * 0.7; sleigh.speed *= 0.75;
+  } else {
+    stunT = STUN;
+    player.vx += (g.vx / hv) * 3.2; player.vz += (g.vz / hv) * 3.2;
+    if (player.ground) { player.vy = Math.max(player.vy, 3.5); player.ground = false; }
+    santa?.anim.land(1.2);
+  }
+  sound.thud(); popup('앗!', `${name} 님 선물에 맞았어요`, true);
+  hitSeq++; hitBy = g.by!; publish(true);
+}
+/** our present knocked someone over */
+function hitLanded(o: Other) { popup('명중!', `${o.name} 님이 휘청`); sound.deliver(1); }
+/** two sleighs too close: push ours away (the other side does the same) */
+function sleighBumps(dt: number) {
+  bumpT = Math.max(0, bumpT - dt);
+  if (!riding || !crowd || bumpT > 0) return;
+  for (const n of crowd.near(sleigh.x, sleigh.y, sleigh.z, 2.8)) {
+    const a = crowd.avatar(n.peer);
+    if (!a || !a.riding) continue;
+    let dx = sleigh.x - a.x, dz = sleigh.z - a.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+    sleigh.x += dx * 1.6; sleigh.z += dz * 1.6; sleigh.y += (sleigh.y >= a.y ? 0.6 : -0.6);
+    const side = Math.sign(dx * Math.cos(sleigh.yaw) - dz * Math.sin(sleigh.yaw)) || 1;
+    sleigh.roll += side * 0.6; sleigh.speed *= 0.8;
+    sound.thud(); bumpT = 0.8; publish(true);
+    break;
   }
 }
 
@@ -458,6 +506,7 @@ function startPlay(from?: { x: number; z: number; y?: number; yaw: number }, tea
   input.yaw = s.yaw; input.pitch = -0.28;
   for (const h of wishes) view.setWish(h.i, false);
   wishes = []; score = 0; delivered = 0; combo = 0; comboT = 0; nightT = 0; best = { air: 0, toss: 0, hand: 0 };
+  stunT = 0; bumpT = 0; immuneUntil.clear();
   nightSaid.clear(); kids.reset(); greetedAny = false; emote = null; bubble(null); metPeers.clear(); heard.clear();
   if (teach) tutor.begin(town, player.x, player.z);
   else { tutor.active = false; for (let k = 0; k < 9; k++) lightWish(); }
@@ -542,6 +591,7 @@ function playStep(dt: number) {
     }
     const climb = Math.max(-1, Math.min(1, input.my + (input.jumpHeld ? 1 : 0) - (input.downHeld ? 1 : 0)));
     sleigh.update(dt, T, { yaw: input.yaw, pitch: input.pitch, fast: !input.touch && input.sprint, slow: false, climb });
+    sleighBumps(dt);
     if (pr.has('drop')) {
       const gx = sleigh.x, gy = sleigh.y - 0.2, gz = sleigh.z, vy = sleigh.vy * 0.5 - 1;
       const as = assistDrop(gx, gy, gz, sleigh.vx * 0.92, vy, sleigh.vz * 0.92);
@@ -555,7 +605,10 @@ function playStep(dt: number) {
     }
   } else {
     if (emote && emote.k !== 'wave' && emote.t > 0.3 && Math.hypot(input.mx, input.my) > 0.3) emote = null;
-    player.step(dt, input.mx, input.my, input.yaw, input.sprint, pr.has('jump'));
+    // knocked off balance: no control for a moment
+    const stunned = stunT > 0; stunT = Math.max(0, stunT - dt);
+    if (stunned && stunT === 0) publish(true);
+    player.step(dt, stunned ? 0 : input.mx, stunned ? 0 : input.my, input.yaw, !stunned && input.sprint, !stunned && pr.has('jump'));
     for (const e of player.events) {
       if (e.e === 'jump') { sound.jump(); }
       if (e.e === 'land') { landK = Math.min(1.4, e.v / 9); santa?.anim.land(landK); if (e.v > 6) sound.thud(); }
@@ -632,6 +685,7 @@ function poseSanta(dt: number) {
     a.setSlide(player.sliding);
     a.setHang(player.mantle && player.mantle.t < P.mantleT * 0.55 ? new THREE.Vector3(Math.sin(player.yaw) * 0.3, 1, Math.cos(player.yaw) * 0.3) : null);
   }
+  if (stunT > 0 && !riding) { const w = stunT / STUN; r.rotateZ(Math.sin(T * 19) * 0.28 * w); r.rotateX(-0.15 * w); }
   if (emote && !riding) {
     const t = emote.t, fade = Math.min(1, t / 0.15) * Math.min(1, (2.4 - t) / 0.3);
     if (emote.k === 'ho') { r.position.y += Math.abs(Math.sin(t * 13)) * 0.05 * fade; r.rotateX(-0.12 * fade); }

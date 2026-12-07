@@ -204,16 +204,51 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
   }
 
   // ---------------------------------------------------------------- distant hills
+  // One ring of land round the village with two ranges on it: low wooded hills close in and taller snowy mountains
+  // behind. Heights come from a few smooth waves round the ring, and each range has a rounded (bell-shaped) cross
+  // section, so summits are domes and shoulders, not cones. Smooth normals; colour by height and steepness.
   {
-    const hills: Bucket = [];
     const Rh = rng(5);
-    for (let k = 0; k < 26; k++) {
-      const a = (k / 26) * Math.PI * 2 + Rh() * 0.2, d = 190 + Rh() * 40, r = 40 + Rh() * 40, h = 18 + Rh() * 30;
-      put(hills, new THREE.ConeGeometry(1, 1, 7), mat(Math.cos(a) * d, h / 2 - 2, Math.sin(a) * d, 0, Rh() * 3, 0, r, h, r), 0xc8d4e6, 0.15, Rh);
+    const wave = (n: number, lo: number, hi: number) => {
+      const fs = Array.from({ length: n }, (_, i) => ({ f: Math.round(lo + (hi - lo) * (i / Math.max(1, n - 1))) + Math.floor(Rh() * 2), p: Rh() * Math.PI * 2, w: 1 / (1 + i * 0.7) }));
+      const tot = fs.reduce((s, q) => s + q.w, 0);
+      return (a: number) => fs.reduce((s, q) => s + Math.sin(a * q.f + q.p) * q.w, 0) / tot; // about -1..1
+    };
+    const nearW = wave(4, 5, 17), farW = wave(5, 3, 13), detail = wave(4, 23, 47);
+    const bell = (r: number, c: number, w: number) => Math.exp(-((r - c) * (r - c)) / (2 * w * w));
+    const r0 = 150, r1 = 380, NA = 360, NR = 64;
+    const height = (a: number, r: number) => {
+      const n = 0.5 + 0.5 * nearW(a), f = 0.5 + 0.5 * farW(a);
+      const hNear = (5 + 16 * n * n) * bell(r, 192, 24);
+      const hFar = (16 + 42 * f * f) * bell(r, 285 + 25 * farW(a + 1.3), 46);
+      const rough = (0.6 + 0.4 * f) * detail(a + r * 0.004) * 1.6 * Math.min(1, (r - r0) / 30);
+      return Math.max(hNear, hFar) + 0.35 * Math.min(hNear, hFar) + rough - 2;
+    };
+    const pos = new Float32Array((NA + 1) * (NR + 1) * 3), col = new Float32Array((NA + 1) * (NR + 1) * 3);
+    const lo = new THREE.Color(0x4a5d78), mid = new THREE.Color(0x8fa3c0), top = new THREE.Color(0xe4ecf7), haze = new THREE.Color(0x5b6d96), c = new THREE.Color();
+    for (let j = 0; j <= NR; j++) {
+      const r = r0 + (r1 - r0) * Math.pow(j / NR, 1.15);
+      for (let i = 0; i <= NA; i++) {
+        const a = (i / NA) * Math.PI * 2, y = height(a, r), k = (j * (NA + 1) + i) * 3;
+        pos[k] = Math.cos(a) * r; pos[k + 1] = y; pos[k + 2] = Math.sin(a) * r;
+        // snow on the heights, darker wooded slopes low down
+        const s = THREE.MathUtils.smoothstep(y, 6, 30);
+        c.copy(lo).lerp(mid, THREE.MathUtils.smoothstep(y, -1, 10)).lerp(top, s);
+        // night haze: the farther the paler and bluer (the scene's fog would turn the ring into one dark lump)
+        c.lerp(haze, 0.25 + 0.45 * THREE.MathUtils.smoothstep(r, r0, r1));
+        col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b;
+      }
     }
-    const g = mergeGeometries(hills)!;
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
-    root.add(m);
+    const idx: number[] = [];
+    for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) {
+      const a = j * (NA + 1) + i, b = a + 1, cc = a + NA + 1, d = cc + 1;
+      idx.push(a, b, cc, b, d, cc);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, fog: false }));
+    m.matrixAutoUpdate = false; root.add(m);
   }
 
   // ---------------------------------------------------------------- wish stars over chimneys
@@ -293,6 +328,7 @@ function houseParts(h: House, solid: Bucket, snow: Bucket, glow: Bucket, pool: B
 
   // windows: rows per storey on both long walls; most are lit
   const storeys = h.storeys, win = (x: number, y: number, z: number, side: number, lit: boolean, ww = 1.0, wh = 1.25) => {
+    if (lit && side === h.front) { deepWin(x, y, z, side, ww, wh); return; }
     const fz = z + side * 0.07;
     put(solid, BOX, mat(x, y, fz, 0, 0, 0, ww + 0.22, wh + 0.22, 0.1), h.trim);
     const gc = lit ? [0xffc46a, 0xffb455, 0xffd28a][Math.floor(R() * 3)] : 0x1c2533;
@@ -302,6 +338,26 @@ function houseParts(h: House, solid: Bucket, snow: Bucket, glow: Bucket, pool: B
     put(snow, BOX, mat(x, y - wh / 2 - 0.12, fz + side * 0.08, 0, 0, 0, ww + 0.3, 0.1, 0.24), 0xf3f7fc);
     if (lit) lightPool(pool, x, z + side * 1.8, 2.2, 0xffa050, 0.42);
   };
+  // lit street windows are deep boxes that stand out from the wall: the glow sits at the back, the glazing bars at
+  // the front, and a child can stand in the space between (kids.ts)
+  const DEEP = 0.38;
+  const deepWin = (x: number, y: number, z: number, side: number, ww: number, wh: number) => {
+    const zc = z + side * DEEP / 2, t = 0.11;
+    put(solid, BOX, mat(x, y + wh / 2 + t / 2, zc, 0, 0, 0, ww + 2 * t, t, DEEP), h.trim);
+    put(solid, BOX, mat(x, y - wh / 2 - t / 2, zc, 0, 0, 0, ww + 2 * t, t, DEEP), h.trim);
+    for (const sx of [-1, 1]) put(solid, BOX, mat(x + sx * (ww / 2 + t / 2), y, zc, 0, 0, 0, t, wh, DEEP), h.trim);
+    // inside: warm back wall and a dimmer sill so the box reads as a room behind glass
+    put(glow, BOX, mat(x, y, z + side * 0.04, 0, 0, 0, ww, wh, 0.04), [0xffc46a, 0xffb455, 0xffd28a][Math.floor(R() * 3)]);
+    put(solid, BOX, mat(x, y - wh / 2 + 0.03, zc, 0, 0, 0, ww, 0.06, DEEP - 0.04), 0x8a5a3c);
+    // glazing bars at the front
+    const fz = z + side * (DEEP - 0.02);
+    put(solid, BOX, mat(x, y, fz, 0, 0, 0, 0.05, wh, 0.03), h.trim);
+    put(solid, BOX, mat(x, y + wh * 0.18, fz, 0, 0, 0, ww, 0.05, 0.03), h.trim);
+    // a snowy sill in front, and the drift on top of the box
+    put(snow, BOX, mat(x, y - wh / 2 - t - 0.04, z + side * (DEEP + 0.06), 0, 0, 0, ww + 0.36, 0.1, 0.24), 0xf3f7fc);
+    roll(snow, x, y + wh / 2 + t + 0.02, zc, 0, ww + 0.2, 0.09, 0.5, 0xf3f7fc);
+    lightPool(pool, x, z + side * 1.8, 2.2, 0xffa050, 0.42);
+  };
   for (const side of [-1, 1]) {
     const n = Math.max(2, Math.floor(w / 2.6));
     for (let s = 0; s < storeys; s++) for (let k = 0; k < n; k++) {
@@ -309,7 +365,7 @@ function houseParts(h: House, solid: Bucket, snow: Bucket, glow: Bucket, pool: B
       if (s === 0 && side === h.front && k === Math.floor(n / 2)) continue; // the door goes here
       const lit = R() < 0.72;
       win(x, y, cz + side * hd, side, lit);
-      if (lit && side === h.front) wins.push({ x, y, z: cz + side * hd + side * 0.14, side, house: h.i, floor: s });
+      if (lit && side === h.front) wins.push({ x, y, z: cz + side * hd + side * 0.17, side, house: h.i, floor: s });
     }
   }
   // front door, frame, step, wreath
