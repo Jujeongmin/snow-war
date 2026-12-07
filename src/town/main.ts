@@ -27,6 +27,8 @@ import { Net, cleanName } from './net.ts';
 import type { Other } from './net.ts';
 import { Crowd, SUITS, EMOTES, EMOTE_TXT } from './others.ts';
 import type { EmoteK } from './others.ts';
+import { Board } from './board.ts';
+import { Bots } from './bots.ts';
 
 declare global { interface Window { __t: any } }
 const CAP = new URLSearchParams(location.search).has('cap');
@@ -105,7 +107,7 @@ const santaReady = loadSantaData(STEP).then((data) => {
 
 // ------------------------------------------------------------------------------------------------ other Santas
 const net = new Net();
-void net.start();
+const netReady = net.start();
 let crowd: Crowd | null = null;
 let suit = Math.max(0, Math.min(SUITS.length - 1, Number(localStorage.getItem('town-suit')) || 0));
 function setSuit(i: number) {
@@ -225,6 +227,11 @@ function updateGifts(dt: number) {
       const c = h.chimney, top = c.top + 0.25;
       if (py >= top && g.y < top && Math.hypot(g.x - c.x, g.z - c.z) < c.r + 0.32) { deliver(h, g.how); scene.remove(g.m); gifts.splice(i, 1); done = true; break; }
     }
+    if (!g.ghost && !tutor.active) for (const [hi, at] of takenAt) {
+      if (T - at > 3) { takenAt.delete(hi); continue; }
+      const h = town.houses[hi], c = h.chimney, top = c.top + 0.25;
+      if (!wishes.includes(h) && py >= top && g.y < top && Math.hypot(g.x - c.x, g.z - c.z) < c.r + 0.32) { takenAt.delete(hi); late(h, true); scene.remove(g.m); gifts.splice(i, 1); done = true; break; }
+    }
     if (done) continue;
     // someone else's present hits us
     if (g.ghost && g.by && hitsMe(g)) { gotHit(g); g.dead = 0; g.vx *= -0.2; g.vz *= -0.2; continue; }
@@ -342,27 +349,55 @@ let wishes: House[] = [];
 let score = 0, delivered = 0, combo = 0, comboT = 0, best = { air: 0, toss: 0, hand: 0 };
 let nightT = 0;
 const Rw = rng(Date.now() & 0xffff);
-function lightWish(avoid?: House) {
-  const free = town.houses.filter((h) => !wishes.includes(h) && h !== avoid);
+/** a house for a new star when this client keeps the list: away from Santa, not already lit */
+function pickHouse(taken: number[], avoid: number): number | null {
+  const free = town.houses.filter((h) => !taken.includes(h.i) && h.i !== avoid);
   const far = free.filter((h) => Math.hypot(h.cx - player.x, h.cz - player.z) > 22);
   const pool = far.length ? far : free;
-  const h = pool[Math.floor(Rw() * pool.length)];
-  if (!h) return;
-  wishes.push(h); view.setWish(h.i, true);
+  return pool.length ? pool[Math.floor(Rw() * pool.length)].i : null;
 }
+// the stars are shared by the whole town (board.ts) and raced for by bots (bots.ts) when there are few people
+const board = new Board(net, town.houses.length, pickHouse);
+const bots = new Bots(net, board, town);
+/** houses someone else just took, for "too late" on a present already in the air */
+const takenAt = new Map<number, number>();
+function showBoard() {
+  if (tutor.active) return;
+  const next = board.list.map((i) => town.houses[i]).filter(Boolean);
+  for (const w of wishes) if (!next.includes(w)) view.setWish(w.i, false);
+  for (const w of next) if (!wishes.includes(w)) view.setWish(w.i, true);
+  wishes = next; hud();
+}
+board.onChange = (i, by, nm) => {
+  showBoard();
+  if (i === null || by === board.me) return;
+  takenAt.set(i, T);
+  const h = town.houses[i], me = riding ? sleigh : player;
+  if (mode === 'play' && !tutor.active && h && Math.hypot(h.cx - me.x, h.cz - me.z) < 30) toast(`${nm || net.others.get(by)?.name || '산타'} 님이 먼저 넣었어요`);
+};
+void netReady.then(() => board.sync());
 function deliver(h: House, how: 'hand' | 'toss' | 'air') {
   if (!wishes.includes(h)) return;
   wishes = wishes.filter((w) => w !== h); view.setWish(h.i, false);
+  puff(h.chimney.x, h.chimney.top + 0.3, h.chimney.z);
+  if (tutor.active) { award(h, how); return; }
+  void board.claim(h.i).then((ok) => { if (ok) award(h, how); else late(h); });
+}
+/** a present that went in, but someone else got that star first */
+function late(h: House, sparkle = false) {
+  showBoard();
+  score += 20; popup('+20', '한발 늦었어요', true); sound.thud(); hud();
+  if (sparkle) puff(h.chimney.x, h.chimney.top + 0.3, h.chimney.z);
+}
+function award(h: House, how: 'hand' | 'toss' | 'air') {
   combo = comboT > 0 ? combo + 1 : 1; comboT = 14;
   const mult = Math.min(4, 1 + (combo - 1) * 0.5), base = how === 'air' ? 200 : how === 'toss' ? 150 : 100;
   const pts = Math.round(base * mult);
   score += pts; delivered++; best[how]++;
   popup(`+${pts}`, how === 'air' ? '썰매에서 명중' : how === 'toss' ? '지붕에서 골인' : '굴뚝 배달');
   sound.deliver(combo);
-  puff(h.chimney.x, h.chimney.top + 0.3, h.chimney.z);
   delivSeq++; delivI = h.i; publish(true);
   if (tutor.active) tutor.on(how, h);
-  else setTimeout(() => { if (mode === 'play' && !tutor.active) lightWish(h); }, 2500);
   hud(true);
 }
 function popup(big: string, small: string, miss = false) {
@@ -478,7 +513,7 @@ function card(keys: { k: string; t: string; tk?: string; btn?: string }[] | null
 const tutor = new Tutor({
   say: (w, t, d) => say(w, t, d), card,
   light: (h) => { for (const w of wishes) view.setWish(w.i, false); wishes = h ? [h] : []; if (h) view.setWish(h.i, true); },
-  finish: () => { for (const w of wishes) view.setWish(w.i, false); wishes = []; nightT = 0; for (let k = 0; k < 9; k++) lightWish(); hud(true); },
+  finish: () => { for (const w of wishes) view.setWish(w.i, false); wishes = []; nightT = 0; showBoard(); hud(true); },
 });
 
 function setMode(m: Mode) {
@@ -509,7 +544,7 @@ function startPlay(from?: { x: number; z: number; y?: number; yaw: number }, tea
   stunT = 0; bumpT = 0; immuneUntil.clear();
   nightSaid.clear(); kids.reset(); greetedAny = false; emote = null; bubble(null); metPeers.clear(); heard.clear();
   if (teach) tutor.begin(town, player.x, player.z);
-  else { tutor.active = false; for (let k = 0; k < 9; k++) lightWish(); }
+  else { tutor.active = false; showBoard(); }
   lastP.x = player.x; lastP.z = player.z; lastP.yaw = input.yaw; lastP.pitch = input.pitch;
   riding = false; sleigh.state = 'away'; sleigh.root.visible = false;
   if (santa) { santa.anim.reset(); santa.root.visible = true; }
@@ -716,7 +751,7 @@ function tick(dt: number) {
     if (subT > 0) { subT -= dt; if (subT <= 0) subtitle(null); }
   }
   if (crowd) { const fx = mode === 'play' ? (riding ? sleigh.x : player.x) : cam.position.x, fz = mode === 'play' ? (riding ? sleigh.z : player.z) : cam.position.z; crowd.update(dt, T, cam, fx, fz); }
-  net.sweep(); publish(); crew(dt);
+  bots.update(dt); net.sweep(); publish(); crew(dt);
   if (mode !== 'play' && mode !== 'intro' && santa) santa.root.visible = false;
   if (mode === 'play' && santa) santa.root.visible = true;
   // light rig follows whatever we look at
@@ -750,7 +785,7 @@ window.__t = {
   intro: () => startIntro(),
   teach: (x?: number, z?: number, yaw = 0) => startPlay(x !== undefined ? { x, z: z!, yaw } : undefined, true),
   tutor: () => tutor,
-  wishes: () => wishes,
+  wishes: () => wishes, board, bots,
   kids: () => kids,
   player, sleigh, town, input, cam, renderer, scene,
   ready: () => !!santa,

@@ -117,4 +117,34 @@ describe('Town', () => {
     await server.tp({ big: 'x'.repeat(2000) });
     expect(true).toBe(true);
   });
+
+  test('wish stars are shared and go to the first claim', async (server) => {
+    await server.simulateJoin('town1', 'a');
+    await server.simulateJoin('town1', 'b');
+    server.connect({ account: 'a', roomId: 'town1' });
+    const w = await server.townWishes(60);
+    expect(w.length).toBe(10);
+    expect(new Set(w).size).toBe(10);
+    server.connect({ account: 'b', roomId: 'town1' });
+    const same = await server.townWishes(999);
+    expect(same).toEqual(w);
+    expect(await server.claim(w[0])).toBe(true);
+    server.connect({ account: 'a', roomId: 'town1' });
+    expect(await server.claim(w[0])).toBe(false);
+    const after = await server.townWishes(60);
+    expect(after.length).toBe(10);
+    expect(after.includes(w[0])).toBe(false);
+    expect(await server.claim(after[1], 'b3', 'Bot')).toBe(true);
+    expect(await server.claim('x')).toBe(false);
+  });
+
+  test('wishes need a town and a sane house count', async (server) => {
+    await server.simulateJoin('town2', 'c');
+    server.connect({ account: 'c', roomId: 'town2' });
+    let threw = 0;
+    try { await server.townWishes(3); } catch (e) { threw++; }
+    expect(threw).toBe(1);
+    await server.bots([{ b: 'b1', p: { x: 1 } }, { b: 'evil', p: {} }]);
+    await server.bots('nope');
+  });
 });

@@ -14,8 +14,11 @@
  *   room state:  { host, seats: { [account]: Seat }, open }
  *   messages:    'st' (movement), 'act' (throw, wall, drop, tackle), 'snap' (host snapshot), 'host' (new host)
  *
- * Town rooms ("town1", "town2", ...) for "Santa on the Roofs": up to TOWN_MAX Santas share a village. Each client
- * relays its own state ('tp'); the server only fills rooms in order and passes the messages on.
+ * Town rooms ("town1", "town2", ...) for "Too Many Santas": up to TOWN_MAX Santas share a village. Each client
+ * relays its own state ('tp') and the room's host client relays its bot Santas ('bots'). The wish stars are shared:
+ * the room state keeps one list of house indices, and the first Santa (or bot) to claim one gets it; a new star
+ * lights at once somewhere else ('wish' message).
+ *   town room state: { houses, wishes: number[] }
  */
 
 type BoardId = 'wins' | 'target' | 'raid' | 'stealth';
@@ -52,6 +55,22 @@ const BALL_TYPES = ['normal', 'ice', 'big', 'glitter'];
 const lobbyKey = (roomId: string) => `lobby_${roomId}`;
 const TOWN_MAX = 24;
 const isTown = (roomId: string) => /^town\d+$/.test(roomId);
+/** stars lit at once: nine, and one more for each extra Santa, up to sixteen */
+const wishWant = (users: number) => Math.max(9, Math.min(16, 8 + users));
+/** pick `n` house indices out of `houses` that are not in `taken` */
+function pickHouses(houses: number, taken: number[], n: number): number[] {
+  const out: number[] = [];
+  for (let tries = 0; out.length < n && tries < n * 40; tries++) {
+    const i = Math.floor(Math.random() * houses);
+    if (!taken.includes(i) && !out.includes(i)) out.push(i);
+  }
+  return out;
+}
+function townIn(): string {
+  const roomId = inRoom();
+  if (!isTown(roomId)) throw new Error('Not in a town.');
+  return roomId;
+}
 
 function inRoom(): string {
   if ($sender.roomId === '__no_room__') throw new Error('Not in a room.');
@@ -93,6 +112,49 @@ export class Server {
     const roomId = inRoom();
     if (!isTown(roomId) || !p || typeof p !== 'object' || Array.isArray(p) || JSON.stringify(p).length > 1500) return;
     await $room.broadcastToRoom('tp', { a: $sender.account, p });
+  }
+
+  /** the host client's bot Santas, all in one message */
+  async bots(list: unknown): Promise<void> {
+    const roomId = inRoom();
+    if (!isTown(roomId) || !Array.isArray(list) || list.length > 16 || JSON.stringify(list).length > 12000) return;
+    const l = list.filter((b: any) => b && typeof b.b === 'string' && /^b\d{1,2}$/.test(b.b) && b.p && typeof b.p === 'object');
+    await $room.broadcastToRoom('bots', { a: $sender.account, l });
+  }
+
+  /** the town's stars (lit the first time someone asks); `houses` is how many houses the town has */
+  async townWishes(houses: unknown): Promise<number[]> {
+    const roomId = townIn();
+    return $lock(`town:${roomId}`, async () => {
+      const s: any = await $room.getRoomState();
+      let n = Number(s.houses);
+      if (!(n >= 10 && n <= 400)) { n = Math.floor(Number(houses)); if (!(n >= 10 && n <= 400)) throw new Error('Bad town.'); }
+      let w: number[] = Array.isArray(s.wishes) ? s.wishes.filter((i: number) => i >= 0 && i < n) : [];
+      const want = wishWant((s.$users ?? []).length);
+      if (w.length < want) w = w.concat(pickHouses(n, w, want - w.length));
+      if (w.length !== s.wishes?.length || n !== s.houses) await $room.updateRoomState({ houses: n, wishes: w });
+      return w;
+    });
+  }
+
+  /** a present went down chimney `i`: the first one gets it. `bot` is set when the host's bot delivered it. */
+  async claim(i: unknown, bot?: unknown, name?: unknown): Promise<boolean> {
+    const roomId = townIn();
+    const h = Number(i);
+    if (!Number.isInteger(h)) return false;
+    const by = typeof bot === 'string' && /^b\d{1,2}$/.test(bot) ? `${$sender.account}~${bot}` : $sender.account;
+    const nm = typeof name === 'string' ? name.slice(0, 12) : '';
+    return $lock(`town:${roomId}`, async () => {
+      const s: any = await $room.getRoomState();
+      const w: number[] = Array.isArray(s.wishes) ? s.wishes : [];
+      if (!w.includes(h) || !(s.houses >= 10)) return false;
+      let next = w.filter((v) => v !== h);
+      const want = wishWant((s.$users ?? []).length);
+      if (next.length < want) next = next.concat(pickHouses(s.houses, [...next, h], want - next.length));
+      await $room.updateRoomState({ wishes: next });
+      await $room.broadcastToRoom('wish', { w: next, i: h, by, nm });
+      return true;
+    });
   }
 
   async onRoomCreate(roomId: string) {

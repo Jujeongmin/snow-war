@@ -72,6 +72,9 @@ export class Net {
   private nameAsk = 0;
   onJoin: ((o: Other) => void) | null = null;
   onLeave: ((o: Other) => void) | null = null;
+  /** the town's stars changed on the server: the new list, and who claimed which house */
+  onWish: ((m: { w: number[]; i: number; by: string; nm: string }) => void) | null = null;
+  private roomId = '';
 
   async start() {
     if (new URLSearchParams(location.search).has('local') && 'BroadcastChannel' in window) { this.startLocal(); return; }
@@ -108,8 +111,15 @@ export class Net {
       const id: string = await timeout(gs.remoteFunction('townRoom', []), 8000);
       await timeout(gs.joinRoom(id), 10000);
       this.gs = gs; this.kind = 'verse'; this.online = true;
+      this.roomId = id;
       gs.onRoomMessage(id, 'tp', (m: { a: string; p: unknown }) => { if (m && m.a !== gs.account) this.hear(m.a, null, false, m.p); });
-      gs.onRoomUserLeave(id, (a: string) => this.drop(a));
+      // another client's bot Santas (ours are played straight from Bots, not round the server)
+      gs.onRoomMessage(id, 'bots', (m: { a: string; l: { b: string; p: unknown }[] }) => {
+        if (!m || m.a === gs.account || !Array.isArray(m.l)) return;
+        for (const b of m.l) if (b && typeof b.b === 'string') this.hear(`${m.a}~${b.b}`, null, false, b.p);
+      });
+      gs.onRoomMessage(id, 'wish', (m: { w: number[]; i: number; by: string; nm: string }) => { if (m && Array.isArray(m.w)) this.onWish?.(m); });
+      gs.onRoomUserLeave(id, (a: string) => { this.drop(a); for (const k of [...this.others.keys()]) if (k.startsWith(a + '~')) this.drop(k); });
       addEventListener('pagehide', () => { try { gs.leaveRoom(); } catch { /* gone */ } });
       return true;
     } catch (e) {
@@ -124,7 +134,7 @@ export class Net {
     bc.onmessage = (e) => {
       const d = e.data as { peer: string; p?: Pres; bye?: boolean };
       if (!d || d.peer === this.localId) return;
-      if (d.bye) { this.drop(d.peer); return; }
+      if (d.bye) { this.drop(d.peer); for (const k of [...this.others.keys()]) if (k.startsWith(d.peer + '~')) this.drop(k); return; }
       if (d.p) this.hear(d.peer, null, false, d.p);
     };
     addEventListener('pagehide', () => bc.postMessage({ peer: this.localId, bye: true }));
@@ -152,7 +162,20 @@ export class Net {
     if (o.snaps.length > 30) o.snaps.splice(0, o.snaps.length - 30);
   }
 
-  private drop(peer: string) {
+  /** a server method in the town room (Verse8 only) */
+  call<T>(name: string, args: unknown[]): Promise<T> {
+    if (!this.gs) return Promise.reject(new Error('offline'));
+    return this.gs.remoteFunction(name, args) as Promise<T>;
+  }
+  /** play one of our own bots here (no round trip), as if it were someone else */
+  inject(peer: string, p: Pres) { this.hear(peer, null, false, p); }
+  /** pass our bots on to everyone else: one message for all of them */
+  sendBots(list: { b: string; p: Pres }[]) {
+    if (this.kind === 'local') { for (const it of list) this.bc!.postMessage({ peer: `${this.localId}~${it.b}`, p: it.p }); return; }
+    if (this.kind === 'verse' && this.roomId) this.gs?.remoteFunction('bots', [list], { needResponse: false }).catch(() => { /* next one */ });
+  }
+
+  drop(peer: string) {
     const o = this.others.get(peer);
     if (!o) return;
     this.others.delete(peer);
