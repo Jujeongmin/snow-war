@@ -115,6 +115,20 @@
     #radio { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 40px); width: min(560px, 62vw); left: 34%; }
   }
 </style>
+<script>
+  (function () {
+    function reportGameSize() {
+      var height = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+      var width = Math.max(document.body.scrollWidth, document.documentElement.scrollWidth);
+      window.parent.postMessage({ type: 'GAME_SIZE_RESPONSE', height: height, width: width }, '*');
+    }
+    window.addEventListener('load', reportGameSize);
+    window.addEventListener('resize', reportGameSize);
+    window.addEventListener('message', function (event) {
+      if (event.data && event.data.type === 'REQUEST_GAME_SIZE') reportGameSize();
+    });
+  })();
+</script>
 </head>
 <body>
 <canvas id="c"></canvas>
