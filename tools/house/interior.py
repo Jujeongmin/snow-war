@@ -575,7 +575,7 @@ def fittings():
             place(s, x, y - 0.74, z); P.append(s)
             P.append(cyl('cap', x, y - 0.53, z, 0.03, 0.03, 0.03, mat('metal', 0x8a7a50, 0.3), 10))
         elif kind == 'globe':
-            P.append(sphere('glb', x, y - 0.62, z, 0.12, mat('paint', 0xe8e2d4, 0.15), segs=20, rings=12))
+            P.append(sphere('glb', x, y - 0.62, z, 0.12, mat('paint', 0x9a917f, 0.15), segs=20, rings=12))
             P.append(cyl('gal', x, y - 0.52, z, 0.035, 0.03, 0.03, mat('metal', 0x8a7a50, 0.3), 12))
         else:
             s = lathe('shade', [(0.26, 0.0), (0.24, 0.04), (0.17, 0.12), (0.06, 0.19), (0.03, 0.2), (0.0, 0.2), (0.0, 0.19), (0.055, 0.18), (0.16, 0.11), (0.23, 0.035), (0.25, 0.0)], mat('metal', 0x2f4a3c, 0.35), 24, closed_top=False, closed_bot=False)

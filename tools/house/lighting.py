@@ -31,33 +31,35 @@ def build(level):
     sc = bpy.context.scene
     w = bpy.data.worlds.new('night'); sc.world = w; w.use_nodes = True
     bg = w.node_tree.nodes['Background']
-    bg.inputs[0].default_value = (0.010, 0.016, 0.04, 1); bg.inputs[1].default_value = 1.0
+    bg.inputs[0].default_value = (0.010, 0.016, 0.04, 1); bg.inputs[1].default_value = 7.0
     # moon
-    s = bpy.data.lights.new('moon', 'SUN'); s.energy = 0.32; s.color = (0.62, 0.72, 1.0); s.angle = math.radians(1.5)
+    s = bpy.data.lights.new('moon', 'SUN'); s.energy = 3.2; s.color = (0.62, 0.72, 1.0); s.angle = math.radians(1.5)
     o = bpy.data.objects.new('moon', s); coll('bake').objects.link(o)
     o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = (G(0, 0, 0) - G(-2, 16, -18)).normalized().to_track_quat('-Z', 'Y')
 
     L = {l['kind']: l for l in level['lights'] if l['kind'] != 'moon'}
     # tree: the bulbs (emitters, below) and a warm core so the corner glows
     t = L['tree']
-    point('tree', t['x'], t['y'], t['z'], 22.0, lin(0xffb870), 0.35)
+    point('tree', t['x'], t['y'], t['z'], 70.0, lin(0xffb870), 0.35)
     # embers: the coals are an emitter; a low point adds the spill on the hearth
     f = L['fire']
-    point('fire', -6.25, 0.3, 0.0, 9.0, lin(0xff6a28), 0.15)
+    point('fire', -6.25, 0.3, 0.0, 30.0, lin(0xff6a28), 0.15)
     # night light on Mina's nightstand
     n = L['night']
-    point('night', -6.56, F + 0.62, -1.1, 3.2, lin(0xffc890), 0.04)
+    point('night', -6.56, F + 0.62, -1.1, 9.0, lin(0xffc890), 0.04)
     # fridge dispenser
-    point('fridge', 5.9, 1.0, 1.4, 0.9, lin(0xcfe6ff), 0.03)
+    point('fridge', 5.9, 1.0, 1.4, 2.5, lin(0xcfe6ff), 0.03)
     # porch lantern and the street
-    point('porch', 2.36, 1.95, 5.18, 16.0, lin(0xffb870), 0.05)
+    point('porch', 2.36, 1.95, 5.18, 45.0, lin(0xffb870), 0.05)
     for x in (-9.0, 6.0, 21.0):
         point('street', x, exterior.GROUND + 3.3, 19.6, 160.0, lin(0xffc070), 0.1)
     # faint fill so nothing goes black (cool, from the ceilings)
-    for (x, y, z, w_, d_, k) in [(-3.0, 2.78, 0.0, 5.0, 7.0, 3.0), (2.25, 2.78, -2.6, 1.8, 3.6, 0.8), (5.2, 2.78, -1.0, 2.8, 7.0, 1.6),
-                                 (-3.0, 5.78, -2.4, 5.0, 3.8, 1.4), (2.25, 5.78, -2.6, 1.8, 3.6, 0.7), (5.2, 5.78, -1.0, 2.8, 7.0, 1.0),
-                                 (2.6, 5.78, 2.0, 1.0, 4.0, 0.5), (-3.0, 5.78, 2.4, 5.0, 3.8, 0.6)]:
-        area('fill', x, y, z, w_, d_, k, (0.55, 0.62, 0.85))
+    # (k: watts per square metre of ceiling)
+    for (x, y, z, w_, d_, k) in [(-3.0, 2.78, 0.0, 5.0, 7.0, 1.0), (2.25, 2.78, -2.6, 1.8, 3.6, 0.9), (5.2, 2.78, -1.0, 2.8, 7.0, 0.8),
+                                 (2.25, 2.78, 2.0, 1.0, 4.0, 0.7),
+                                 (-3.0, 5.78, -2.4, 5.0, 3.8, 0.7), (2.25, 5.78, -2.6, 1.8, 3.6, 0.8), (5.2, 5.78, -1.0, 2.8, 7.0, 0.7),
+                                 (2.6, 5.78, 2.0, 1.0, 4.0, 0.7), (-3.0, 5.78, 2.4, 5.0, 3.8, 0.5)]:
+        area('fill', x, y, z, w_, d_, k * w_ * d_, (0.55, 0.62, 0.85))
     # the bulbs, coals and lanterns the game draws, as emitters
     for (x, y, z, r, c, tw) in interior.GLOW:
         k = 6.0 if r < 0.03 else 4.0

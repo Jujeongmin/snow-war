@@ -84,26 +84,27 @@ def siding(level):
         rows.append(y); y += 0.18
     for side in ('n', 's', 'e', 'w'):
         parts = []
+        L = 7.0 if side in ('n', 's') else 5.0
+        holes = [(a0 - 0.1, a1 + 0.1, y0 - 0.08 if y0 > 0.1 else -0.1, y1 + 0.14) for (sd, a0, a1, y0, y1) in ops if sd == side]
         for y in rows:
-            if side in ('n', 's'):
-                s = 1 if side == 's' else -1
-                path = [(-7.0, y, s * 5.0), (7.0, y, s * 5.0)] if s > 0 else [(7.0, y, -5.0), (-7.0, y, -5.0)]
-            else:
-                s = 1 if side == 'e' else -1
-                path = [(s * 7.0, y, 5.0), (s * 7.0, y, -5.0)] if s > 0 else [(-7.0, y, -5.0), (-7.0, y, 5.0)]
-            parts.append(sweep('sd', prof, path, sm))
-        ob = join(parts, 'siding_' + side)
-        cuts = []
-        for (sd, a0, a1, y0, y1) in ops:
-            if sd != side: continue
-            if side in ('n', 's'):
-                z = 5.0 if side == 's' else -5.0
-                cuts.append(cutter(a0 - 0.1, a1 + 0.1, y0 - 0.08 if y0 > 0.1 else -0.1, y1 + 0.14, z - 0.2, z + 0.2))
-            else:
-                x = 7.0 if side == 'e' else -7.0
-                cuts.append(cutter(x - 0.2, x + 0.2, y0 - 0.08 if y0 > 0.1 else -0.1, y1 + 0.14, a0 - 0.1, a1 + 0.1))
-        if cuts: bool_cut(ob, cuts)
-        P.append(ob)
+            # the board runs the length of the wall, broken where a window or door is
+            segs = [(-L, L)]
+            for (h0, h1, v0, v1) in holes:
+                if y + 0.195 <= v0 or y >= v1: continue
+                out = []
+                for (u0, u1) in segs:
+                    if h1 <= u0 or h0 >= u1: out.append((u0, u1)); continue
+                    if h0 > u0: out.append((u0, h0))
+                    if h1 < u1: out.append((h1, u1))
+                segs = out
+            for (u0, u1) in segs:
+                if u1 - u0 < 0.03: continue
+                if side == 's': path = [(u0, y, 5.0), (u1, y, 5.0)]
+                elif side == 'n': path = [(u1, y, -5.0), (u0, y, -5.0)]
+                elif side == 'e': path = [(7.0, y, u1), (7.0, y, u0)]
+                else: path = [(-7.0, y, u0), (-7.0, y, u1)]
+                parts.append(sweep('sd', prof, path, sm, cap=True))
+        P.append(join(parts, 'siding_' + side))
     # gables: rows narrowing to the ridge
     for s in (-1, 1):
         parts = []
@@ -414,6 +415,14 @@ def porch():
 
 
 # ------------------------------------------------------------------------------------------------ the yard, the street, trees, neighbours
+def up(bm):
+    """an open sheet: recalc_face_normals cannot tell its sides apart, so turn every face to the sky"""
+    bm.normal_update()
+    for f in bm.faces:
+        if f.normal.z < 0: f.normal_flip()
+    bm.normal_update()
+
+
 def ground():
     P = []
     sn = mat('snow', SNOW, 0.75)
@@ -448,7 +457,7 @@ def ground():
             x = X0 + (X1 - X0) * (i + 0.5) / nx; z = Z0 + (Z1 - Z0) * (j + 0.5) / nz
             if abs(x) < 6.9 and abs(z) < 4.9: continue
             bm.faces.new((verts[j][i], verts[j + 1][i], verts[j + 1][i + 1], verts[j][i + 1]))
-    fix_normals(bm)
+    up(bm)
     for f in bm.faces: f.smooth = True
     g = obj_from_bm('ground', bm, [sn])
     # path and road get their own finish
@@ -466,7 +475,7 @@ def ground():
     i_ = [bm.verts.new(G(x, GROUND - 0.03, z)) for x, z in ((X0 + 0.5, Z0 + 0.5), (X1 - 0.5, Z0 + 0.5), (X1 - 0.5, Z1 - 0.5), (X0 + 0.5, Z1 - 0.5))]
     for k in range(4):
         bm.faces.new((o[k], o[(k + 1) % 4], i_[(k + 1) % 4], i_[k]))
-    fix_normals(bm)
+    up(bm)
     P.append(E(obj_from_bm('farground', bm, [sn]), 0.02))
     return P
 
@@ -543,35 +552,71 @@ def snowman(x, z, yaw):
     o = join(P, 'snowman'); return o
 
 
+def skirt(x, y, z, Rt, droop, th, lobes, rot, K, M, needles, snow, r):
+    """one whorl of a spruce: a drooping, lobed skirt of needles; snow lies on its upper face, thinning to the tips"""
+    bm = bmesh.new()
+    ph = [r.uniform(0, math.tau) for _ in range(3)]
+    def edge(a):
+        lob = abs(math.sin(lobes * (a + rot) / 2)) ** 0.6
+        return Rt * (0.72 + 0.28 * lob + 0.06 * math.sin(3 * a + ph[0]) + 0.04 * math.sin(7 * a + ph[1]))
+    def snowline(a):
+        return 0.4 + 0.25 * (0.5 + 0.5 * math.sin(5 * a + ph[2])) + 0.1 * math.sin(11 * a + ph[0])
+    top, bot = [], []
+    for k in range(K):
+        a = k / K * math.tau
+        e = edge(a); ca, sa = math.cos(a), math.sin(a)
+        lob = abs(math.sin(lobes * (a + rot) / 2)) ** 0.6
+        rt, rb = [], []
+        for j in range(M + 1):
+            u = j / M
+            rr = 0.05 + (e - 0.05) * u
+            yy = y - droop * (u ** 1.6) * (0.8 + 0.4 * lob) + 0.12 * droop * u ** 6
+            sl = snowline(a)
+            lift = 0.035 * Rt * (1 - u / max(sl, 0.01)) if u < sl else 0.0
+            rt.append(bm.verts.new(G(x + ca * rr, yy + lift, z + sa * rr)))
+            rb.append(bm.verts.new(G(x + ca * rr * 0.96, yy - th * (1 - 0.75 * u), z + sa * rr * 0.96)))
+        top.append(rt); bot.append(rb)
+    faces_snow = []
+    for k in range(K):
+        k2 = (k + 1) % K
+        a = (k + 0.5) / K * math.tau
+        for j in range(M):
+            f = bm.faces.new((top[k][j], top[k][j + 1], top[k2][j + 1], top[k2][j]))
+            if (j + 0.5) / M < snowline(a): faces_snow.append(f)
+            bm.faces.new((bot[k2][j], bot[k2][j + 1], bot[k][j + 1], bot[k][j]))
+        bm.faces.new((top[k][M], bot[k][M], bot[k2][M], top[k2][M]))
+    bmesh.ops.reverse_faces(bm, faces=bm.faces)     # built clockwise seen from above: turn them to face up and out
+    bm.normal_update()
+    for f in bm.faces:
+        f.smooth = True
+        f.material_index = 1 if f in faces_snow else 0
+    return obj_from_bm('skirt', bm, [needles, snow])
+
+
 def pine(x, z, H, R, tiers=9, detail=1.0, seed=0):
+    """a spruce under snow: whorls of lobed, drooping skirts, snow on their tops, a few sprays breaking the outline"""
     r = random.Random(seed)
-    nd = [mat('needles', 0x173a24), mat('needles', 0x1d442b)]
+    nd = [mat('needles', 0x173a24), mat('needles', 0x1d442b), mat('needles', 0x143220)]
     sn = mat('snow', SNOW, 0.8)
-    parts = [cyl('trunk', x, GROUND - 0.1, z, 0.12 * H / 6, 0.02, H, mat('bark', 0x3a2a1c), 8)]
+    parts = [cyl('trunk', x, GROUND - 0.1, z, 0.12 * H / 6, 0.02, H * 0.4, mat('bark', 0x3a2a1c), 8)]
+    K, M = (40, 4) if detail > 0.6 else (18, 2)
     for i in range(tiers):
         t = i / (tiers - 1)
-        y = GROUND + H * (0.12 + t * 0.8)
-        Rt = R * (1 - t) ** 0.9 + 0.15
-        nb = max(4, int((9 - 4 * t) * detail))
-        for b in range(nb):
-            a = b / nb * math.tau + i * 1.1 + r.uniform(-0.25, 0.25)
-            d = Vector((math.cos(a), 0, math.sin(a)))
-            P0 = Vector((x, y, z)) + d * 0.05
-            P1 = Vector((x, y - 0.25 - Rt * 0.15, z)) + d * Rt * r.uniform(0.85, 1.05)
-            w0 = 0.16 * (H / 6)
-            parts.append(frond(P0, P1, w0, w0 * 0.35, 0.1 * Rt, nd[r.randrange(2)], n=4, curl=0.12))
-            if detail > 0.6:
-                for s in (-1, 1):
-                    u = 0.45
-                    base = P0 + (P1 - P0) * u
-                    a2 = a + s * 0.7
-                    tip = base + Vector((math.cos(a2), -0.1, math.sin(a2))) * Rt * 0.45
-                    parts.append(frond(base, tip, w0 * 0.6, w0 * 0.2, 0.05, nd[r.randrange(2)], n=3, curl=0.05))
-            # snow resting on the branch
-            if r.random() < 0.8:
-                parts.append(frond(P0 + (P1 - P0) * 0.15 + Vector((0, w0 * 0.35, 0)), P1 + Vector((0, w0 * 0.25, 0)) - (P1 - P0) * 0.1, w0 * 0.75, w0 * 0.25, 0.1 * Rt, sn, n=4, curl=0.12))
-    parts.append(lathe('top', [(0.0, 0.0), (0.12, 0.0), (0.0, H * 0.15)], nd[0], 8))
-    place(parts[-1], x, GROUND + H * 0.9, z)
+        y = GROUND + H * (0.2 + t * 0.74)
+        Rt = R * (1 - t) ** 0.9 + 0.22
+        droop = Rt * 0.55 + 0.15
+        lobes = r.choice((6, 7, 8)) if Rt > 0.8 else 5
+        parts.append(skirt(x, y, z, Rt, droop, 0.1 + 0.08 * Rt, lobes, r.uniform(0, math.tau), K, M, nd[i % 2], sn, r))
+        if detail > 0.6 and Rt > 0.6:
+            for b in range(lobes):
+                if r.random() < 0.5: continue
+                a = b / lobes * math.tau + r.uniform(-0.3, 0.3)
+                d = Vector((math.cos(a), 0, math.sin(a)))
+                P0 = Vector((x, y - droop * 0.35, z)) + d * Rt * 0.45
+                P1 = Vector((x, y - droop * 1.05, z)) + d * Rt * r.uniform(1.0, 1.12)
+                parts.append(frond(P0, P1, 0.09 * Rt + 0.03, 0.02, 0.05, nd[r.randrange(3)], n=3, curl=0.1))
+    parts.append(lathe('top', [(0.0, 0.0), (0.12, 0.0), (0.0, H * 0.12)], nd[0], 8))
+    place(parts[-1], x, GROUND + H * 0.93, z)
     return join(parts, 'pine')
 
 

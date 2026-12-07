@@ -116,10 +116,12 @@ export function minaHouse(): Level {
   obs.push(box(-3.2, -4.68, 1.3, 0.55, F + 1.9, 'wardrobe', 0, F));
   obs.push(box(-0.9, -4.55, 1.2, 0.6, F + 0.74, 'desk', 0, F));
   obs.push(box(-6.62, -1.1, 0.4, 0.4, F + 0.5, 'nightstand', 0, F));
+  obs.push(box(0.635, -3.4, 0.43, 1.0, F + 0.9, 'shelf', 0, F));                 // toy shelf, a teddy on top
   // parents' room (south-west): beyond the shut door, heard and not seen
   obs.push(box(-5.0, 3.2, 1.8, 2.1, F + 0.55, 'bed', 0, F));
   // bathroom
   obs.push(box(6.1, -3.6, 1.4, 0.75, F + 0.55, 'tub', 0, F), box(4.2, 4.4, 0.6, 0.5, F + 0.85, 'sink', 0, F));
+  obs.push(box(6.42, 0.6, 0.5, 0.6, F + 0.85, 'sink', 0, F));                    // toilet and cistern
 
   const map: MapDef = {
     id: 'mina', name: '미나네 집', lanes: [], perches: [], hx: 7.5, hz: 5.5, obstacles: obs, piles: [], ice: [], hills: [],

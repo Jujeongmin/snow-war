@@ -11,31 +11,56 @@ const sph = (r: number, m: THREE.Material, sx = 1, sy = 1, sz = 1) => { const o 
 const rbx = (w: number, h: number, d: number, r: number, m: THREE.Material) => { const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), m); o.castShadow = true; return o; };
 const cap = (r: number, l: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 4, 10), m); o.castShadow = true; return o; };
 
-/** awareness mark: a slim chevron that fills from the bottom (white, amber, red) */
+/** a soft dark oval on the floor: the house's light is baked, so moving things carry their own contact shadow */
+let blobTex: THREE.Texture | null = null;
+export function blob(w: number, d: number, k = 0.55) {
+  if (!blobTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.45, 'rgba(0,0,0,0.7)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    blobTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity: k, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.006; m.renderOrder = 1;
+  return m;
+}
+
+/** awareness mark: the state's badge (public/ui/awareness-*.webp) with a thin bar under it that fills as suspicion grows */
+type MarkState = 'calm' | 'asleep' | 'hearing' | 'sniffing' | 'suspicious' | 'searching' | 'alerted';
+const MARK_IMG: Partial<Record<MarkState, HTMLImageElement>> = {};
+function markImg(st: MarkState, onload: () => void) {
+  if (st === 'calm') return null;
+  let i = MARK_IMG[st];
+  if (!i) { i = MARK_IMG[st] = new Image(); i.src = `${import.meta.env.BASE_URL}ui/awareness-${st}.webp`; }
+  if (!i.complete) i.addEventListener('load', onload, { once: true });
+  return i.complete && i.naturalWidth ? i : null;
+}
 function makeMark() {
-  const c = document.createElement('canvas'); c.width = 64; c.height = 96;
+  const c = document.createElement('canvas'); c.width = 96; c.height = 128;
   const g = c.getContext('2d')!;
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-  sp.scale.set(0.16, 0.24, 1); sp.renderOrder = 20;
+  sp.scale.set(0.2, 0.267, 1); sp.renderOrder = 20;
   let last = -1, lastState = '';
+  const draw = (k: number, st: MarkState) => {
+    g.clearRect(0, 0, 96, 128);
+    const im = markImg(st, () => { last = -1; });
+    if (im) g.drawImage(im, 8, 0, 80, 80 * im.naturalHeight / im.naturalWidth);
+    if (st !== 'asleep' && k > 0.01) {
+      g.fillStyle = 'rgba(10,12,18,0.75)'; g.fillRect(14, 108, 68, 10);
+      g.fillStyle = st === 'alerted' ? '#ff4a3d' : k > 0.55 ? '#ffb020' : '#e6edf3'; g.fillRect(16, 110, 64 * Math.min(1, k), 6);
+    }
+    tex.needsUpdate = true;
+  };
   return {
     obj: sp,
-    set(k: number, state: 'calm' | 'heard' | 'sus' | 'alert') {
+    set(k: number, state: MarkState) {
+      sp.visible = state !== 'calm';
       const q = Math.round(k * 24) / 24;
-      sp.visible = state !== 'calm' || k > 0.02;
       if (q === last && state === lastState) return;
       last = q; lastState = state;
-      g.clearRect(0, 0, 64, 96);
-      const shape = () => { g.beginPath(); g.moveTo(32, 90); g.lineTo(8, 30); g.lineTo(20, 6); g.lineTo(44, 6); g.lineTo(56, 30); g.closePath(); };
-      g.lineWidth = 5; g.strokeStyle = 'rgba(10,12,18,0.85)'; shape(); g.stroke();
-      g.fillStyle = 'rgba(10,12,18,0.55)'; shape(); g.fill();
-      g.save(); shape(); g.clip();
-      const col = state === 'alert' ? '#ff3b30' : k > 0.55 ? '#ffb020' : '#f2f2f2';
-      g.fillStyle = col; const h = state === 'heard' && k < 0.05 ? 24 : 84 * k; g.fillRect(0, 90 - h, 64, h);
-      g.restore();
-      g.lineWidth = 2.5; g.strokeStyle = state === 'heard' ? '#f2f2f2' : col; shape(); g.stroke();
-      tex.needsUpdate = true;
+      draw(k, state);
     },
   };
 }
@@ -79,6 +104,7 @@ export class DogView {
     const col = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.018, 8, 20), collar); col.position.set(0, 0.06, 0.24); col.rotation.x = 1.2; this.body.add(col);
     const tg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.005, 12), tagM); tg.position.set(0, -0.02, 0.32); tg.rotation.x = Math.PI / 2 - 0.3; this.body.add(tg);
     this.mark.obj.position.y = 0.95; this.root.add(this.mark.obj);
+    this.root.add(blob(0.5, 0.95, 0.6));
     scene.add(this.root);
   }
   update(sim: StealthSim, dt: number, t: number) {
@@ -104,7 +130,8 @@ export class DogView {
     // bark: the jaw snaps
     if (d.state === 'bark') { this.barkT += dt; this.jaw.rotation.x = Math.max(0, Math.sin(this.barkT * 14)) * 0.5; }
     else this.jaw.rotation.x = 0;
-    const st = d.state === 'bark' ? 'alert' : d.sus > 0.02 ? 'sus' : d.state === 'listen' || d.state === 'investigate' || d.state === 'sniff' ? 'heard' : 'calm';
+    const st: MarkState = d.state === 'bark' ? 'alerted' : d.state === 'sniff' ? 'sniffing' : d.state === 'listen' ? 'hearing'
+      : d.state === 'investigate' || d.state === 'suspicious' ? (d.sus > 0.55 ? 'searching' : 'suspicious') : d.sus > 0.02 ? 'suspicious' : 'calm';
     this.mark.set(d.state === 'bark' ? 1 : d.sus, st);
   }
 }
@@ -132,6 +159,8 @@ export class KidView {
     this.blanket = new THREE.Mesh(new RoundedBoxGeometry(0.62, 0.16, 1.0, 3, 0.07), plush(0xc85a6e));
     this.blanket.position.set(0, 0.0, 0.95); this.blanket.castShadow = true; this.root.add(this.blanket);
     this.mark.obj.position.set(0, 0.95, 0.4); this.root.add(this.mark.obj);
+    // where she presses into the mattress and pillow
+    const sh = blob(0.55, 1.3, 0.35); sh.position.set(0, -0.06, 0.2); this.root.add(sh);
     scene.add(this.root);
   }
   update(sim: StealthSim, dt: number, t: number) {
@@ -146,8 +175,9 @@ export class KidView {
     this.head.rotation.y = this.look; this.head.rotation.x = k.state === 'awake' ? 0.1 : -0.1;
     // eyes shut while asleep
     for (const e of this.head.children) if (e.name === 'eye') e.scale.y = k.state === 'awake' ? 1 : 0.15;
-    const st = sim.phase === 'caught' && sim.caughtBy === 'kid' ? 'alert' : k.state === 'awake' ? (k.sus > 0.02 ? 'sus' : 'heard') : k.wake > 0.1 ? 'heard' : 'calm';
-    this.mark.set(st === 'alert' ? 1 : k.state === 'awake' ? k.sus : Math.min(0.5, k.wake * 0.5), st);
+    const st: MarkState = sim.phase === 'caught' && sim.caughtBy === 'kid' ? 'alerted' : k.state === 'awake' ? (k.sus > 0.02 ? 'searching' : 'suspicious')
+      : k.state === 'stir' || k.wake > 0.1 ? 'asleep' : 'calm';
+    this.mark.set(st === 'alerted' ? 1 : k.state === 'awake' ? k.sus : Math.min(0.5, k.wake * 0.5), st);
     void S;
   }
 }

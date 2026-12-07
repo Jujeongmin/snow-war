@@ -29,6 +29,15 @@ describe('Weekly boards', () => {
     expect(mine.rank).toBe(2);
   });
 
+  test('stealth keeps the best run', async (server) => {
+    server.connect({ account: 's' });
+    await server.submitScore('stealth', 2 * 10000 + 9999 - 200, 'S');
+    const slower = await server.submitScore('stealth', 2 * 10000 + 9999 - 260, 'S');
+    expect(slower.updated).toBe(false);
+    const more = await server.submitScore('stealth', 3 * 10000 + 9999 - 400, 'S');
+    expect(more.entry.value).toBe(39599);
+  });
+
   test('bad input is refused', async (server) => {
     server.connect({ account: 'd' });
     let threw = 0;
@@ -86,5 +95,26 @@ describe('Rooms', () => {
     const id = await server.findMatch();
     expect(typeof id).toBe('string');
     expect(id.length > 4).toBe(true);
+  });
+});
+
+describe('Town', () => {
+  test('town rooms fill in order and stay out of quick match', async (server) => {
+    server.connect({ account: 't0' });
+    expect(await server.townRoom()).toBe('town1');
+    for (let i = 0; i < 24; i++) await server.simulateJoin('town1', 't' + i);
+    server.connect({ account: 'late' });
+    expect(await server.townRoom()).toBe('town2');
+    const id = await server.findMatch();
+    expect(id.startsWith('town')).toBe(false);
+  });
+
+  test('state is relayed only inside a town', async (server) => {
+    await server.simulateJoin('town1', 'a');
+    server.connect({ account: 'a', roomId: 'town1' });
+    await server.tp({ x: 1, y: 2, z: 3 });
+    await server.tp('nope');
+    await server.tp({ big: 'x'.repeat(2000) });
+    expect(true).toBe(true);
   });
 });

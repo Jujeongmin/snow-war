@@ -9,18 +9,41 @@ const BG = '#0b1016', INK = '#d9e2ea', DIM = '#6f7f8c', ACC = '#5fe3c0', WARN = 
 const MONO = '"SF Mono", "Menlo", "Consolas", "Roboto Mono", monospace';
 const SANS = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
 
+// art from the UI set (public/ui), drawn once it has loaded; whatever is on screen is redrawn when a picture arrives
+const IMG: Record<string, HTMLImageElement> = {};
+let redraw: (() => void) | null = null;
+function img(n: string) {
+  let i = IMG[n];
+  if (!i) { i = IMG[n] = new Image(); i.src = `${import.meta.env.BASE_URL}ui/${n}.webp`; i.onload = () => redraw?.(); }
+  return i.complete && i.naturalWidth ? i : null;
+}
+function pic(g: CanvasRenderingContext2D, n: string, x: number, y: number, w: number, rot = 0) {
+  const i = img(n); if (!i) return;
+  const h = w * i.naturalHeight / i.naturalWidth;
+  g.save(); g.translate(x + w / 2, y + h / 2); g.rotate(rot); g.drawImage(i, -w / 2, -h / 2, w, h); g.restore();
+}
+function box(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  g.fillStyle = 'rgba(18,26,36,0.9)'; g.fillRect(x, y, w, h);
+  g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+}
+function head(g: CanvasRenderingContext2D, x: number, y: number, s: string) {
+  g.fillStyle = ACC; g.fillRect(x, y - 13, 3, 17);
+  g.font = `700 17px ${SANS}`; g.fillStyle = INK; g.fillText(s, x + 10, y);
+}
+
 function frame(g: CanvasRenderingContext2D, title: string, right: string, t: number) {
   const W = g.canvas.width, H = g.canvas.height;
   g.fillStyle = BG; g.fillRect(0, 0, W, H);
-  // faint scan lines
-  g.fillStyle = 'rgba(255,255,255,0.018)'; for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
-  g.fillStyle = '#121a22'; g.fillRect(0, 0, W, 34);
-  g.font = `600 14px ${MONO}`; g.fillStyle = ACC; g.textBaseline = 'middle';
-  g.fillText('NORTH POLE OPS', 16, 17);
-  g.fillStyle = INK; g.fillText(title, 170, 17);
-  g.textAlign = 'right'; g.fillStyle = DIM; g.fillText(right, W - 16, 17); g.textAlign = 'left';
-  // blinking record dot
-  if (Math.floor(t * 2) % 2 === 0) { g.fillStyle = RED; g.beginPath(); g.arc(W - 16 - g.measureText(right).width - 14, 17, 4, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(255,255,255,0.015)'; for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
+  box(g, 8, 8, W - 16, 40);
+  pic(g, 'emblem', 16, 12, 32);
+  g.textBaseline = 'middle';
+  g.font = `600 14px ${MONO}`; g.fillStyle = INK; g.fillText(`NORTH POLE OPS  ·  ${title}`, 60, 28);
+  g.textAlign = 'right'; g.fillStyle = ACC; g.fillText('LIVE', W - 20, 28);
+  const lw = g.measureText('LIVE').width;
+  if (Math.floor(t * 2) % 2 === 0) { g.beginPath(); g.arc(W - 30 - lw, 28, 4, 0, 7); g.fill(); }
+  g.fillStyle = DIM; g.fillText(right, W - 52 - lw, 28); g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
 }
 
 /** the house seen from above, one floor; returns the transform used */
@@ -77,65 +100,130 @@ const LETTER = [
 ];
 
 export function drawBriefing(scr: LaptopScreen, lv: Level, page: number, t: number) {
+  redraw = () => drawBriefing(scr, lv, page, t);
   const g = scr.ctx, W = scr.canvas.width, H = scr.canvas.height;
-  frame(g, 'OPERATION SILENT NIGHT', `HOUSE 1 / 5   ${page + 1}/3`, t);
-  g.textBaseline = 'alphabetic';
+  frame(g, page === 1 ? 'FLOOR PLAN' : 'BRIEFING', `${page + 1}/3`, t);
   if (page === 0) {
-    g.font = `700 30px ${SANS}`; g.fillStyle = INK; g.fillText('미나네 집', 32, 92);
-    g.font = `500 15px ${MONO}`; g.fillStyle = DIM; g.fillText('TARGET  MINA, 7      ASSET  1 PRESENT, 1 STOCKING', 32, 120);
-    // the letter, on paper
-    g.save(); g.translate(400, 150); g.rotate(-0.03);
-    g.fillStyle = '#efe8d8'; g.fillRect(0, 0, 330, 260);
-    g.strokeStyle = 'rgba(80,110,160,0.25)'; for (let y = 40; y < 250; y += 28) { g.beginPath(); g.moveTo(14, y + 6); g.lineTo(316, y + 6); g.stroke(); }
-    g.fillStyle = '#2a3550'; g.font = `italic 17px Georgia, serif`;
-    LETTER.forEach((l, i) => g.fillText(l, 18, 38 + i * 28));
-    g.restore();
-    g.font = `500 16px ${SANS}`; g.fillStyle = INK;
-    const obj = ['트리 밑에 선물 두기', '2층 미나의 양말 채우기', '굴뚝으로 빠져나오기'];
-    obj.forEach((o, i) => { diamond(g, 42, 172 + i * 38, 6, ACC, i === 0); g.fillText(o, 60, 178 + i * 38); });
-    g.fillStyle = DIM; g.font = `500 14px ${SANS}`; g.fillText('선택: 쿠키와 우유 (소리 주의)', 60, 178 + 3 * 38);
-    g.fillStyle = WARN; g.fillText('발각되면 작전 실패. 아무도 깨우지 말 것.', 32, 400);
+    // the target
+    box(g, 8, 56, 238, 378);
+    head(g, 20, 82, '목표: 미나 (7)');
+    pic(g, 'dossier-photos-mina', 30, 96, 186, -0.04);
+    pic(g, 'paper-tape', 14, 92, 70, -0.5);
+    const rows: [string, string][] = [['주소', '눈송이길 12'], ['취침', '21:00'], ['경계', '낮음']];
+    g.font = `500 13px ${SANS}`;
+    rows.forEach(([a, b], i) => {
+      const y = 352 + i * 26;
+      g.fillStyle = DIM; g.fillText(a, 22, y); g.fillStyle = INK; g.fillText(b, 84, y);
+      g.fillStyle = 'rgba(255,255,255,0.1)'; g.fillRect(22, y + 8, 210, 1); g.fillRect(72, y - 14, 1, 18);
+    });
+    // her letter
+    box(g, 254, 56, 252, 378);
+    pic(g, 'paper-letter', 270, 66, 210, 0.03);
+    pic(g, 'paper-clip', 432, 58, 26, 0.1);
+    g.font = `600 11px ${MONO}`; g.fillStyle = DIM; g.fillText('LETTER (TRANSCRIPT)', 268, 346);
+    g.fillStyle = ACC; g.fillRect(268, 358, 3, 44);
+    g.font = `500 15px ${SANS}`; g.fillStyle = INK;
+    g.fillText('망원경 갖고 싶어요.', 280, 374); g.fillText('산타 오는 거 보게요. 쿠키는 식탁에!', 280, 396);
+    // the job
+    box(g, 514, 56, 246, 378);
+    head(g, 526, 82, '임무');
+    const obj = ['트리 밑에 선물 두기', '미나의 양말 채우기', '굴뚝으로 나가기', '선택: 쿠키와 우유'];
+    g.font = `500 14px ${SANS}`;
+    obj.forEach((o, i) => {
+      const y = 112 + i * 28;
+      g.strokeStyle = i < 3 ? ACC : DIM; g.lineWidth = 1.5; g.strokeRect(530, y - 12, 13, 13);
+      g.fillStyle = i < 3 ? INK : DIM; g.fillText(o, 552, y);
+      g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(530, y + 8, 216, 1);
+    });
+    pic(g, 'dossier-photos-biscuit', 532, 236, 130, 0.05);
+    pic(g, 'paper-stamp', 664, 300, 82, -0.2);
+    g.fillStyle = WARN; g.fillRect(526, 404, 3, 20);
+    g.font = `500 13px ${SANS}`; g.fillStyle = INK; g.fillText('주의: 비스킷 (개) · 귀가 밝음', 536, 419);
   } else if (page === 1) {
-    g.font = `600 15px ${MONO}`; g.fillStyle = DIM; g.fillText('1F', 32, 64); g.fillText('2F', W / 2 + 12, 64);
-    const P1 = plan(g, lv, 0, 20, 72, W / 2 - 30, H - 150);
-    const P2 = plan(g, lv, 1, W / 2 + 4, 72, W / 2 - 30, H - 150);
-    // the dog's rounds
+    box(g, 8, 56, W - 16, H - 112);
+    g.font = `600 14px ${MONO}`; g.fillStyle = ACC; g.fillText('1F', 24, 78); g.fillText('2F', W / 2 + 12, 78);
+    const P1 = plan(g, lv, 0, 20, 84, W / 2 - 30, H - 150);
+    const P2 = plan(g, lv, 1, W / 2 + 4, 84, W / 2 - 30, H - 150);
     g.strokeStyle = 'rgba(255,176,32,0.8)'; g.setLineDash([5, 5]); g.lineWidth = 1.5; g.beginPath();
     lv.dog.route.forEach(([x, z], i) => { const [a, b] = P1(x, z); if (i) g.lineTo(a, b); else g.moveTo(a, b); });
     g.closePath(); g.stroke(); g.setLineDash([]);
-    const [dx, dz] = P1(lv.dog.x, lv.dog.z); g.fillStyle = WARN; g.beginPath(); g.arc(dx, dz, 6, 0, 7); g.fill();
-    const [kx, kz] = P2(lv.kid.x, lv.kid.z); g.fillStyle = WARN; g.beginPath(); g.arc(kx, kz, 6, 0, 7); g.fill();
-    // entry and goals
-    const sp = lv.spawn; const [sx, sz] = P1(sp.x, sp.z); g.strokeStyle = ACC; g.lineWidth = 2; g.strokeRect(sx - 7, sz - 7, 14, 14);
-    for (const s of lv.steps) { if (s.id === 'exit') continue; const [a, b] = (s.y > 0 ? P2 : P1)(s.x, s.z); diamond(g, a, b, 7, s.optional ? DIM : ACC, !s.optional); }
-    g.font = `500 14px ${SANS}`;
-    const leg = [[WARN, '비스킷 (개) · 순찰 경로'], [WARN, '미나 (잠귀가 밝음)'], ['rgba(255,176,32,0.6)', '삐걱이는 바닥'], [ACC, '목표 · 진입점']];
-    leg.forEach(([c, s], i) => { g.fillStyle = c; g.fillRect(32 + i * 180, H - 52, 10, 10); g.fillStyle = INK; g.fillText(s, 48 + i * 180, H - 42); });
+    ring(g, ...P1(lv.dog.x, lv.dog.z), WARN); ring(g, ...P2(lv.kid.x, lv.kid.z), WARN);
+    const sp = lv.spawn; const [sx, sz] = P1(sp.x, sp.z);
+    g.fillStyle = ACC; g.beginPath(); g.moveTo(sx, sz - 8); g.lineTo(sx + 7, sz + 6); g.lineTo(sx - 7, sz + 6); g.closePath(); g.fill();
+    for (const s of lv.steps) { if (s.id === 'exit') continue; const [a, b] = (s.y > 0 ? P2 : P1)(s.x, s.z); ring(g, a, b, s.optional ? DIM : ACC); }
+    legend(g, H);
   } else {
-    g.font = `700 22px ${SANS}`; g.fillStyle = INK; g.fillText('장비', 32, 84);
-    const rows: [string, string][] = [
-      ['눈덩이 × 3', '던지면 떨어진 곳에서 소리가 난다. 개를 다른 곳으로 유인.'],
-      ['헤드셋', '본부 틴슬과 무전. 상황을 알려준다.'],
-      ['노트북', '실시간 도면. 단, 화면 불빛이 몸을 드러낸다.'],
+    box(g, 8, 56, 374, 378); box(g, 390, 56, 370, 378);
+    head(g, 20, 82, '장비');
+    const rows: [string, string, string][] = [
+      ['icons-actions-throw', '눈덩이 × 3', '던진 곳에서 소리가 난다. 개를 유인.'],
+      ['icons-actions-sound', '헤드셋', '본부 틴슬과 무전.'],
+      ['icons-actions-laptop', '노트북', '실시간 도면. 화면 불빛이 몸을 드러낸다.'],
     ];
-    rows.forEach(([a, b], i) => { g.font = `600 17px ${SANS}`; g.fillStyle = ACC; g.fillText(a, 32, 132 + i * 54); g.font = `400 15px ${SANS}`; g.fillStyle = INK; g.fillText(b, 190, 132 + i * 54); });
-    g.font = `700 22px ${SANS}`; g.fillStyle = INK; g.fillText('규칙', 32, 316);
-    const rules = ['빛 속에서는 잘 보인다. 웅크리면 덜 보이고, 발소리도 작다.', '뛰면 집 전체에 들린다. 장난감과 헐거운 바닥을 조심.', '의심 표시가 가득 차면 발각.'];
-    g.font = `400 15px ${SANS}`; rules.forEach((r, i) => { g.fillStyle = INK; g.fillText(r, 32, 352 + i * 30); });
+    rows.forEach(([ic, a, b], i) => {
+      const y = 104 + i * 92;
+      g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(20, y, 350, 80);
+      pic(g, ic, 32, y + 18, 44);
+      g.font = `700 16px ${SANS}`; g.fillStyle = ACC; g.fillText(a, 92, y + 32);
+      g.font = `400 13px ${SANS}`; g.fillStyle = INK; g.fillText(b, 92, y + 56);
+    });
+    head(g, 402, 82, '규칙');
+    const rules: [string, string][] = [
+      ['icons-mission-eye', '빛 속에서는 잘 보인다. 웅크리면 덜 보이고 발소리도 작다.'],
+      ['icons-mission-noise', '뛰면 집 전체에 들린다.'],
+      ['icons-mission-creak', '헐거운 바닥과 장난감을 조심.'],
+      ['icons-mission-dog', '의심 표시가 가득 차면 발각.'],
+    ];
+    rules.forEach(([ic, r], i) => {
+      const y = 104 + i * 72;
+      pic(g, ic, 404, y + 8, 40);
+      g.font = `400 13px ${SANS}`; g.fillStyle = INK;
+      wrap(g, r, 458, y + 26, 290, 19);
+    });
   }
-  g.font = `500 14px ${MONO}`; g.fillStyle = DIM; g.textAlign = 'right';
-  g.fillText(page < 2 ? 'NEXT  ›' : 'START  ›', W - 24, H - 18); g.textAlign = 'left';
+  box(g, 8, H - 46, W - 16, 38);
+  g.font = `500 13px ${MONO}`; g.fillStyle = DIM; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(page < 2 ? '◀ ▶  페이지  ·  클릭해서 다음' : '클릭해서 작전 개시', W / 2, H - 27);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   scr.tex.needsUpdate = true;
+}
+
+function ring(g: CanvasRenderingContext2D, x: number, y: number, col: string) {
+  g.strokeStyle = col; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, 8, 0, 7); g.stroke();
+  g.fillStyle = col; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill();
+}
+function legend(g: CanvasRenderingContext2D, H: number) {
+  g.font = `500 13px ${SANS}`; g.textBaseline = 'middle';
+  const items: [string, string][] = [[ACC, '목표'], [WARN, '개 · 아이'], ['rgba(255,176,32,0.6)', '삐걱이는 바닥']];
+  items.forEach(([c, s], i) => {
+    const x = 24 + i * 150, y = H - 72;
+    if (i < 2) { g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.arc(x + 6, y, 6, 0, 7); g.stroke(); }
+    else { g.strokeStyle = c; g.lineWidth = 1.5; for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(x + k * 5, y + 6); g.lineTo(x + k * 5 + 6, y - 6); g.stroke(); } }
+    g.fillStyle = INK; g.fillText('= ' + s, x + 18, y);
+  });
+  g.textBaseline = 'alphabetic';
+}
+function wrap(g: CanvasRenderingContext2D, s: string, x: number, y: number, w: number, lh: number) {
+  let line = '';
+  for (const word of s.split(' ')) {
+    const t = line ? line + ' ' + word : word;
+    if (g.measureText(t).width > w && line) { g.fillText(line, x, y); y += lh; line = word; } else line = t;
+  }
+  if (line) g.fillText(line, x, y);
 }
 
 export function drawMap(scr: LaptopScreen, sim: StealthSim, t: number) {
   const g = scr.ctx, W = scr.canvas.width, H = scr.canvas.height, lv = sim.lv;
   const floor: 0 | 1 = sim.me.y > 1.5 ? 1 : 0;
-  frame(g, floor ? 'FLOOR PLAN  2F' : 'FLOOR PLAN  1F', `${Math.floor(sim.t / 60)}:${String(Math.floor(sim.t % 60)).padStart(2, '0')}`, t);
-  const P = plan(g, lv, floor, 20, 48, W - 40, H - 70);
+  redraw = null;
+  frame(g, floor ? 'FLOOR PLAN · 2F' : 'FLOOR PLAN · 1F', `${Math.floor(sim.t / 60)}:${String(Math.floor(sim.t % 60)).padStart(2, '0')}`, t);
+  box(g, 8, 56, W - 16, H - 64);
+  const P = plan(g, lv, floor, 20, 62, W - 40, H - 100);
+  legend(g, H + 46);
   for (const s of lv.steps) {
     if (sim.done.has(s.id) || (s.y > 0 ? 1 : 0) !== floor) continue;
-    const [a, b] = P(s.x, s.z); const on = sim.next?.id === s.id; diamond(g, a, b, on ? 9 : 6, s.optional ? DIM : ACC, on);
+    const [a, b] = P(s.x, s.z); ring(g, a, b, s.optional ? DIM : ACC);
+    if (sim.next?.id === s.id) { g.strokeStyle = `rgba(95,227,192,${0.6 * (1 - (t % 1))})`; g.lineWidth = 2; g.beginPath(); g.arc(a, b, 10 + (t % 1) * 14, 0, 7); g.stroke(); }
   }
   // the dog: where it is, on the ground floor (a ping every second, it fades)
   if (!floor) {
