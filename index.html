@@ -154,6 +154,19 @@
   @media (max-width: 600px) { #clock i { width: 70px; } #clock span:last-child { display: none; } #crew { width: 176px; font-size: 12px; padding-top: 58px; } #crew h3 { display: none; } #crew div { padding: 0; } }
   .pp.stamp small { color: #8e2a22; font-size: 13px; margin-top: 2px; }
   @keyframes slam { 0% { transform: rotate(-12deg) scale(2.2); opacity: 0; } 12% { transform: rotate(-12deg) scale(0.94); opacity: 1; } 20% { transform: rotate(-12deg) scale(1); } 80% { opacity: 1; } 100% { transform: rotate(-12deg) translateY(-14px); opacity: 0; } }
+  /* hover (mouse only) and keyboard focus: tags swing on their string, felt and swatches lift */
+  .btn, #suits button, .ebtn, #nick { transition: transform 0.18s ease, filter 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
+  .btn { transform-origin: 14% 50%; }
+  @media (hover: hover) {
+    .btn:hover { transform: rotate(-5deg) translateY(-2px); filter: drop-shadow(0 10px 12px rgba(0,0,0,0.4)) brightness(1.08); animation: swing 0.7s ease-out; }
+    .btn:hover:active { transform: rotate(-4deg) translateY(2px) scale(0.97); animation: none; filter: drop-shadow(0 3px 4px rgba(0,0,0,0.4)); }
+    #suits button:hover { transform: translateY(-2px) scale(1.15); }
+    #nick:hover { border-color: #a8957a; }
+    .ebtn:hover { transform: translateY(-2px); filter: brightness(1.08); }
+    #crew:hover { filter: drop-shadow(0 8px 14px rgba(0,0,0,0.45)); }
+  }
+  @keyframes swing { 0% { transform: rotate(-2deg); } 35% { transform: rotate(-8deg) translateY(-2px); } 65% { transform: rotate(-3.5deg) translateY(-2px); } 100% { transform: rotate(-5deg) translateY(-2px); } }
+  .btn:focus-visible, #suits button:focus-visible { outline: 3px solid #ffc84a; outline-offset: 4px; }
 </style>
 <script>
   (function () {
