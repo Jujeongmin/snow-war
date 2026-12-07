@@ -121,6 +121,39 @@
   body.touch #card { bottom: auto; top: 28%; flex-direction: column; align-items: center; gap: 8px; }
   .tbtn.teach { animation: teach 1s ease-in-out infinite; }
   @keyframes teach { 0%, 100% { box-shadow: 0 4px 0 rgba(0,0,0,0.3), 0 0 0 0 rgba(255,200,74,0.9); } 50% { box-shadow: 0 4px 0 rgba(0,0,0,0.3), 0 0 0 10px rgba(255,200,74,0); } }
+  /* paper, card and felt (art: public/ui/town, made without lettering so the words can be any language) */
+  .ink { color: #2b2420; text-shadow: none; }
+  #title .sheet { pointer-events: auto; width: min(440px, 90vw); margin-top: 18px; padding: 15% 26px 26px 40px; background: url(ui/town/paper.webp) center / 100% 100% no-repeat; color: #2b2420; text-shadow: none; filter: drop-shadow(0 10px 18px rgba(0,0,0,0.45)); }
+  #title .sheet p { margin: 0 0 14px; color: #2b2420; font-size: 18px; }
+  #title #suitRow { margin: 0 0 18px; color: #2b2420; }
+  #title #nick { background: rgba(255,252,244,0.85); border-color: #cdbb9c; color: #2b2420; }
+  #title #nick::placeholder { color: #8a7c66; }
+  #title #nick:focus { border-color: #b8322a; }
+  #suits button { border-color: rgba(43,36,32,0.25); }
+  #suits button.on { border-color: #2b2420; box-shadow: 0 0 0 3px rgba(43,36,32,0.18); }
+  .btn { border-radius: 0; padding: 15px 42px 15px 70px; background: url(ui/town/tag-red.webp) center / 100% 100% no-repeat; box-shadow: none; filter: drop-shadow(0 6px 8px rgba(0,0,0,0.35)); text-shadow: 0 1px 0 rgba(0,0,0,0.35); transform: rotate(-2deg); }
+  .btn:active { transform: rotate(-2deg) translateY(3px); box-shadow: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.35)); }
+  #end .card { border-radius: 0; padding: 48px 40px 34px 64px; background: url(ui/town/ledger.webp) center / 100% 100% no-repeat; box-shadow: none; filter: drop-shadow(0 20px 40px rgba(0,0,0,0.5)); color: #2b2420; min-width: min(400px, 90vw); }
+  #end h2 { color: #7a6a56; }
+  #end li { border-bottom: 0; }
+  .tbtn { background: url(ui/town/felt-cream.webp) center / contain no-repeat; box-shadow: none; filter: drop-shadow(0 4px 3px rgba(0,0,0,0.4)); color: #2b2420; }
+  .tbtn.on { transform: translateY(3px) scale(0.96); filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)); }
+  #tGift { background: url(ui/town/felt-gold.webp) center / contain no-repeat; }
+  #tSleigh { background: url(ui/town/felt-red.webp) center / contain no-repeat; color: #fff; }
+  #tUse { background: url(ui/town/felt-green.webp) center / contain no-repeat; color: #fff; }
+  .tbtn.teach { animation: none; outline: 3px solid rgba(255,200,74,0.9); outline-offset: 2px; border-radius: 50%; }
+  #crew { width: 200px; aspect-ratio: 560 / 504; padding: 62px 18px 0 22px; overflow: hidden; background: url(ui/town/note.webp) center / 100% 100% no-repeat; color: #2b2420; text-shadow: none; filter: drop-shadow(0 6px 10px rgba(0,0,0,0.4)); font-size: 13px; }
+  #crew h3 { color: #6b5a44; font-size: 12px; }
+  #crew div { padding: 1px 0; }
+  #crew div.me span { color: #b8322a; }
+  #crew i { box-shadow: 0 0 0 1.5px rgba(43,36,32,0.35); }
+  #gifts { padding: 8px 14px 8px 46px; background: url(ui/town/tag.webp) center / 100% 100% no-repeat; color: #2b2420; text-shadow: none; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.4)); text-align: center; font-size: 13px; line-height: 1.1; }
+  #gifts b { color: #b8322a; font-size: 26px; }
+  .pp.stamp { width: 156px; height: 156px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #c8372d; font-size: 27px; text-shadow: none;
+    background: url(ui/town/stamp.webp) center / contain no-repeat, radial-gradient(circle, rgba(250,244,230,0.94) 0 60%, rgba(250,244,230,0) 61%); animation: slam 1.5s ease-out forwards; }
+  @media (max-width: 600px) { #clock i { width: 70px; } #clock span:last-child { display: none; } #crew { width: 176px; font-size: 12px; padding-top: 58px; } #crew h3 { display: none; } #crew div { padding: 0; } }
+  .pp.stamp small { color: #8e2a22; font-size: 13px; margin-top: 2px; }
+  @keyframes slam { 0% { transform: rotate(-12deg) scale(2.2); opacity: 0; } 12% { transform: rotate(-12deg) scale(0.94); opacity: 1; } 20% { transform: rotate(-12deg) scale(1); } 80% { opacity: 1; } 100% { transform: rotate(-12deg) translateY(-14px); opacity: 0; } }
 </style>
 <script>
   (function () {
@@ -159,9 +192,11 @@
 <div id="title" class="screen shade hide">
   <div>
     <h1>Too Many<br><em>Santas</em></h1>
+    <div class="sheet">
     <p>별 뜬 굴뚝에 선물을 넣어요.</p>
     <div id="suitRow"><input id="nick" maxlength="12" placeholder="닉네임" autocomplete="off" spellcheck="false"><span>옷 색</span><div id="suits"></div></div>
     <button class="btn" id="go">출발</button>
+    </div>
   </div>
 </div>
 <div id="end" class="screen hide">

@@ -183,7 +183,8 @@ function crew(dt: number) {
   el.classList.remove('hide');
   el.innerHTML = '';
   const h = document.createElement('h3'); h.textContent = `마을의 산타 ${list.length}명`; el.appendChild(h);
-  for (const it of list.slice(0, 6)) {
+  const top = list.slice(0, 5); if (!top.some((it) => it.me)) top[4] = list.find((it) => it.me)!;
+  for (const it of top) {
     const row = document.createElement('div'); if (it.me) row.className = 'me'; if (it.out) row.classList.add('out');
     const dot = document.createElement('i'); dot.style.background = SUITS[(it.c | 0) % SUITS.length].css;
     const nm = document.createElement('span'); nm.textContent = it.name;
@@ -394,14 +395,14 @@ function award(h: House, how: 'hand' | 'toss' | 'air') {
   const mult = Math.min(4, 1 + (combo - 1) * 0.5), base = how === 'air' ? 200 : how === 'toss' ? 150 : 100;
   const pts = Math.round(base * mult);
   score += pts; delivered++; best[how]++;
-  popup(`+${pts}`, how === 'air' ? '썰매에서 명중' : how === 'toss' ? '지붕에서 골인' : '굴뚝 배달');
+  popup(`+${pts}`, how === 'air' ? '썰매에서 명중' : how === 'toss' ? '지붕에서 골인' : '굴뚝 배달', false, true);
   sound.deliver(combo);
   delivSeq++; delivI = h.i; publish(true);
   if (tutor.active) tutor.on(how, h);
   hud(true);
 }
-function popup(big: string, small: string, miss = false) {
-  const el = document.createElement('div'); el.className = 'pp' + (miss ? ' miss' : '');
+function popup(big: string, small: string, miss = false, stamp = false) {
+  const el = document.createElement('div'); el.className = 'pp' + (miss ? ' miss' : '') + (stamp ? ' stamp' : '');
   el.textContent = big; if (small) { const s = document.createElement('small'); s.textContent = small; el.appendChild(s); }
   $('pops').appendChild(el); setTimeout(() => el.remove(), 1500);
 }
