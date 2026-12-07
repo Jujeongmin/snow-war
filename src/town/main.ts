@@ -633,7 +633,14 @@ function fillLedger(l: Ledger | null) {
     const h = document.createElement('h3'); h.textContent = title;
     const ul = document.createElement('ul');
     if (!rows.length && empty) { const li = document.createElement('li'); li.className = 'dim'; li.textContent = empty; ul.appendChild(li); }
-    for (const [a, b, me] of rows) { const li = document.createElement('li'); if (me) li.className = 'me'; const sp = document.createElement('span'); sp.textContent = a; const bb = document.createElement('b'); bb.textContent = b; li.append(sp, bb); ul.appendChild(li); }
+    for (const [a, b, me] of rows) {
+      const li = document.createElement('li'); if (me) li.className = 'me';
+      // the top three of a board wear a rosette in place of their number
+      const m = /^([123])\. (.*)$/.exec(a);
+      const sp = document.createElement('span'); sp.textContent = m ? m[2] : a;
+      if (m) li.classList.add(`m${m[1]}`);
+      const bb = document.createElement('b'); bb.textContent = b; li.append(sp, bb); ul.appendChild(li);
+    }
     return [h, ul];
   };
   const box = $('endList'); box.innerHTML = '';

@@ -189,6 +189,18 @@
   .looks button.lock { color: #9a8a74; background: #ece4d4; border-style: dashed; cursor: default; }
   @media (hover: hover) { .looks button:not(.lock):hover { transform: translateY(-1px); border-color: #8a6a4a; } }
   @media (max-width: 600px) { #clock span:first-child { min-width: 0; font-size: 13px; } #clock span#clockN { display: inline; font-size: 13px; } .looks button { font-size: 11px; padding: 3px 5px; } }
+  /* felt icons (Codex art, docs/town-ui/CODEX-IMAGES-2.md) */
+  #clock::before { content: ''; width: 34px; height: 34px; margin: -8px -4px -8px 0; background: url(ui/town/icon-tree.webp) center / contain no-repeat; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.45)); }
+  #clock > * { flex-shrink: 0; white-space: nowrap; }
+  #ledgerBtn { display: inline-flex; align-items: center; gap: 4px; padding-left: 5px; }
+  #ledgerBtn::before { content: ''; width: 22px; height: 22px; margin: -5px 0 -4px; background: url(ui/town/icon-book.webp) center / contain no-repeat; }
+  #endList li.m1, #endList li.m2, #endList li.m3 { align-items: center; }
+  #endList li.m1 span::before, #endList li.m2 span::before, #endList li.m3 span::before { content: ''; display: inline-block; width: 24px; height: 24px; margin: -4px 5px -4px -2px; vertical-align: middle; background: center / contain no-repeat; }
+  #endList li.m1 span::before { background-image: url(ui/town/icon-medal-1.webp); }
+  #endList li.m2 span::before { background-image: url(ui/town/icon-medal-2.webp); }
+  #endList li.m3 span::before { background-image: url(ui/town/icon-medal-3.webp); }
+  .looks button.lock::before { content: ''; display: inline-block; width: 13px; height: 13px; margin: -2px 3px -2px 0; vertical-align: middle; background: url(ui/town/icon-lock.webp) center / contain no-repeat; opacity: 0.85; }
+  @media (max-width: 600px) { #clock::before { width: 26px; height: 26px; } }
 </style>
 <script>
   (function () {
