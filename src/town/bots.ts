@@ -14,7 +14,7 @@ const SPEED = 9, NEAR_SPEED = 5.5, TURN = 1.4, G = 18;
 interface Bot {
   id: string; name: string; suit: number;
   x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; vy: number;
-  target: number | null; wait: number; dropped: number;
+  target: number | null; wait: number; dropped: number; looks: [number, number];
   g: number[]; gs: number; ds: number; di: number; es: number; ek: number; score: number; n: number; cruise: number;
 }
 
@@ -42,7 +42,7 @@ export class Bots {
     return {
       id: 'b' + id, name, suit: Math.floor(Math.random() * 8),
       x: Math.cos(a) * r, y: 20 + Math.random() * 6, z: Math.sin(a) * r, yaw: Math.random() * 6.28, pitch: 0, roll: 0, speed: SPEED, vy: 0,
-      target: null, wait: Math.random() * 3, dropped: 0,
+      target: null, wait: Math.random() * 3, dropped: 0, looks: [Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * 5), Math.random() < 0.4 ? 0 : 1 + Math.floor(Math.random() * 4)],
       g: [], gs: 0, ds: 0, di: 0, es: 0, ek: 0, score: 0, n: 0, cruise: 17 + Math.random() * 8,
     };
   }
@@ -121,7 +121,7 @@ export class Bots {
       ts, m: 1, x: R(b.x), y: R(b.y), z: R(b.z), r: R(b.yaw),
       vx: R(Math.sin(b.yaw) * b.speed), vy: R(b.vy), vz: R(Math.cos(b.yaw) * b.speed), f: 0,
       k: [b.x, b.y, b.z, b.yaw, b.pitch, b.roll, b.speed].map(R),
-      e: [b.ek, b.es], g: [b.gs, ...b.g], d: [b.ds, b.di], c: b.suit, s: b.score, n: b.n, nm: b.name,
+      e: [b.ek, b.es], g: [b.gs, ...b.g], d: [b.ds, b.di], c: b.suit, w: b.looks, s: b.score, n: b.n, nm: b.name,
     };
   }
 }

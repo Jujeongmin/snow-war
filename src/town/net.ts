@@ -30,13 +30,19 @@ export interface Pres {
   d?: number[];
   /** suit colour index */
   c: number;
-  /** score and deliveries tonight */
+  /** hat and scarf (COSMETICS indices; unlocked by deliveries over all time) */
+  w?: [number, number];
+  /** score and deliveries since he came in */
   s: number; n: number;
   /** the name he gave (where the platform does not tell us his name) */
   nm?: string;
 }
 
 export interface Snap { at: number; p: Pres }
+/** the town tree: level, deliveries toward the goal, the goal */
+export interface Tree { lv: number; n: number; goal: number }
+/** a star was claimed: the new list, which house, by whom; the tree after it, and whether that went up a level */
+export interface WishMsg { w: number[]; i: number; by: string; nm: string; g?: Tree; up?: boolean }
 export interface Other {
   peer: string; by: string | null; me: boolean;
   snaps: Snap[];
@@ -73,7 +79,7 @@ export class Net {
   onJoin: ((o: Other) => void) | null = null;
   onLeave: ((o: Other) => void) | null = null;
   /** the town's stars changed on the server: the new list, and who claimed which house */
-  onWish: ((m: { w: number[]; i: number; by: string; nm: string }) => void) | null = null;
+  onWish: ((m: WishMsg) => void) | null = null;
   private roomId = '';
 
   async start() {
@@ -118,7 +124,7 @@ export class Net {
         if (!m || m.a === gs.account || !Array.isArray(m.l)) return;
         for (const b of m.l) if (b && typeof b.b === 'string') this.hear(`${m.a}~${b.b}`, null, false, b.p);
       });
-      gs.onRoomMessage(id, 'wish', (m: { w: number[]; i: number; by: string; nm: string }) => { if (m && Array.isArray(m.w)) this.onWish?.(m); });
+      gs.onRoomMessage(id, 'wish', (m: WishMsg) => { if (m && Array.isArray(m.w)) this.onWish?.(m); });
       gs.onRoomUserLeave(id, (a: string) => { this.drop(a); for (const k of [...this.others.keys()]) if (k.startsWith(a + '~')) this.drop(k); });
       addEventListener('pagehide', () => { try { gs.leaveRoom(); } catch { /* gone */ } });
       return true;

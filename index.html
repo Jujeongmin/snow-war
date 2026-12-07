@@ -167,6 +167,28 @@
   }
   @keyframes swing { 0% { transform: rotate(-2deg); } 35% { transform: rotate(-8deg) translateY(-2px); } 65% { transform: rotate(-3.5deg) translateY(-2px); } 100% { transform: rotate(-5deg) translateY(-2px); } }
   .btn:focus-visible, #suits button:focus-visible { outline: 3px solid #ffc84a; outline-offset: 4px; }
+  /* endless night: the goal bar, the ledger over the game, hats and scarves on the title */
+  #clock span:first-child { min-width: 64px; text-align: right; }
+  #ledgerBtn { pointer-events: auto; font: 800 13px var(--sans); color: #2b2420; background: #f1e6cf; border: 0; border-radius: 3px; padding: 5px 10px 4px; cursor: pointer; box-shadow: 0 2px 0 #a8957a; text-shadow: none; }
+  #ledgerBtn:hover { filter: brightness(1.06); }
+  #end { background: rgba(6,10,24,0.35); }
+  #end .card { max-height: 88vh; overflow-y: auto; min-width: min(420px, 92vw); }
+  #end .big { font-size: 44px; }
+  #endList h3 { margin: 14px 0 2px; font-size: 13px; color: #8a6a4a; letter-spacing: 0.04em; }
+  #endList ul { list-style: none; padding: 0; margin: 0; text-align: left; font-weight: 700; }
+  #endList li { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; }
+  #endList li.me { color: #b8322a; }
+  #endList li.dim { color: #8a7a66; font-weight: 600; }
+  #endList + .btn { margin-top: 18px; }
+  .looks { display: grid; grid-template-columns: 52px 1fr; align-items: start; gap: 6px; margin: 0 0 8px; pointer-events: auto; }
+  .looks > span { font-weight: 800; font-size: 14px; padding-top: 4px; white-space: nowrap; }
+  .looks > div { display: flex; gap: 5px; flex-wrap: wrap; }
+  .looks + .btn { margin-top: 14px; }
+  .looks button { font: 700 12px var(--sans); color: #2b2420; background: #f6efe0; border: 1.5px solid #c9b796; border-radius: 3px; padding: 4px 7px; cursor: pointer; transition: transform .15s, border-color .15s; }
+  .looks button.on { border-color: #b8322a; background: #fff6e6; box-shadow: 0 0 0 1.5px #b8322a inset; }
+  .looks button.lock { color: #9a8a74; background: #ece4d4; border-style: dashed; cursor: default; }
+  @media (hover: hover) { .looks button:not(.lock):hover { transform: translateY(-1px); border-color: #8a6a4a; } }
+  @media (max-width: 600px) { #clock span:first-child { min-width: 0; font-size: 13px; } #clock span#clockN { display: inline; font-size: 13px; } .looks button { font-size: 11px; padding: 3px 5px; } }
 </style>
 <script>
   (function () {
@@ -189,7 +211,7 @@
   <div id="marks"></div>
   <div id="cross"></div>
   <div id="score"><b id="scoreN">0</b><span id="delivN">배달 0</span><em id="combo" class="hide">x2</em></div>
-  <div id="clock"><span id="clockT">00:00</span><i><b id="clockB"></b></i><span>새벽</span></div>
+  <div id="clock"><span id="clockT">트리 0단</span><i><b id="clockB"></b></i><span id="clockN">0 / 40</span><button id="ledgerBtn" type="button" title="배달 장부 (Tab)">장부</button></div>
   <div id="gifts">남은 소원<br><b id="wishN">0</b></div>
   <div id="prompt" class="hide"><kbd id="promptK">E</kbd><span id="promptT"></span></div>
   <div id="pops"></div>
@@ -208,16 +230,18 @@
     <div class="sheet">
     <p>별 뜬 굴뚝에 선물을 넣어요.</p>
     <div id="suitRow"><input id="nick" maxlength="12" placeholder="닉네임" autocomplete="off" spellcheck="false"><span>옷 색</span><div id="suits"></div></div>
+    <div class="looks"><span>모자</span><div id="hats"></div></div>
+    <div class="looks"><span>목도리</span><div id="scarves"></div></div>
     <button class="btn" id="go">출발</button>
     </div>
   </div>
 </div>
 <div id="end" class="screen hide">
   <div class="card">
-    <h2>새벽이 밝았다</h2>
+    <h2>배달 장부</h2>
     <div class="big" id="endScore">0</div>
-    <ul id="endList"></ul>
-    <button class="btn" id="again">한 밤 더</button>
+    <div id="endList"></div>
+    <button class="btn" id="endClose">닫기</button>
   </div>
 </div>
 <div id="stick" class="home"><i></i></div>

@@ -18,7 +18,7 @@ import { loadSantaData } from '../game/actors.ts';
 import { buildPlushSanta } from '../santa/santa2.ts';
 import { createAnimator, GROUND_Y } from '../santa/anim.ts';
 import type { Animator } from '../santa/anim.ts';
-import { optimizeSanta, furLod } from '../render/characters.ts';
+import { optimizeSanta, furLod, attachCosmetics, COSMETICS } from '../render/characters.ts';
 import { Intro } from './intro.ts';
 import { Sound } from './sound.ts';
 import { Tutor } from './tutor.ts';
@@ -28,6 +28,9 @@ import type { Other } from './net.ts';
 import { Crowd, SUITS, EMOTES, EMOTE_TXT } from './others.ts';
 import type { EmoteK } from './others.ts';
 import { Board } from './board.ts';
+import type { Ledger } from './board.ts';
+import { TownTree } from './tree.ts';
+import type { Tree } from './net.ts';
 import { Bots } from './bots.ts';
 
 declare global { interface Window { __t: any } }
@@ -96,7 +99,7 @@ const santaReady = loadSantaData(STEP).then((data) => {
   body.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; } });
   const root = new THREE.Group(); root.add(body); scene.add(root);
   santa = { root, body, anim: createAnimator(body) };
-  setSuit(suit);
+  setSuit(suit); wear();
   crowd = new Crowd({ scene, town, net, env, step: STEP, data, scale: SCALE, mobile: MOBILE, layer: $('hud'), hooks: {
     gift: (x, y, z, vx, vy, vz, by) => launchGift(x, y, z, vx, vy, vz, 'toss', true, by),
     hit: (o, by) => { if (by === net.selfId) hitLanded(o); },
@@ -128,6 +131,43 @@ function setSuit(i: number) {
   nick.addEventListener('keydown', (e) => e.stopPropagation());
 }
 const myName = () => cleanName(($('nick') as HTMLInputElement).value);
+// hats and scarves open up with deliveries over all time (board.total: the server's count on Verse8)
+export const HAT_AT = [0, 10, 30, 60, 100, 200], SCARF_AT = [0, 5, 20, 45, 150];
+let looks = { hat: Number(localStorage.getItem('town-hat')) || 0, scarf: Number(localStorage.getItem('town-scarf')) || 0 };
+function wear() {
+  const tot = board.total;
+  if (HAT_AT[looks.hat] === undefined || HAT_AT[looks.hat] > tot) looks.hat = 0;
+  if (SCARF_AT[looks.scarf] === undefined || SCARF_AT[looks.scarf] > tot) looks.scarf = 0;
+  if (santa) attachCosmetics(santa.body, { hat: looks.hat, scarf: looks.scarf });
+  try { localStorage.setItem('town-hat', String(looks.hat)); localStorage.setItem('town-scarf', String(looks.scarf)); } catch { /* private mode */ }
+  lookRows();
+}
+function lookRows() {
+  const tot = board.total;
+  for (const [id, list, at, key] of [['hats', COSMETICS.hat, HAT_AT, 'hat'], ['scarves', COSMETICS.scarf, SCARF_AT, 'scarf']] as const) {
+    const row = $(id);
+    if (!row.children.length) list.forEach((c, i) => {
+      if (at[i] === undefined) return;
+      const b = document.createElement('button'); b.type = 'button';
+      b.addEventListener('click', () => { if (at[i] <= board.total) { looks[key] = i; wear(); } });
+      row.appendChild(b);
+    });
+    [...row.children].forEach((b, i) => {
+      const open = at[i] <= tot, el = b as HTMLButtonElement;
+      el.textContent = open ? list[i].name : `배달 ${at[i]}`;
+      el.title = open ? list[i].name : `${list[i].name}: 배달 ${at[i]}번이면 열려요`;
+      el.classList.toggle('lock', !open); el.classList.toggle('on', looks[key] === i);
+    });
+  }
+}
+/** a hat or scarf just opened up */
+function unlocked(before: number, now: number) {
+  const names: string[] = [];
+  HAT_AT.forEach((n, i) => { if (n > before && n <= now) names.push(COSMETICS.hat[i].name); });
+  SCARF_AT.forEach((n, i) => { if (n > before && n <= now) names.push(COSMETICS.scarf[i].name); });
+  for (const n of names) toast(`새 꾸미기: ${n}`);
+  if (names.length) lookRows();
+}
 // moments the others should see: each goes out with a new sequence number
 let emoteSeq = 0, emoteK = 0, giftSeq = 0, giftV: number[] = [], delivSeq = 0, delivI = 0;
 const R2 = (v: number) => Math.round(v * 100) / 100;
@@ -141,7 +181,7 @@ function publish(force = false) {
     x: R2(rx), y: R2(ry), z: R2(rz), r: R2(riding ? sleigh.yaw : player.yaw),
     vx: R2(riding ? sleigh.vx : player.vx), vy: R2(riding ? sleigh.vy : player.vy), vz: R2(riding ? sleigh.vz : player.vz),
     f: (player.ground ? 1 : 0) | (player.sliding ? 2 : 0) | (player.mantle ? 4 : 0) | (stunT > 0 ? 8 : 0),
-    k: out, e: [emoteK, emoteSeq], g: [giftSeq, ...giftV], d: [delivSeq, delivI], h: hitBy ? [hitSeq, hitBy] : undefined, c: suit, s: score, n: delivered, nm: myName() || undefined,
+    k: out, e: [emoteK, emoteSeq], g: [giftSeq, ...giftV], d: [delivSeq, delivI], h: hitBy ? [hitSeq, hitBy] : undefined, c: suit, w: [looks.hat, looks.scarf], s: score, n: delivered, nm: myName() || undefined,
   }, force);
 }
 // greetings between Santas: wave near someone who waved at you (or wave first and have them answer) and you both
@@ -345,10 +385,8 @@ function aimMark() {
 }
 
 // ------------------------------------------------------------------------------------------------ wishes, score
-const NIGHT = 360; // seconds of play from 23:00 to dawn
 let wishes: House[] = [];
 let score = 0, delivered = 0, combo = 0, comboT = 0, best = { air: 0, toss: 0, hand: 0 };
-let nightT = 0;
 const Rw = rng(Date.now() & 0xffff);
 /** a house for a new star when this client keeps the list: away from Santa, not already lit */
 function pickHouse(taken: number[], avoid: number): number | null {
@@ -369,6 +407,19 @@ function showBoard() {
   for (const w of next) if (!wishes.includes(w)) view.setWish(w.i, true);
   wishes = next; hud();
 }
+// the town tree: every delivery here counts toward the town's goal; reaching it puts the tree up a level
+const tree = new TownTree(scene, town.plaza.x, town.plaza.z);
+board.onTree = (t, up) => {
+  tree.set(t, up);
+  goalHud(t); lookRows();
+  if (up) celebrate(t);
+};
+tree.set(board.tree); goalHud(board.tree); lookRows();
+function celebrate(t: Tree) {
+  for (let k = 0; k < 7; k++) setTimeout(() => firework(town.plaza.x + (Math.random() - 0.5) * 10, tree.top + 4 + Math.random() * 7, town.plaza.z + (Math.random() - 0.5) * 10), k * 380);
+  sound.jingle(1); setTimeout(() => sound.deliver(4), 300);
+  if (mode === 'play' && !tutor.active) { say('틴슬', `마을 트리가 ${t.lv}단이 됐어요!`, 3.5); popup(`트리 ${t.lv}단`, '마을 소원 달성', false, true); }
+}
 board.onChange = (i, by, nm) => {
   showBoard();
   if (i === null || by === board.me) return;
@@ -382,7 +433,8 @@ function deliver(h: House, how: 'hand' | 'toss' | 'air') {
   wishes = wishes.filter((w) => w !== h); view.setWish(h.i, false);
   puff(h.chimney.x, h.chimney.top + 0.3, h.chimney.z);
   if (tutor.active) { award(h, how); return; }
-  void board.claim(h.i).then((ok) => { if (ok) award(h, how); else late(h); });
+  const before = board.total;
+  void board.claim(h.i, undefined, myName()).then((ok) => { if (ok) { award(h, how); unlocked(before, board.total); } else late(h); });
 }
 /** a present that went in, but someone else got that star first */
 function late(h: House, sparkle = false) {
@@ -407,7 +459,7 @@ function popup(big: string, small: string, miss = false, stamp = false) {
   $('pops').appendChild(el); setTimeout(() => el.remove(), 1500);
 }
 // a burst of gold sparkles where a present went down
-const puffs: { p: THREE.Points; t: number; v: Float32Array }[] = [];
+const puffs: { p: THREE.Points; t: number; v: Float32Array; life?: number; drag?: number }[] = [];
 function puff(x: number, y: number, z: number) {
   const n = 60, pos = new Float32Array(n * 3), v = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; const a = Math.random() * 6.28, u = Math.random() * 2 - 1, s = 2 + Math.random() * 3; v[i * 3] = Math.cos(a) * Math.sqrt(1 - u * u) * s; v[i * 3 + 1] = Math.abs(u) * s + 2; v[i * 3 + 2] = Math.sin(a) * Math.sqrt(1 - u * u) * s; }
@@ -415,13 +467,23 @@ function puff(x: number, y: number, z: number) {
   const p = new THREE.Points(g, new THREE.PointsMaterial({ color: new THREE.Color(2.2, 1.6, 0.6), size: 0.22, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
   scene.add(p); puffs.push({ p, t: 0, v });
 }
+const FIRE_COLS = [[2.4, 0.6, 0.5], [0.6, 1.6, 2.6], [2.4, 2.0, 0.6], [0.8, 2.4, 1.0], [2.2, 1.0, 2.2]];
+/** a firework over the town tree: a ball of coloured sparks that falls and fades */
+function firework(x: number, y: number, z: number) {
+  const n = 110, pos = new Float32Array(n * 3), v = new Float32Array(n * 3), col = FIRE_COLS[Math.floor(Math.random() * FIRE_COLS.length)];
+  for (let i = 0; i < n; i++) { pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; const a = Math.random() * 6.28, u = Math.random() * 2 - 1, s = 7 + Math.random() * 2; v[i * 3] = Math.cos(a) * Math.sqrt(1 - u * u) * s; v[i * 3 + 1] = u * s + 2; v[i * 3 + 2] = Math.sin(a) * Math.sqrt(1 - u * u) * s; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ color: new THREE.Color(col[0], col[1], col[2]), size: 0.45, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  scene.add(p); puffs.push({ p, t: 0, v, life: 1.8, drag: 1.6 });
+}
 function updatePuffs(dt: number) {
   for (let i = puffs.length - 1; i >= 0; i--) {
     const f = puffs[i]; f.t += dt;
     const a = f.p.geometry.attributes.position as THREE.BufferAttribute;
-    for (let k = 0; k < a.count; k++) { f.v[k * 3 + 1] -= 6 * dt; a.setXYZ(k, a.getX(k) + f.v[k * 3] * dt, a.getY(k) + f.v[k * 3 + 1] * dt, a.getZ(k) + f.v[k * 3 + 2] * dt); }
-    a.needsUpdate = true; (f.p.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - f.t / 1.2);
-    if (f.t > 1.2) { scene.remove(f.p); puffs.splice(i, 1); }
+    const life = f.life ?? 1.2, dr = Math.exp(-(f.drag ?? 0) * dt);
+    for (let k = 0; k < a.count; k++) { f.v[k * 3] *= dr; f.v[k * 3 + 1] = f.v[k * 3 + 1] * dr - 6 * dt; f.v[k * 3 + 2] *= dr; a.setXYZ(k, a.getX(k) + f.v[k * 3] * dt, a.getY(k) + f.v[k * 3 + 1] * dt, a.getZ(k) + f.v[k * 3 + 2] * dt); }
+    a.needsUpdate = true; (f.p.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - f.t / life);
+    if (f.t > life) { scene.remove(f.p); f.p.geometry.dispose(); (f.p.material as THREE.Material).dispose(); puffs.splice(i, 1); }
   }
 }
 
@@ -438,9 +500,11 @@ function hud(bump = false) {
   if (bump) { cb.classList.remove('pop'); void cb.offsetWidth; cb.classList.add('pop'); }
   $('wishN').textContent = String(wishes.length);
   show('clock', !tutor.active); show('gifts', !tutor.active);
-  const k = Math.min(1, nightT / NIGHT), mins = 23 * 60 + Math.floor(k * 360);
-  $('clockT').textContent = `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-  ($('clockB') as HTMLElement).style.width = (k * 100).toFixed(1) + '%';
+}
+function goalHud(t: Tree) {
+  $('clockT').textContent = `트리 ${t.lv}단`;
+  ($('clockB') as HTMLElement).style.width = (Math.min(1, t.n / Math.max(1, t.goal)) * 100).toFixed(1) + '%';
+  $('clockN').textContent = `${t.n} / ${t.goal}`;
 }
 function wishMarks() {
   // the three nearest wishes get a star on screen (or at the edge, pointing the way)
@@ -485,7 +549,7 @@ function placeCamera(dt: number, x: number, y: number, z: number, want: number, 
 }
 
 // ------------------------------------------------------------------------------------------------ modes
-type Mode = 'load' | 'title' | 'intro' | 'play' | 'end';
+type Mode = 'load' | 'title' | 'intro' | 'play';
 let mode: Mode = 'load';
 let riding = false;
 const show = (id: string, on: boolean) => $(id).classList.toggle('hide', !on);
@@ -514,12 +578,12 @@ function card(keys: { k: string; t: string; tk?: string; btn?: string }[] | null
 const tutor = new Tutor({
   say: (w, t, d) => say(w, t, d), card,
   light: (h) => { for (const w of wishes) view.setWish(w.i, false); wishes = h ? [h] : []; if (h) view.setWish(h.i, true); },
-  finish: () => { for (const w of wishes) view.setWish(w.i, false); wishes = []; nightT = 0; showBoard(); hud(true); },
+  finish: () => { for (const w of wishes) view.setWish(w.i, false); wishes = []; showBoard(); hud(true); goalHud(board.tree); },
 });
 
 function setMode(m: Mode) {
   mode = m;
-  show('hud', m === 'play'); show('title', m === 'title'); show('end', m === 'end'); show('tb', m === 'play' && input.touch); show('stick', m === 'play' && input.touch); show('emo', m === 'play' && input.touch);
+  show('hud', m === 'play'); show('title', m === 'title'); if (m !== 'play') ledger(false); show('tb', m === 'play' && input.touch); show('stick', m === 'play' && input.touch); show('emo', m === 'play' && input.touch);
   show('skip', m === 'intro');
   document.body.classList.toggle('cine', m === 'intro');
   input.lookWanted = m === 'play';
@@ -528,7 +592,6 @@ function setMode(m: Mode) {
   if (m !== 'play') card(null);
 }
 $('go').addEventListener('click', () => { sound.start(); startIntro(); });
-$('again').addEventListener('click', () => { sound.start(); startPlay(); });
 canvas.addEventListener('click', () => { if (mode === 'intro') intro.skip(); });
 addEventListener('keydown', (e) => { if (mode === 'intro' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) intro.skip(); });
 
@@ -541,9 +604,9 @@ function startPlay(from?: { x: number; z: number; y?: number; yaw: number }, tea
   player.place(s.x, s.z, s.yaw); if (from?.y !== undefined) player.y = from.y;
   input.yaw = s.yaw; input.pitch = -0.28;
   for (const h of wishes) view.setWish(h.i, false);
-  wishes = []; score = 0; delivered = 0; combo = 0; comboT = 0; nightT = 0; best = { air: 0, toss: 0, hand: 0 };
+  wishes = []; score = 0; delivered = 0; combo = 0; comboT = 0; best = { air: 0, toss: 0, hand: 0 };
   stunT = 0; bumpT = 0; immuneUntil.clear();
-  nightSaid.clear(); kids.reset(); greetedAny = false; emote = null; bubble(null); metPeers.clear(); heard.clear();
+  kids.reset(); greetedAny = false; emote = null; bubble(null); metPeers.clear(); heard.clear();
   if (teach) tutor.begin(town, player.x, player.z);
   else { tutor.active = false; showBoard(); }
   lastP.x = player.x; lastP.z = player.z; lastP.yaw = input.yaw; lastP.pitch = input.pitch;
@@ -551,13 +614,41 @@ function startPlay(from?: { x: number; z: number; y?: number; yaw: number }, tea
   if (santa) { santa.anim.reset(); santa.root.visible = true; }
   setMode('play'); hud(); input.lock();
 }
-function endNight() {
-  setMode('end');
-  $('endScore').textContent = score.toLocaleString();
-  const rows: [string, string][] = [['배달한 선물', String(delivered)], ['썰매에서 명중', String(best.air)], ['지붕에서 골인', String(best.toss)], ['굴뚝에 직접', String(best.hand)]];
-  $('endList').innerHTML = rows.map(() => '<li><span></span><b></b></li>').join('');
-  $('endList').querySelectorAll('li').forEach((li, i) => { li.firstElementChild!.textContent = rows[i][0]; li.lastElementChild!.textContent = rows[i][1]; });
+// ------------------------------------------------------------------------------------------------ ledger
+// Tab (or the ledger button) opens Santa's delivery ledger over the game, which keeps going underneath: this visit,
+// all-time deliveries and the next hat or scarf, the town tree, the town's last ten minutes and this week's board.
+let ledgerOn = false, ledgerAsk = 0;
+function ledger(on = !ledgerOn) {
+  ledgerOn = on; show('end', on);
+  if (!on) return;
+  const ask = ++ledgerAsk;
+  fillLedger(null);
+  void board.ledger((by, nm) => by === board.me ? '나' : nm || net.others.get(by)?.name || '산타').then((l) => { if (ask === ledgerAsk && ledgerOn) fillLedger(l); });
 }
+function fillLedger(l: Ledger | null) {
+  $('endScore').textContent = score.toLocaleString();
+  const tot = l?.total ?? board.total, t = l?.tree ?? board.tree;
+  const next = [...HAT_AT.map((n, i) => [n, COSMETICS.hat[i].name] as const), ...SCARF_AT.map((n, i) => [n, COSMETICS.scarf[i].name] as const)].filter(([n]) => n > tot).sort((a, b) => a[0] - b[0])[0];
+  const sec = (title: string, rows: [string, string, boolean?][], empty = '') => {
+    const h = document.createElement('h3'); h.textContent = title;
+    const ul = document.createElement('ul');
+    if (!rows.length && empty) { const li = document.createElement('li'); li.className = 'dim'; li.textContent = empty; ul.appendChild(li); }
+    for (const [a, b, me] of rows) { const li = document.createElement('li'); if (me) li.className = 'me'; const sp = document.createElement('span'); sp.textContent = a; const bb = document.createElement('b'); bb.textContent = b; li.append(sp, bb); ul.appendChild(li); }
+    return [h, ul];
+  };
+  const box = $('endList'); box.innerHTML = '';
+  box.append(...sec('이번 배달', [['배달', String(delivered)], ['썰매에서 명중', String(best.air)], ['지붕에서 골인', String(best.toss)], ['굴뚝에 직접', String(best.hand)]]));
+  box.append(...sec('지금까지', [['누적 배달', String(tot)], ...(next ? [[`다음: ${next[1]}`, `${next[0] - tot}개 남음`] as [string, string]] : []), ['마을 트리', `${t.lv}단 · ${t.n}/${t.goal}`]]));
+  if (!l) return;
+  box.append(...sec('마을 최근 10분', l.recent.slice(0, 5).map((r, i) => [`${i + 1}. ${r.name}`, `${r.n}`, r.me]), '아직 배달이 없어요'));
+  if (l.week) {
+    const rows: [string, string, boolean][] = l.week.top.slice(0, 5).map((r, i) => [`${i + 1}. ${r.name}`, `${r.n}`, r.me]);
+    if (l.week.rank && l.week.rank > 5) rows.push([`${l.week.rank}. 나`, `${l.week.mine}`, true]);
+    box.append(...sec('이번 주 순위', rows, '이번 주 첫 배달을 해 봐요'));
+  }
+}
+$('endClose').addEventListener('click', () => ledger(false));
+$('ledgerBtn').addEventListener('click', () => ledger());
 
 // ------------------------------------------------------------------------------------------------ play
 function nearChimney(): House | null {
@@ -612,10 +703,9 @@ function playStep(dt: number) {
   const pr = input.take();
   if (pr.has('e1')) doEmote('wave'); else if (pr.has('e2')) doEmote('ho'); else if (pr.has('e3')) doEmote('dance');
   if (emote) { emote.t += dt; if (emote.t > 2.4) emote = null; }
-  if (!tutor.active) nightT += dt;
-  radioNight();
+  if (pr.has('map') && !tutor.active) ledger();
+  if (pr.has('back') && ledgerOn) ledger(false);
   comboT = Math.max(0, comboT - dt); if (comboT <= 0) combo = 0;
-  if (nightT >= NIGHT) { endNight(); return; }
   if (riding) {
     // A/D (stick left/right) swing the view and so the sleigh; W/S (stick up/down, Space/C too) climb and dive;
     // Shift speeds up. Left alone, the view drifts back behind the sleigh.
@@ -699,13 +789,6 @@ function waiting(): string | null {
   for (const n of crowd.near(me.x, me.y, me.z, 20)) if (!metPeers.has(n.peer) && T - (heard.get(n.peer) ?? -99) < 8) return net.others.get(n.peer)?.name ?? null;
   return null;
 }
-// Tinsel checks in through the night
-const nightSaid = new Set<number>();
-function radioNight() {
-  if (tutor.active) return;
-  const lines: [number, string][] = [[NIGHT * 0.5, '절반 왔어요.'], [NIGHT * 0.85, '곧 새벽이에요!']];
-  lines.forEach(([at, text], i) => { if (nightT >= at && !nightSaid.has(i)) { nightSaid.add(i); say('틴슬', text, 3.5); } });
-}
 function poseSanta(dt: number) {
   if (!santa) return;
   const r = santa.root, a = santa.anim;
@@ -759,7 +842,7 @@ function tick(dt: number) {
   const focus = mode === 'play' ? (riding ? new THREE.Vector3(sleigh.x, sleigh.y, sleigh.z) : new THREE.Vector3(player.x, player.y, player.z)) : intro.focus(cam);
   moon.position.copy(focus).addScaledVector(MOON_DIR, 70); moon.target.position.copy(focus); moon.target.updateMatrixWorld();
   warm.position.set(focus.x, focus.y + 2.2, focus.z); warm.intensity = mode === 'play' && !riding ? 6 : 0;
-  view.update(T, cam); sky.update(T, cam, mode === 'play' ? Math.max(0, (nightT / NIGHT - 0.85) / 0.15) : 0);
+  view.update(T, cam); sky.update(T, cam, 0); tree.update(dt, T, cam);
   sound.update(dt, mode === 'play' && riding ? sleigh.speed : 0);
   if (composer) composer.render(); else renderer.render(scene, cam);
 }
@@ -786,7 +869,7 @@ window.__t = {
   intro: () => startIntro(),
   teach: (x?: number, z?: number, yaw = 0) => startPlay(x !== undefined ? { x, z: z!, yaw } : undefined, true),
   tutor: () => tutor,
-  wishes: () => wishes, board, bots,
+  wishes: () => wishes, board, bots, tree, ledger: (on?: boolean) => ledger(on), firework,
   kids: () => kids,
   player, sleigh, town, input, cam, renderer, scene,
   ready: () => !!santa,

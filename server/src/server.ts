@@ -17,13 +17,17 @@
  * Town rooms ("town1", "town2", ...) for "Too Many Santas": up to TOWN_MAX Santas share a village. Each client
  * relays its own state ('tp') and the room's host client relays its bot Santas ('bots'). The wish stars are shared:
  * the room state keeps one list of house indices, and the first Santa (or bot) to claim one gets it; a new star
- * lights at once somewhere else ('wish' message).
- *   town room state: { houses, wishes: number[] }
+ * lights at once somewhere else ('wish' message). The night never ends; every delivery counts toward the town's
+ * goal, and each goal reached hangs more on the town tree (kept in global state, so it is still there tomorrow).
+ *   town room state:   { houses, wishes: number[], log: [by, name, time][] (the last ten minutes) }
+ *   global state:      { tree_<roomId>: { lv, n, goal } }
+ *   user global state: { townTotal } - every delivery ever, which unlocks hats and scarves
+ *   weekly board 'town': deliveries this week (counted here on each claim, never sent by the client)
  */
 
-type BoardId = 'wins' | 'target' | 'raid' | 'stealth';
-const BOARDS: BoardId[] = ['wins', 'target', 'raid', 'stealth'];
-const LIMITS: Record<BoardId, number> = { wins: 3, target: 20000, raid: 50, stealth: 39999 }; // most a single game can add / score
+type BoardId = 'wins' | 'target' | 'raid' | 'stealth' | 'town';
+const BOARDS: BoardId[] = ['wins', 'target', 'raid', 'stealth', 'town'];
+const LIMITS: Record<BoardId, number> = { wins: 3, target: 20000, raid: 50, stealth: 39999, town: 0 }; // most a single game can add / score
 
 interface Entry { account: string; nickname: string; value: number; updatedAt: number }
 
@@ -66,6 +70,11 @@ function pickHouses(houses: number, taken: number[], n: number): number[] {
   }
   return out;
 }
+/** deliveries the town needs for the next tree level: more Santas (bots fill to eight), a bigger goal */
+export const goalFor = (users: number) => Math.max(40, Math.min(100, 36 + 4 * users));
+export interface Tree { lv: number; n: number; goal: number }
+const treeKey = (roomId: string) => `tree_${roomId}`;
+const LOG_MS = 10 * 60 * 1000;
 function townIn(): string {
   const roomId = inRoom();
   if (!isTown(roomId)) throw new Error('Not in a town.');
@@ -149,12 +158,51 @@ export class Server {
       const w: number[] = Array.isArray(s.wishes) ? s.wishes : [];
       if (!w.includes(h) || !(s.houses >= 10)) return false;
       let next = w.filter((v) => v !== h);
-      const want = wishWant((s.$users ?? []).length);
+      const users: string[] = s.$users ?? [];
+      const want = wishWant(users.length);
       if (next.length < want) next = next.concat(pickHouses(s.houses, [...next, h], want - next.length));
-      await $room.updateRoomState({ wishes: next });
-      await $room.broadcastToRoom('wish', { w: next, i: h, by, nm });
+      const now = Date.now();
+      const log = (Array.isArray(s.log) ? s.log : []).filter((e: any) => Array.isArray(e) && now - e[2] < LOG_MS).slice(-299);
+      log.push([by, nm, now]);
+      // the town goal: when it is reached the tree gets its next level and a new goal starts
+      const t = await this.tree(roomId);
+      let up = false;
+      t.n++;
+      if (t.n >= t.goal) { t.lv++; t.n = 0; t.goal = goalFor(Math.max(users.length, 1)); up = true; }
+      await $global.updateGlobalState({ [treeKey(roomId)]: t });
+      await $room.updateRoomState({ wishes: next, log });
+      await $room.broadcastToRoom('wish', { w: next, i: h, by, nm, g: t, up });
+      if (by === $sender.account) await this.counted(nm);
       return true;
     });
+  }
+
+  /** the town tree: level, deliveries toward the goal, the goal */
+  async tree(roomId: string): Promise<Tree> {
+    const g: any = await $global.getGlobalState([treeKey(roomId)]);
+    const t = g[treeKey(roomId)];
+    return t && t.goal > 0 ? { lv: t.lv | 0, n: t.n | 0, goal: t.goal | 0 } : { lv: 0, n: 0, goal: goalFor(1) };
+  }
+
+  /** a person's delivery: their total ever and this week's board */
+  async counted(name: string): Promise<void> {
+    const me: any = await $global.getMyState(['townTotal']);
+    await $global.updateMyState({ townTotal: (Number(me.townTotal) || 0) + 1 }, { returnState: false });
+    const c = coll('town');
+    await $lock(`board:${c}:${$sender.account}`, async () => {
+      const mine = await this.myEntry(c);
+      const nick = name.trim().slice(0, 12) || mine?.nickname || '산타';
+      await $global.addCollectionItem(c, { account: $sender.account, nickname: nick, value: (mine?.value ?? 0) + 1, updatedAt: Date.now() }, { id: $sender.account });
+    });
+  }
+
+  /** what the town ledger shows: the tree, who delivered in the last ten minutes, my total ever */
+  async townInfo(): Promise<{ tree: Tree; log: [string, string, number][]; total: number }> {
+    const roomId = townIn(), now = Date.now();
+    const s: any = await $room.getRoomState(['log']);
+    const log = (Array.isArray(s.log) ? s.log : []).filter((e: any) => Array.isArray(e) && now - e[2] < LOG_MS);
+    const me: any = await $global.getMyState(['townTotal']);
+    return { tree: await this.tree(roomId), log, total: Number(me.townTotal) || 0 };
   }
 
   async onRoomCreate(roomId: string) {
@@ -255,6 +303,7 @@ export class Server {
   /** add a game's result: wins add up, the other boards keep the best */
   async submitScore(board: BoardId, value: number, nickname: string): Promise<{ updated: boolean; entry: Entry }> {
     const b = checkBoard(board), name = checkName(nickname);
+    if (b === 'town') throw new Error('The town board counts deliveries by itself.');
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > LIMITS[b]) throw new Error('Invalid value.');
     const v = Math.round(value);
     const c = coll(b);

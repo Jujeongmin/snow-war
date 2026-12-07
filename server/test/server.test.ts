@@ -147,4 +147,31 @@ describe('Town', () => {
     await server.bots([{ b: 'b1', p: { x: 1 } }, { b: 'evil', p: {} }]);
     await server.bots('nope');
   });
+
+  test('deliveries fill the town goal, count for the person and the week', async (server) => {
+    await server.simulateJoin('town3', 'p');
+    server.connect({ account: 'p', roomId: 'town3' });
+    const start = await server.townInfo();
+    expect(start.tree.lv).toBe(0);
+    expect(start.tree.n).toBe(0);
+    expect(start.total).toBe(0);
+    const goal = start.tree.goal;
+    expect(goal).toBeGreaterThanOrEqual(40);
+    for (let k = 0; k < goal; k++) {
+      const w = await server.townWishes(80);
+      // every other one by a bot: bots count for the town but not for the person or the board
+      expect(await server.claim(w[0], k % 2 ? 'b1' : undefined, k % 2 ? 'Bot' : 'Pia')).toBe(true);
+    }
+    const after = await server.townInfo();
+    expect(after.tree.lv).toBe(1);
+    expect(after.tree.n).toBe(0);
+    expect(after.total).toBe(Math.ceil(goal / 2));
+    expect(after.log.length).toBe(goal);
+    const top = await server.getTop('town');
+    expect(top[0].nickname).toBe('Pia');
+    expect(top[0].value).toBe(Math.ceil(goal / 2));
+    let threw = 0;
+    try { await server.submitScore('town', 0, 'Pia'); } catch (e) { threw++; }
+    expect(threw).toBe(1);
+  });
 });

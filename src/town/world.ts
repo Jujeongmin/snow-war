@@ -41,6 +41,8 @@ export interface Town {
   /** cells of solids for fast lookup */
   grid: Map<number, Solid[]>;
   spawn: { x: number; z: number; yaw: number };
+  /** the town tree, in the back gardens of the middle block (seen over the roofs) */
+  plaza: { x: number; z: number; r: number };
 }
 
 export function rng(seed: number) {
@@ -135,13 +137,28 @@ export function makeTown(seed = 1224): Town {
     if (props.filter((p) => p.kind === 'snowman').length >= 14) break;
   }
 
+  // the town tree stands in the middle block's gardens: clear the pines and snowmen there, a solid core to bump into
+  // (the spot in the middle gardens furthest from any house, shed or woodpile)
+  const plaza = { x: 0, z: 0, r: 3.2 };
+  let bestGap = -1;
+  for (let x = -14; x <= 14; x += 0.5) for (let z = -2; z <= 2; z += 0.5) {
+    let gap = 1e9;
+    for (const q of solids) if (q.kind === 'wall' || (q.kind === 'box' && q.bottom === 0 && q.x1 - q.x0 > 1)) gap = Math.min(gap, Math.max(q.x0 - x, x - q.x1, q.z0 - z, z - q.z1, 0));
+    gap -= Math.abs(x) * 0.02; // (nearer the middle, all else equal)
+    if (gap > bestGap) { bestGap = gap; plaza.x = x; plaza.z = z; }
+  }
+  const clear = (x: number, z: number) => Math.hypot(x - plaza.x, z - plaza.z) > plaza.r + 2.2;
+  for (let k = props.length - 1; k >= 0; k--) if ((props[k].kind === 'pine' || props[k].kind === 'snowman') && !clear(props[k].x, props[k].z)) props.splice(k, 1);
+  for (let k = solids.length - 1; k >= 0; k--) { const q = solids[k]; if ((q.kind === 'trunk' || (q.kind === 'box' && q.y === 1.4 && q.x1 - q.x0 < 1)) && !clear((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2)) solids.splice(k, 1); }
+  solids.push({ x0: plaza.x - 1.6, x1: plaza.x + 1.6, z0: plaza.z - 1.6, z1: plaza.z + 1.6, y: 12, bottom: 0, kind: 'trunk' });
+
   const grid = new Map<number, Solid[]>();
   for (const s of solids) {
     for (let i = Math.floor(s.x0 / CELL); i <= Math.floor(s.x1 / CELL); i++) for (let j = Math.floor(s.z0 / CELL); j <= Math.floor(s.z1 / CELL); j++) {
       const k = key(i, j); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(s);
     }
   }
-  return { houses, solids, props, roads, half, grid, spawn: { x: 0, z: -23, yaw: 0 } };
+  return { houses, solids, props, roads, half, grid, spawn: { x: 0, z: -23, yaw: 0 }, plaza };
 }
 
 const EMPTY: Solid[] = [];

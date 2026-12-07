@@ -1,0 +1,163 @@
+// The town tree in the middle block: a big felt pine that the whole town decorates. Every delivery in the town adds
+// to the goal (board.ts); along the way lights come on one by one, and each goal reached (a level) hangs more baubles,
+// puts more presents underneath and makes the star on top shine brighter. The level is kept on the server, so the
+// tree a Santa comes back to tomorrow is the one the town left.
+//
+// The body is sculpted once from signed distances (clay.ts: smooth tiers with scalloped rims, snow on the top of each
+// rim, baked shade in the folds) a moment after load, so it never holds up the first frame.
+import * as THREE from 'three';
+import { Clay, surf, type D } from './clay.ts';
+import type { Tree } from './net.ts';
+
+const TIERS = 6;
+const LIGHTS_PER = 14, MAX_LIGHTS = 210, BAUBLES_PER = 6, MAX_BAUBLES = 84, MAX_GIFTS = 18;
+const LIGHT_COLS = [0xffd36a, 0xff6a5a, 0x7fd0ff, 0xb8ff8a, 0xffa6e0];
+const BAUBLE_COLS = [0xc8342c, 0xe0b040, 0x3a7fd0, 0xf2efe6, 0x8a4fc0, 0x2f8f58];
+const GIFT_COLS = [0xb8322a, 0x2f7d4a, 0xe2b04a, 0x3d6b8f, 0xf1e6cf, 0x8a5a9a];
+
+const tierR = (k: number) => 3.1 - k * 0.47, tierY = (k: number) => 1.15 + k * 1.42, tierH = (k: number) => 2.7 - k * 0.16;
+/** a cone tier with a wavy, scalloped rim (radius `r` at its base `y0`, tip `h` above) */
+function tier(k: number): D {
+  const r = tierR(k), y0 = tierY(k), h = tierH(k);
+  return (x, y, z) => {
+    const q = Math.hypot(x, z), a = Math.atan2(z, x);
+    const t = Math.min(1, Math.max(0, (y - y0) / h));
+    const rr = r * (1 - t) * (1 + 0.07 * Math.sin(a * (9 - k) + k * 1.7) * (1 - t)) + 0.05;
+    const side = (q - rr) * 0.9;
+    const bottom = y0 - 0.35 * (q / r) - y; // the underside lifts a little towards the rim
+    return Math.max(side, bottom, y - (y0 + h));
+  };
+}
+
+export class TownTree {
+  root = new THREE.Group();
+  private lights: THREE.InstancedMesh;
+  private baubles: THREE.InstancedMesh;
+  private gifts: THREE.InstancedMesh;
+  private star: THREE.Mesh;
+  private starM: THREE.MeshBasicMaterial;
+  private lightCols: THREE.Color[] = [];
+  private shown = { lights: 0, glow: 0 };
+  private want = { lights: 0, lv: 0 };
+  private flash = 0;
+  private c = new THREE.Color();
+
+  constructor(scene: THREE.Scene, x: number, z: number) {
+    this.root.position.set(x, 0, z);
+    scene.add(this.root);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    // lights and baubles sit on the tiers' surface; placed now from the same shapes the body is sculpted from
+    const tiers = Array.from({ length: TIERS }, (_, k) => k);
+    const R = (() => { let v = 7; return () => { v = (v * 16807) % 2147483647; return v / 2147483647; }; })();
+    const onSurface = (k: number, t: number, a: number, out: number) => {
+      const r = tierR(k), y0 = tierY(k), h = tierH(k), y = y0 + t * h;
+      const rr = r * (1 - t) * (1 + 0.07 * Math.sin(a * (9 - k) + k * 1.7) * (1 - t)) + 0.05 + out;
+      return p.set(Math.cos(a) * rr, y + 0.05, Math.sin(a) * rr);
+    };
+    const lightG = new THREE.SphereGeometry(0.12, 8, 6);
+    this.lights = new THREE.InstancedMesh(lightG, new THREE.MeshBasicMaterial({ toneMapped: false }), MAX_LIGHTS);
+    for (let i = 0; i < MAX_LIGHTS; i++) {
+      // a spiral garland: from the bottom tier round and up
+      const u = i / MAX_LIGHTS, k = Math.min(TIERS - 1, Math.floor(u * TIERS)), f = u * TIERS - k;
+      onSurface(k, 0.12 + f * 0.62, u * Math.PI * 2 * 9 + R() * 0.2, 0.06);
+      this.lights.setMatrixAt(i, m4.compose(p, q, s.setScalar(1)));
+      const col = new THREE.Color(LIGHT_COLS[i % LIGHT_COLS.length]).multiplyScalar(2.2);
+      this.lightCols.push(col); this.lights.setColorAt(i, col);
+    }
+    // (the order lights come on in: shuffled, so the first few are spread round the tree)
+    const order = Array.from({ length: MAX_LIGHTS }, (_, i) => i).sort(() => R() - 0.5);
+    const mats = order.map((i) => { const m = new THREE.Matrix4(); this.lights.getMatrixAt(i, m); return m; });
+    mats.forEach((m, j) => this.lights.setMatrixAt(j, m));
+    this.lightCols = order.map((i) => this.lightCols[i]);
+    this.lights.count = 0;
+    this.root.add(this.lights);
+
+    const bG = new THREE.SphereGeometry(0.2, 14, 10);
+    this.baubles = new THREE.InstancedMesh(bG, new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.15, emissive: 0x222018 }), MAX_BAUBLES);
+    for (let i = 0; i < MAX_BAUBLES; i++) {
+      const k = tiers[i % TIERS], a = R() * Math.PI * 2;
+      onSurface(k, 0.06 + R() * 0.35, a, 0.12);
+      p.y -= 0.12;
+      this.baubles.setMatrixAt(i, m4.compose(p, q, s.setScalar(0.8 + R() * 0.5)));
+      this.baubles.setColorAt(i, new THREE.Color(BAUBLE_COLS[i % BAUBLE_COLS.length]));
+    }
+    this.baubles.count = 0; this.baubles.castShadow = true;
+    this.root.add(this.baubles);
+
+    const gG = new THREE.BoxGeometry(1, 1, 1);
+    this.gifts = new THREE.InstancedMesh(gG, new THREE.MeshStandardMaterial({ roughness: 0.6 }), MAX_GIFTS);
+    for (let i = 0; i < MAX_GIFTS; i++) {
+      const a = (i / MAX_GIFTS) * Math.PI * 2 * 2.3 + R(), r = 3.3 + R() * 0.9 + (i % 3) * 0.25, w = 0.45 + R() * 0.45, hh = 0.35 + R() * 0.45;
+      p.set(Math.cos(a) * r, hh / 2, Math.sin(a) * r);
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 3);
+      this.gifts.setMatrixAt(i, m4.compose(p, q, s.set(w, hh, w * (0.7 + R() * 0.5))));
+      this.gifts.setColorAt(i, new THREE.Color(GIFT_COLS[i % GIFT_COLS.length]));
+    }
+    q.identity();
+    this.gifts.count = 0; this.gifts.castShadow = true;
+    this.root.add(this.gifts);
+
+    // the star: a fat five-point star, gold; it glows brighter with every level
+    const sh = new THREE.Shape();
+    for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.32 : 0.75; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+    const sg = new THREE.ExtrudeGeometry(sh, { depth: 0.18, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 2 });
+    sg.translate(0, 0, -0.09);
+    this.starM = new THREE.MeshBasicMaterial({ color: 0xc8a040, toneMapped: false });
+    this.star = new THREE.Mesh(sg, this.starM);
+    this.star.position.y = tierY(TIERS - 1) + tierH(TIERS - 1) + 0.55;
+    this.root.add(this.star);
+
+    // the body, a moment later
+    setTimeout(() => this.sculpt(), 400);
+  }
+
+  private sculpt() {
+    const c = new Clay([-3.6, -0.1, -3.6], [3.6, tierY(TIERS - 1) + tierH(TIERS - 1) + 0.3, 3.6], 0.11);
+    c.add((x, y, z) => Math.max(Math.hypot(x, z) - 0.5, -y, y - 2.2), 0x5a3a26, 0.05);
+    for (let k = 0; k < TIERS; k++) c.add(tier(k), 0x3c8a4e, 0.25);
+    // snow on the top of each rim: the tier lifted a hand's width, only out towards the edge
+    for (let k = 0; k < TIERS; k++) {
+      const t = tier(k), r = tierR(k), y0 = tierY(k);
+      c.paint((x, y, z) => Math.max(t(x, y - 0.22, z), 0.8 * r - Math.hypot(x, z) + (y - y0) * 0.5), 0xf4f6fa, 0.05);
+    }
+    const g = c.mesh([], 0.8);
+    const m = new THREE.Mesh(g, surf('felt', 0, 0.1));
+    m.castShadow = true; m.receiveShadow = true;
+    this.root.add(m);
+  }
+
+  /** the town's tree now; `up` when it just went up a level (flash) */
+  set(t: Tree, up = false) {
+    const frac = t.goal > 0 ? Math.min(1, t.n / t.goal) : 0;
+    this.want.lights = Math.min(MAX_LIGHTS, Math.floor((t.lv + frac) * LIGHTS_PER));
+    this.want.lv = t.lv;
+    this.baubles.count = Math.min(MAX_BAUBLES, t.lv * BAUBLES_PER);
+    this.gifts.count = Math.min(MAX_GIFTS, t.lv * 2);
+    if (up) this.flash = 1;
+  }
+
+  /** the star's height in the world, for fireworks */
+  get top() { return this.root.position.y + this.star.position.y; }
+
+  update(dt: number, time: number, cam: THREE.Camera) {
+    // lights come on one at a time
+    if (this.shown.lights < this.want.lights) this.shown.lights = Math.min(this.want.lights, this.shown.lights + dt * 20);
+    else this.shown.lights = this.want.lights;
+    const n = Math.floor(this.shown.lights);
+    if (this.lights.count !== n) this.lights.count = n;
+    // twinkle
+    for (let i = 0; i < n; i++) {
+      const tw = 0.55 + 0.45 * Math.sin(time * (1.3 + (i % 7) * 0.31) + i * 2.1);
+      this.lights.setColorAt(i, this.c.copy(this.lightCols[i]).multiplyScalar(tw + this.flash * 1.5));
+    }
+    if (this.lights.instanceColor) this.lights.instanceColor.needsUpdate = true;
+    // the star: dull gold until the first level, then brighter with each one, flaring on a new level
+    const g = Math.min(1, this.want.lv / 6);
+    this.shown.glow += (g - this.shown.glow) * Math.min(1, dt * 2);
+    const k = this.want.lv > 0 ? 1.2 + this.shown.glow * 1.6 + 0.25 * Math.sin(time * 2.2) : 0.75;
+    this.starM.color.setRGB(1.0 * k + this.flash * 2, 0.78 * k + this.flash * 1.6, 0.32 * k + this.flash);
+    // (the star faces the camera, turning a little: seen edge on it would be a sliver)
+    this.star.quaternion.copy(cam.quaternion); this.star.rotateZ(Math.sin(time * 0.8) * 0.12);
+    this.flash = Math.max(0, this.flash - dt * 0.7);
+  }
+}

@@ -7,7 +7,7 @@ import type { SantaRig } from '../santa/santa2.ts';
 import type { SantaMeshData } from '../santa/sdfSanta.ts';
 import { createAnimator, GROUND_Y } from '../santa/anim.ts';
 import type { Animator } from '../santa/anim.ts';
-import { optimizeSanta, furLod } from '../render/characters.ts';
+import { optimizeSanta, furLod, attachCosmetics } from '../render/characters.ts';
 import { CLOTH_RED } from '../santa/santa2.ts';
 import { Sleigh } from './sleigh.ts';
 import type { Town } from './world.ts';
@@ -72,7 +72,7 @@ function makeTag() {
   return { obj: sp, set };
 }
 
-interface Body { body: THREE.Group; rig: SantaRig; anim: Animator }
+interface Body { body: THREE.Group; rig: SantaRig; anim: Animator; /** hat and scarf it wears now, "h,s" */ looks?: string }
 
 class Avatar {
   root = new THREE.Group();
@@ -233,6 +233,8 @@ export class Crowd {
       }
     }
     if (!b) return;
+    const lk = `${cur.w?.[0] | 0},${cur.w?.[1] | 0}`;
+    if (b.looks !== lk) { b.looks = lk; attachCosmetics(b.body, { hat: cur.w?.[0] | 0, scarf: cur.w?.[1] | 0 }); }
     b.rig.setCloth(SUITS[(cur.c | 0) % SUITS.length].lin);
     const an = b.anim, ground = (cur.f & 1) !== 0;
     if (a.riding) { an.setSpeed(0); an.setAir(false); an.setSlide(true); an.setClimb(null); a.climbT = -1; }
