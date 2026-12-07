@@ -418,6 +418,7 @@ function card(keys: { k: string; t: string; tk?: string; btn?: string }[] | null
   if (!keys) { el.classList.add('hide'); return; }
   el.innerHTML = '';
   for (const k of keys) {
+    if (input.touch && k.tk === '') continue; // a keyboard-only control
     const row = document.createElement('div');
     const kb = document.createElement('kbd'); kb.textContent = input.touch ? (k.tk ?? k.k) : k.k;
     const tx = document.createElement('span'); tx.textContent = k.t;
@@ -531,11 +532,16 @@ function playStep(dt: number) {
   comboT = Math.max(0, comboT - dt); if (comboT <= 0) combo = 0;
   if (nightT >= NIGHT) { endNight(); return; }
   if (riding) {
-    // A/D swing the view (and so the sleigh); left alone, the view drifts back behind the sleigh
+    // A/D (stick left/right) swing the view and so the sleigh; W/S (stick up/down, Space/C too) climb and dive;
+    // Shift speeds up. Left alone, the view drifts back behind the sleigh.
     input.idle += dt;
     input.yaw -= input.mx * 1.8 * dt;
-    if (input.idle > 0.9 && Math.abs(input.mx) < 0.1) { let a = sleigh.yaw - input.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); input.yaw += a * Math.min(1, dt * 1.6); }
-    sleigh.update(dt, T, { yaw: input.yaw, pitch: input.pitch, fast: input.my > 0.3 || input.sprint, slow: input.my < -0.3, up: input.jumpHeld, down: input.downHeld });
+    if (input.idle > 0.9 && Math.abs(input.mx) < 0.1) {
+      let a = sleigh.yaw - input.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); input.yaw += a * Math.min(1, dt * 1.6);
+      input.pitch += (-0.3 - sleigh.pitch * 0.5 - input.pitch) * Math.min(1, dt * 1.2);
+    }
+    const climb = Math.max(-1, Math.min(1, input.my + (input.jumpHeld ? 1 : 0) - (input.downHeld ? 1 : 0)));
+    sleigh.update(dt, T, { yaw: input.yaw, pitch: input.pitch, fast: !input.touch && input.sprint, slow: false, climb });
     if (pr.has('drop')) {
       const gx = sleigh.x, gy = sleigh.y - 0.2, gz = sleigh.z, vy = sleigh.vy * 0.5 - 1;
       const as = assistDrop(gx, gy, gz, sleigh.vx * 0.92, vy, sleigh.vz * 0.92);

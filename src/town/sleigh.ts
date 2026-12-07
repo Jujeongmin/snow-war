@@ -202,7 +202,7 @@ export class Sleigh {
   /** Santa jumped off: fly on and away */
   leave() { this.state = 'leaving'; this.t = 0; }
 
-  update(dt: number, time: number, ctl: { yaw: number; pitch: number; fast: boolean; slow: boolean; up?: boolean; down?: boolean }) {
+  update(dt: number, time: number, ctl: { yaw: number; pitch: number; fast: boolean; slow: boolean; up?: boolean; down?: boolean; climb?: number }) {
     const P = new THREE.Vector3();
     if (this.state === 'coming') {
       this.t += dt / 1.25;
@@ -213,13 +213,15 @@ export class Sleigh {
       this.x = P.x; this.y = P.y; this.z = P.z; this.pitch = 0.2 * u;
       this.speed = 14;
     } else if (this.state === 'flying') {
-      // steer towards where the camera looks (A/D turn the view, so they steer too); the nose follows the view up and
-      // down around a level cruise, Space climbs and C dives on top of that
+      // steer towards where the camera looks (A/D turn the view, so they steer too). With `climb` (-1..1, W/S or the
+      // stick) the nose is level unless you climb or dive, and looking up or down only moves the camera; without it
+      // the nose follows the view and Space/C add to it
       let a = ctl.yaw - this.yaw; a = Math.atan2(Math.sin(a), Math.cos(a));
       const turn = Math.max(-2.1, Math.min(2.1, a * 3.4));
       this.yaw += turn * dt;
       this.roll += (-turn * 0.42 - this.roll) * Math.min(1, dt * 5);
-      const tp = Math.max(-0.6, Math.min(0.65, (ctl.pitch + 0.3) * 1.35 + (ctl.up ? 0.5 : 0) - (ctl.down ? 0.5 : 0)));
+      const tp = ctl.climb !== undefined ? Math.max(-0.6, Math.min(0.65, ctl.climb * 0.6))
+        : Math.max(-0.6, Math.min(0.65, (ctl.pitch + 0.3) * 1.35 + (ctl.up ? 0.5 : 0) - (ctl.down ? 0.5 : 0)));
       this.pitch += (tp - this.pitch) * Math.min(1, dt * 3.2);
       const target = ctl.fast ? 26 : ctl.slow ? 7 : 15;
       this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 1.6 : 2.4));
