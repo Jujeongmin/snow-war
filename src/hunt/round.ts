@@ -31,7 +31,7 @@ export class Round {
   /** per spot: seconds until it can be done again */
   readonly cool = new Map<number, number>();
   protected readonly rand: () => number;
-  protected readonly town: Town;
+  readonly town: Town;
   private readonly doors: { x: number; z: number }[];
   private readonly work = new Map<number, Work>();
   private readonly mind = new Map<number, BotMind>();
@@ -84,7 +84,7 @@ export class Round {
     return best;
   }
 
-  protected emit(kind: SoundEvent['kind'], b: Body, loud: number) { this.sounds.push({ kind, x: b.x, z: b.z, loud, t: this.time, src: b.slot }); }
+  emit(kind: SoundEvent['kind'], b: Body, loud: number) { this.sounds.push({ kind, x: b.x, z: b.z, loud, t: this.time, src: b.slot }); }
 
   private stepSanta(b: Body, inp: SantaInput, dt: number) {
     if (inp.act) {

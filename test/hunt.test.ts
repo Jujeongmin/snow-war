@@ -1,7 +1,9 @@
 // Real Santa Hunt rules, headless: head counts, sounds and hearing, the round, kid tools, the snowman jail, the
 // answer-free view and the AI kid. (ONLY=<part of a name>: just the tests whose name has it)
 import assert from 'node:assert/strict';
-import { BOTS, METER_GOAL, MISSIONS, ROUND_SEC, STAR_SEC, kidSlots, santaCount } from '../src/hunt/rules.ts';
+import { BOTS, CAROL_COOLDOWN, CAROL_RADIUS, METER_GOAL, MISSIONS, ROUND_SEC, SNOWBALLS, STAR_SEC, TRAPS_PER_KID, WRONG_HIT_COOLDOWN, kidSlots, santaCount } from '../src/hunt/rules.ts';
+import { checkTraps, judgeCarol, placeTrap, refill, startCarol, throwAt, tickKid, type Kid, type Trap } from '../src/hunt/tools.ts';
+import { pileSpot } from '../src/hunt/jail.ts';
 import { hear } from '../src/hunt/sound.ts';
 import { Round } from '../src/hunt/round.ts';
 import { makeTown, rng } from '../src/town/world.ts';
@@ -85,6 +87,68 @@ test('all santas leaving ends as fled', () => {
   const r = new Round(town, 2, 7);
   r.leave(r.santaSlots[0]); r.step(0.1, new Map()); assert.equal(r.outcome, null);
   r.leave(r.santaSlots[1]); r.step(0.1, new Map()); assert.equal(r.outcome, 'fled');
+});
+
+// ------------------------------------------------------------------ Task 4: kid tools
+const kidAt = (x: number, z: number, o: Partial<Kid> = {}): Kid => ({ id: 0, x, z, balls: SNOWBALLS, cooldown: 0, traps: TRAPS_PER_KID, carolCd: 0, human: true, ...o });
+const aBot = (r: Round) => r.bodies.find((b) => !r.isSanta(b.slot))!;
+test('snowball on the real santa catches', () => {
+  const r = new Round(town, 2, 8); const s = r.bodies[r.santaSlots[0]]; const k = kidAt(s.x + 3, s.z);
+  assert.equal(throwAt(r, k, s.slot), 'caught');
+  assert.ok(s.jailed); assert.equal(k.balls, SNOWBALLS - 1);
+});
+test('snowball on a bot costs a cooldown and makes it grumble', () => {
+  const r = new Round(town, 1, 8); const b = aBot(r); const k = kidAt(b.x + 3, b.z);
+  assert.equal(throwAt(r, k, b.slot), 'bot');
+  assert.equal(k.cooldown, WRONG_HIT_COOLDOWN);
+  assert.ok(r.sounds.some((e) => e.kind === 'grumble' && e.src === b.slot));
+  assert.ok(!b.jailed);
+});
+test('throw during cooldown is ignored', () => {
+  const r = new Round(town, 1, 8); const b = aBot(r); const k = kidAt(b.x + 3, b.z);
+  throwAt(r, k, b.slot); const left = k.balls;
+  assert.equal(throwAt(r, k, b.slot), 'ignored'); assert.equal(k.balls, left);
+  tickKid(k, WRONG_HIT_COOLDOWN + 0.01); assert.equal(throwAt(r, k, b.slot), 'bot');
+});
+test('no snowballs or out of range, no throw', () => {
+  const r = new Round(town, 1, 8); const s = r.bodies[r.santaSlots[0]];
+  assert.equal(throwAt(r, kidAt(s.x + 3, s.z, { balls: 0 }), s.slot), 'ignored');
+  assert.equal(throwAt(r, kidAt(s.x + 30, s.z), s.slot), 'ignored');
+  assert.ok(!s.jailed);
+});
+test('refill only at the pile', () => {
+  const r = new Round(town, 1, 8); const p = pileSpot(town);
+  const far = kidAt(p.x + 20, p.z, { balls: 0 }); refill(r, far); assert.equal(far.balls, 0);
+  const at = kidAt(p.x + 1, p.z, { balls: 0 }); refill(r, at); assert.equal(at.balls, SNOWBALLS);
+});
+test('traps ring only for the real santa', () => {
+  const r = new Round(town, 1, 9); const b = aBot(r), s = r.bodies[r.santaSlots[0]]; const traps: Trap[] = [];
+  const k = kidAt(b.x, b.z); assert.ok(placeTrap(r, k, traps)); assert.equal(k.traps, TRAPS_PER_KID - 1);
+  r.sounds = []; checkTraps(r, traps);
+  assert.equal(traps.length, 1); assert.ok(!r.sounds.some((e) => e.kind === 'trap'));
+  Object.assign(s, { x: traps[0].x + 0.5, z: traps[0].z }); checkTraps(r, traps);
+  assert.equal(traps.length, 0); assert.ok(r.sounds.some((e) => e.kind === 'trap' && e.loud === 0.7));
+});
+test('a kid runs out of traps', () => {
+  const r = new Round(town, 1, 9); const k = kidAt(0, 0); const traps: Trap[] = [];
+  for (let i = 0; i < TRAPS_PER_KID; i++) assert.ok(placeTrap(r, k, traps));
+  assert.ok(!placeTrap(r, k, traps)); assert.equal(traps.length, TRAPS_PER_KID);
+});
+test('carol: bots always on beat, a santa who misses is heard', () => {
+  const r = new Round(town, 1, 10); const s = r.bodies[r.santaSlots[0]]; const k = kidAt(s.x + 2, s.z);
+  const c = startCarol(r, k)!; assert.ok(c); assert.equal(c.beats.length, 4); assert.equal(k.carolCd, CAROL_COOLDOWN);
+  assert.equal(startCarol(r, k), null); // still cooling down
+  r.sounds = [];
+  assert.deepEqual(judgeCarol(r, c, new Map()), [s.slot]);
+  assert.equal(r.sounds.filter((e) => e.kind === 'carolOff').length, 4);
+  r.sounds = [];
+  assert.deepEqual(judgeCarol(r, c, new Map([[s.slot, c.beats.map((t) => t + 0.1)]])), []);
+  assert.equal(r.sounds.length, 0);
+});
+test('carol does not reach a santa out of range', () => {
+  const r = new Round(town, 1, 10); const s = r.bodies[r.santaSlots[0]];
+  const c = startCarol(r, kidAt(s.x + CAROL_RADIUS + 5, s.z))!;
+  assert.deepEqual(judgeCarol(r, c, new Map()), []);
 });
 
 console.log(`\n${pass} passed`);
