@@ -47,6 +47,7 @@
     #coach img { width: 40px; height: 40px; flex: none; margin-left: -6px; }
     #coach b { color: #7a1f16; } #coach small { color: #5a3f24; margin-left: 4px; white-space: nowrap; }
     #coach kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: #f4ead2; color: #2b2016; font: 900 12px "Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK KR", "Noto Sans JP", system-ui, sans-serif; box-shadow: 0 2px 0 #7d5a34; vertical-align: 1px; }
+    #coach .s { display: inline-block; } /* one sentence stays on its line; the next drops down whole */
     #coach .tk { display: inline-block; padding: 0 8px; border-radius: 999px; background: #2f6b3a; color: #fff; font-size: 13px; }
     @media (max-width: 640px) { #coach { top: 84px; font-size: 13px; border-left-width: 60px; padding: 5px 8px 5px 0; background-size: calc(100% - 76px) calc(100% - 20px); background-position: 60px 10px; } #coach img { width: 32px; height: 32px; } }
     /* line breaking per language (html lang is set by i18n.ts): Korean keeps words whole, Japanese breaks between

@@ -495,6 +495,8 @@ const TIPS: Tip[] = [
     text: () => W.tip.jump(input.touch, KEY) },
 ];
 let tipOn: Tip | null = null, tipT = 0, coachHtml = '';
+/** wrap each sentence so a line breaks between sentences, not in the middle of one (the second goes down whole) */
+const sentences = (h: string) => h.replace(/(.+?[.!?。！？])(\s+|$)/g, '<span class="s">$1</span> ');
 function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
   const me = bodies[realSlot];
   kidNear = kids.some((k) => Math.hypot(k.x - me.x, k.z - me.z) < 12);
@@ -510,7 +512,7 @@ function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
   }
   const key = icon + '|' + html; if (key === coachHtml) return; coachHtml = key; // touch the DOM only on change
   const el = $('coach'); el.classList.toggle('show', !!html);
-  el.innerHTML = html ? (icon ? `<img src="/ui/hunt/${icon}.webp" alt="">` : '') + `<span>${html}</span>` : '';
+  el.innerHTML = html ? (icon ? `<img src="/ui/hunt/${icon}.webp" alt="">` : '') + `<span>${sentences(html)}</span>` : '';
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
 }
 
