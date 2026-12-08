@@ -1,7 +1,7 @@
 // The full-screen mission window. Opening a mission covers the town with a kraft-paper board and mounts that mission's
 // minigame on it; the town simulation keeps running underneath. Each minigame reports one result per step through
 // ctx.step(ok); the host keeps the steps done per spot for KEEP_SEC so a santa who walks off can pick it up again.
-// While paused (a carol over the window) the minigame neither updates nor takes input. frost (0..1) frosts the edges
+// While paused the minigame neither updates nor takes input (the page no longer pauses it: a freeze keeps it working). frost (0..1) frosts the edges
 // when a kid is close, without saying from where.
 import type * as THREE from 'three';
 import type { MissionKind } from '../rules.ts';

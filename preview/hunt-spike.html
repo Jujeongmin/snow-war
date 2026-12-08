@@ -23,19 +23,6 @@
     body.touch #tAgain.show { display: flex; }
     body:not(.touch) #tb, body:not(.touch) #stick { display: none; }
     @media (max-width: 640px) { #dbg { top: auto; bottom: 230px; right: 8px; font-size: 10px; } #hud { font-size: 13px; } }
-    #carol { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: calc(100vw - 24px); box-sizing: border-box; bottom: 96px; display: none; align-items: center; gap: 10px; padding: 18px 22px 12px 16px; background: url(/ui/town/paper.webp) center / 100% 100% no-repeat; filter: drop-shadow(0 6px 6px rgba(0,0,0,.45)); pointer-events: none; }
-    #carol.show { display: flex; animation: carolIn .25s ease-out; }
-    @keyframes carolIn { from { transform: translateY(16px) rotate(-2deg); opacity: 0; } }
-    #carol img { width: 58px; height: 58px; margin-right: 2px; transform: rotate(-8deg); }
-    #carol .say { position: absolute; left: 0; right: 0; bottom: calc(100% + 2px); padding: 0 6px; text-align: center; font: 900 15px "Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK KR", "Noto Sans JP", system-ui, sans-serif; color: #fff; text-shadow: 0 2px 0 #7a2a20, 0 0 6px rgba(0,0,0,.6); }
-    #carol .beat { position: relative; width: 46px; height: 46px; background: url(/ui/town/felt-cream.webp) center / contain no-repeat; display: flex; align-items: center; justify-content: center; font: 900 13px "Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK KR", "Noto Sans JP", system-ui, sans-serif; color: #2b2420; transition: transform .1s; }
-    #carol .beat i { position: absolute; inset: -2px; border: 4px solid #e0b245; border-radius: 50%; box-shadow: 0 0 6px rgba(224,178,69,.7); }
-    #carol .beat.now { transform: scale(1.12); }
-    #carol .beat.now i { border-color: #fff4c2; }
-    #carol .beat.hit { background-image: url(/ui/town/felt-green.webp); color: #fff; }
-    #carol .beat.miss { background-image: url(/ui/town/felt-red.webp); color: #fff; }
-    #carol .beat.hit::after { content: var(--hit); } #carol .beat.miss::after { content: var(--miss); font-size: 11px; } /* words set from i18n.ts */
-    @media (max-width: 640px) { #carol { bottom: auto; top: 112px; } }
     /* coach tag: a kraft gift tag on a string, 9-sliced so the string and hole never stretch. A flat kraft fill sits
        under the middle slice so a fractional scale never shows a seam (nine-slice checklist) */
     #coach { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; top: 12px; display: none; align-items: center; gap: 10px; max-width: min(600px, calc(100vw - 24px)); min-height: 52px; box-sizing: border-box; padding: 6px 12px 6px 2px;
@@ -53,16 +40,19 @@
     /* line breaking per language (html lang is set by i18n.ts): Korean keeps words whole, Japanese breaks between
        phrases, English between words; pretty wrapping avoids a lone word on the last line. Long tokens still break
        rather than overflow the tag */
-    #coach span, #carol .say, #msg, .tbtn { text-wrap: pretty; }
-    :lang(ko) #coach span, :lang(ko) #carol .say, :lang(ko) #msg { word-break: keep-all; overflow-wrap: anywhere; }
-    :lang(ja) #coach span, :lang(ja) #carol .say, :lang(ja) #msg { word-break: auto-phrase; line-break: strict; overflow-wrap: anywhere; }
-    :lang(en) #coach span, :lang(en) #carol .say, :lang(en) #msg { overflow-wrap: break-word; hyphens: auto; }
-    #carol .say kbd { display: inline-flex; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: #f4ead2; color: #2b2016; font-size: 12px; align-items: center; justify-content: center; text-shadow: none; box-shadow: 0 2px 0 #7d5a34; }
-    /* the mission window (#mg, built by src/hunt/minigame/host.ts) covers the town; a carol's beat bar and the ho-ho
-       button sit above it, the walk stick and jump hide */
-    #carol { z-index: 30; }
+    #coach span, #msg, .tbtn { text-wrap: pretty; }
+    :lang(ko) #coach span, :lang(ko) #msg { word-break: keep-all; overflow-wrap: anywhere; }
+    :lang(ja) #coach span, :lang(ja) #msg { word-break: auto-phrase; line-break: strict; overflow-wrap: anywhere; }
+    :lang(en) #coach span, :lang(en) #msg { overflow-wrap: break-word; hyphens: auto; }
+    /* a freeze whistle: frost creeps in from the edges while I am frozen, over the town and the mission window alike
+       (no words: the frost and the quiet say it) */
+    #freeze { position: fixed; inset: 0; z-index: 25; pointer-events: none; opacity: 0; transition: opacity .3s;
+      background: radial-gradient(ellipse at center, transparent 50%, rgba(214,236,255,.5) 78%, rgba(240,250,255,.9) 100%);
+      box-shadow: inset 0 0 60px 18px rgba(235,248,255,.75); }
+    body.frozen #freeze { opacity: 1; }
+    /* the mission window (#mg, built by src/hunt/minigame/host.ts) covers the town; the walk stick and jump hide */
     body.mg #stick, body.mg #tJump, body.mg #hud, body.mg #coach { display: none; }
-    body.mg #tb { z-index: 30; } body.mg #tAct { display: none; } body.mg.carol #tAct { display: flex; }
+    body.mg #tb { z-index: 30; } body.mg #tAct { display: none; }
   </style>
 </head>
 <body>
@@ -70,7 +60,7 @@
   <div id="hud"></div>
   <div id="dbg"></div>
   <div id="msg"></div>
-  <div id="carol"><div class="say"></div><img src="/ui/hunt/t-carol.webp" alt="" /><div class="beat"><i></i></div><div class="beat"><i></i></div><div class="beat"><i></i></div><div class="beat"><i></i></div></div>
+  <div id="freeze"></div>
   <div id="coach"></div>
   <div id="stick" class="home"><i></i></div>
   <div id="tb"><div class="tbtn" id="tJump"></div><div class="tbtn" id="tAct"></div></div>

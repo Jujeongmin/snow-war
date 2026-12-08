@@ -24,17 +24,16 @@ interface Words {
   mission: Record<MissionKey, string>;
   loud: [string, string, string];
   hud: (min: number, sec: string, meter: number) => string;
-  btn: { jump: string; act: string; hoho: string; again: string };
-  beatHit: string; beatMiss: string;
-  carolSay: string; missed: string; found: string; wasBot: string;
-  carolBar: (touch: boolean, key: K) => string;
+  btn: { jump: string; act: string; again: string };
+  /** the kid's speech bubble as it blows the freeze whistle */
+  whistleSay: string; missed: string; found: string; wasBot: string;
   doing: (name: string, loud: string) => string;
   star: string;
   meterFull: (act: string) => string;
   near: (act: string, name: string) => string;
   meta: (loud: string, pts: number) => string;
   act: (touch: boolean, key: K) => string;
-  tip: { goal: string; move: (touch: boolean, key: K) => string; find: string; loud: string; kid: string; run: (touch: boolean, key: K) => string; jump: (touch: boolean, key: K) => string };
+  tip: { freeze: string; goal: string; move: (touch: boolean, key: K) => string; find: string; loud: string; kid: string; run: (touch: boolean, key: K) => string; jump: (touch: boolean, key: K) => string };
   caught: (sec: number) => string; win: string; timeout: string; againKey: string;
   click: string;
   /** the mission window's close button, read aloud only */
@@ -46,10 +45,8 @@ const ko: Words = {
   mission: { list: '착한 아이 명단 확인', wrap: '선물 포장', stocking: '양말 채우기', chimney: '굴뚝 점검', sleigh: '썰매 정비', reindeer: '순록 돌보기', tree: '트리 장식' },
   loud: ['작음', '중간', '큼'],
   hud: (m, s, g) => `남은 시간 ${m}:${s}\n선물 게이지 ${g}/100`,
-  btn: { jump: '점프', act: '임무', hoho: '호호', again: '다시' },
-  beatHit: '호!', beatMiss: '삐끗',
-  carolSay: '다 같이 캐럴~!', missed: '빗나갔다!', found: '찾았다!', wasBot: '앗, 봇이었네…',
-  carolBar: (t, k) => t ? '박자에 맞춰 <b class="tk">호호</b>!' : `박자에 맞춰 ${k('E')}로 호호!`,
+  btn: { jump: '점프', act: '임무', again: '다시' },
+  whistleSay: '얼음!', missed: '빗나갔다!', found: '찾았다!', wasBot: '앗, 봇이었네…',
   doing: (n, l) => `<b>${n}</b> 하는 중… 소리 ${l}`,
   star: '별을 다는 중… 끝까지 버텨요!',
   meterFull: (a) => `선물 게이지 가득! <b>광장 트리</b>에서 ${a} 눌러 별을 달아요.`,
@@ -57,6 +54,7 @@ const ko: Words = {
   meta: (l, p) => `소리 ${l} · +${p}`,
   act: (t, k) => t ? '<b class="tk">임무</b> 버튼을' : `${k('E')}를`,
   tip: {
+    freeze: '얼음! 땡 소리가 날 때까지 가만히 있어요.',
     goal: '나는 <b>진짜 산타</b>! 봇 산타들 틈에 섞여서 선물 임무를 하세요. 꼬마에게 들키면 끝이에요.',
     move: (t, k) => t ? '화면 왼쪽을 끌어서 걸어요. 오른쪽을 끌면 둘러봐요.' : `${k('W')}${k('A')}${k('S')}${k('D')}로 걸어요. 화면을 ${k('클릭')}하면 마우스로 둘러봐요.`,
     find: '땅에 빛나는 <b>노란 고리</b>가 임무 자리예요. 다른 산타들처럼 천천히 가 보세요.',
@@ -75,10 +73,8 @@ const en: Words = {
   mission: { list: 'Check the Nice List', wrap: 'Wrap a Gift', stocking: 'Fill a Stocking', chimney: 'Check the Chimney', sleigh: 'Fix the Sleigh', reindeer: 'Tend the Reindeer', tree: 'Trim the Tree' },
   loud: ['quiet', 'medium', 'loud'],
   hud: (m, s, g) => `Time left ${m}:${s}\nGift meter ${g}/100`,
-  btn: { jump: 'Jump', act: 'Do it', hoho: 'Ho ho', again: 'Again' },
-  beatHit: 'Ho!', beatMiss: 'Oops',
-  carolSay: 'Sing along, everyone!', missed: 'Missed!', found: 'Got you!', wasBot: 'Oops, just a bot…',
-  carolBar: (t, k) => t ? 'Tap <b class="tk">Ho ho</b> on the beat!' : `Press ${k('E')} on the beat!`,
+  btn: { jump: 'Jump', act: 'Do it', again: 'Again' },
+  whistleSay: 'Freeze!', missed: 'Missed!', found: 'Got you!', wasBot: 'Oops, just a bot…',
   doing: (n, l) => `<b>${n}</b>… sound: ${l}`,
   star: 'Hanging the star… hold on!',
   meterFull: (a) => `Gift meter full! Press ${a} at the <b>town tree</b> to hang the star.`,
@@ -86,6 +82,7 @@ const en: Words = {
   meta: (l, p) => `sound: ${l} · +${p}`,
   act: (t, k) => t ? 'the <b class="tk">Do it</b> button' : k('E'),
   tip: {
+    freeze: 'Freeze! Stay still until the double whistle.',
     goal: 'You are the <b>real Santa</b>! Blend in with the bot Santas and do gift jobs. If a kid spots you, it’s over.',
     move: (t, k) => t ? 'Drag the left side of the screen to walk. Drag the right side to look around.' : `Walk with ${k('W')}${k('A')}${k('S')}${k('D')}. ${k('Click')} the screen to look around with the mouse.`,
     find: 'The glowing <b>yellow rings</b> on the ground are gift jobs. Stroll over like the other Santas.',
@@ -104,10 +101,8 @@ const ja: Words = {
   mission: { list: 'よい子リストの確認', wrap: 'プレゼント包み', stocking: '靴下につめる', chimney: 'えんとつ点検', sleigh: 'ソリの整備', reindeer: 'トナカイのお世話', tree: 'ツリーの飾りつけ' },
   loud: ['小', '中', '大'],
   hud: (m, s, g) => `残り時間 ${m}:${s}\nプレゼントゲージ ${g}/100`,
-  btn: { jump: 'ジャンプ', act: 'お仕事', hoho: 'ホーホー', again: 'もう一度' },
-  beatHit: 'ホー！', beatMiss: 'ずれ',
-  carolSay: 'みんなでキャロル～！', missed: 'はずれた！', found: 'みつけた！', wasBot: 'あっ、ボットだった…',
-  carolBar: (t, k) => t ? 'リズムに合わせて<b class="tk">ホーホー</b>！' : `リズムに合わせて${k('E')}でホーホー！`,
+  btn: { jump: 'ジャンプ', act: 'お仕事', again: 'もう一度' },
+  whistleSay: 'こおり！', missed: 'はずれた！', found: 'みつけた！', wasBot: 'あっ、ボットだった…',
   doing: (n, l) => `<b>${n}</b>中… 音：${l}`,
   star: '星をかざっています… がんばって！',
   meterFull: (a) => `ゲージ満タン！<b>広場のツリー</b>で${a}押して星をかざろう。`,
@@ -115,6 +110,7 @@ const ja: Words = {
   meta: (l, p) => `音：${l} · +${p}`,
   act: (t, k) => t ? '<b class="tk">お仕事</b>ボタンを' : `${k('E')}を`,
   tip: {
+    freeze: 'こおり！ピピッと鳴るまで動かないで。',
     goal: 'あなたは<b>本物のサンタ</b>！ボットのサンタにまぎれてプレゼントのお仕事をしよう。子どもに見つかったらおしまい。',
     move: (t, k) => t ? '画面の左側をドラッグして歩こう。右側をドラッグすると見回せるよ。' : `${k('W')}${k('A')}${k('S')}${k('D')}で歩こう。画面を${k('クリック')}するとマウスで見回せるよ。`,
     find: '地面に光る<b>黄色い輪</b>がお仕事の場所。ほかのサンタのようにゆっくり行ってみよう。',
