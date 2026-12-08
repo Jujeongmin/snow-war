@@ -16,6 +16,8 @@ import { makeKid, preloadKids, KidAnim } from '../src/hunt/char/kid.ts';
 import { attachSongbook } from '../src/hunt/char/songbook.ts';
 import { hoho, poseHoho, Notes, type Hoho } from '../src/hunt/carol-fx.ts';
 import { T as W, loudWord, applyLang, FONT } from '../src/hunt/i18n.ts';
+import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
+import { TownTree } from '../src/town/tree.ts';
 applyLang();
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -39,7 +41,18 @@ const moon = new THREE.DirectionalLight(0xbcd0ff, 1.5); moon.position.set(-30, 5
 const sky = buildSky(scene, { snow: 3000 });
 const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const STEP = 0.02; let SCALE = 0.55;
-const santaData = await loadSantaData(STEP);
+// a coarse copy of the body for santas further than LOD_FAR: same bones and attributes, about a fifth of the
+// triangles. At that distance a santa is a few dozen pixels tall and the two look the same.
+const LO_STEP = 0.045, LOD_FAR = 12;
+const [santaData, santaLo] = await Promise.all([loadSantaData(STEP), loadSantaData(LO_STEP)]);
+/** the body's base (non-shell) skinned mesh */
+const baseOf = (body: THREE.Object3D) => {
+  let m: THREE.SkinnedMesh | null = null;
+  body.traverse((o) => { if (!m && (o as THREE.SkinnedMesh).isSkinnedMesh && !((o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry).isInstancedBufferGeometry) m = o as THREE.SkinnedMesh; });
+  if (!m) throw new Error('plush santa has no base mesh'); return m as THREE.SkinnedMesh;
+};
+// built once only to get its geometry (shared by every far santa, never disposed); the rest of this body is dropped
+const loGeo = santaLo ? baseOf(buildPlushSanta(LO_STEP, env, 'rest', santaLo)).geometry : null;
 /** the real plush Santa, the same for every body (bots and you), built once per body and reused across rounds */
 function plushSanta() {
   const body = buildPlushSanta(STEP, env, 'rest', santaData); optimizeSanta(body);
@@ -47,7 +60,8 @@ function plushSanta() {
   body.scale.setScalar(SCALE); body.position.y = -GROUND_Y * SCALE;
   body.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = false; });
   const root = new THREE.Group(); root.add(body); scene.add(root);
-  return { root, body, anim: createAnimator(body) };
+  const base = baseOf(body);
+  return { root, body, anim: createAnimator(body), base, hiGeo: base.geometry };
 }
 const plushPool: ReturnType<typeof plushSanta>[] = [];
 preloadKids();
@@ -127,6 +141,19 @@ function addSpot(kind: MK, x: number, z: number, y?: number) {
   const p = town.plaza; addSpot('tree', p.x + p.r + 1.2, p.z);
 }
 const treeSpot = spots.find((s) => s.kind === 'tree')!;
+// the things at the sleigh and reindeer jobs, parked at the kerb on the far side of the ring from the road's middle
+const deer: Deer[] = [];
+for (const s of spots) {
+  if (s.kind !== 'sleigh' && s.kind !== 'reindeer') continue;
+  const vx = LINES.find((c) => Math.abs(s.x - c) <= 4), hz = LINES.find((c) => Math.abs(s.z - c) <= 4);
+  const [ox, oz] = vx !== undefined ? [Math.sign(s.x - vx) || 1, 0] : [0, Math.sign(s.z - (hz ?? s.z)) || 1];
+  if (s.kind === 'sleigh') placeSleigh(scene, town, s.x, s.z, ox, oz);
+  else deer.push(placeReindeer(scene, town, s.x, s.z, ox, oz, deer.length === 0));
+}
+// the town tree in the plaza: its lights and baubles grow with the gift meter, the star lights up when it is hung
+const tree = new TownTree(scene, town.plaza.x, town.plaza.z); tree.starLit = false;
+let treeAt = -1;
+function treeShow(up = false) { tree.set({ lv: Math.floor(meter / 20), n: meter % 20, goal: 20 }, up); treeAt = meter; }
 const botSpots = spots.filter((s) => s.ground && s.kind !== 'tree');
 
 // ------------------------------------------------------------------ characters
@@ -245,7 +272,7 @@ function reset() {
   for (const b of balls) scene.remove(b.m);
   for (const c of carols) c.by.anim.setSinging(false);
   bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; carols.length = 0; notes.clear();
-  T = 0; meter = 0; outcome = ''; act = null; starT = 0; $('msg').textContent = ''; $('tAgain').classList.remove('show');
+  T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; act = null; starT = 0; $('msg').textContent = ''; $('tAgain').classList.remove('show');
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
     const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe'); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);
@@ -468,7 +495,7 @@ function frame(now: number) {
       if (act.t >= MIS[act.s.kind].sec) { meter = Math.min(100, meter + MIS[act.s.kind].pts); act.s.cool = 20; act = null; missionsDone++; }
     }
     const atTree = meter >= 100 && holding && Math.hypot(treeSpot.x - me.x, treeSpot.z - me.z) < 2;
-    if (atTree) { starT += dt; if (Math.floor(starT) !== Math.floor(starT - dt)) emit('tree', me, 0.95); if (starT >= 5) { outcome = 'win'; play('star', me.x, me.y + 3, me.z, 1); } } else starT = 0;
+    if (atTree) { starT += dt; if (Math.floor(starT) !== Math.floor(starT - dt)) emit('tree', me, 0.95); if (starT >= 5) { outcome = 'win'; play('star', me.x, me.y + 3, me.z, 1); tree.starLit = true; tree.set({ lv: 6, n: 0, goal: 20 }, true); } } else starT = 0;
     for (const s of spots) s.cool -= dt;
     for (const b of bodies) if (!b.real) stepBot(b, dt);
     for (const e of events) for (const k of kids) hear(k, e);
@@ -485,10 +512,14 @@ function frame(now: number) {
     const d = cam.position.distanceTo(b.mesh.position);
     if (b.real) { b.anim.setSpeed(player.ground ? Math.hypot(player.vx, player.vz) / SCALE * 0.42 : 0); b.anim.setAir(!player.ground && !player.mantle, player.vy); b.anim.setSlide(player.sliding); b.anim.setClimb(player.mantle ? Math.min(1, player.mantle.t / 0.65) : null); }
     else b.anim.setSpeed(b.speed / SCALE * 0.42);
-    b.anim.update(dt); furLod(b.body, d, false);
+    // fur: full on my own santa (always close to the camera), lighter on the others and off once they are far
+    b.anim.update(dt); furLod(b.body, b.real ? d : Math.max(d, 4.5), !b.real || input.touch);
+    if (loGeo) { const pl = plushPool[b.slot], far = d > LOD_FAR, g = far ? loGeo : pl.hiGeo; if (pl.base.geometry !== g) pl.base.geometry = g; if (far) pl.body.userData.rig.shells.visible = false; }
     if (b.hoho && !poseHoho(b.hoho, b.body, -GROUND_Y * SCALE, dt)) b.hoho = null;
   }
   notes.update(dt);
+  if (meter !== treeAt) treeShow(Math.floor(meter / 20) > Math.floor(Math.max(0, treeAt) / 20));
+  tree.update(dt, T, cam); for (const d of deer) stepDeer(d, dt);
   carolUi();
   for (const k of kids) {
     k.mesh.position.set(k.x, k.y, k.z); k.mesh.rotation.y = k.yaw; k.anim.update(dt, k.stun > 0 ? 0 : k.spd, k.stun > 0);

@@ -10,7 +10,7 @@ const gold = new THREE.MeshStandardMaterial({ color: 0xd9a43a, metalness: 0.85, 
 
 /** a felt reindeer: deep chest and a white ruff, slim jointed legs, a long head with a soft muzzle, branching antlers,
  *  a red collar of bells and a saddle pad. Legs pivot at shoulder/hip and knee so it can gallop through the air. */
-function reindeer(nose: boolean) {
+export function reindeer(nose: boolean) {
   const g = new THREE.Group();
   const fur = felt(0x7a4a2c), light = felt(0xe6d2b0), cream = felt(0xf3ead8, 1), dark = felt(0x24160f, 0.3), bone = felt(0xd9c49c, 0.4);
   const red = felt(0xb02420, 0.9);
@@ -112,7 +112,7 @@ function glowTex() {
   x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return (_glow = new THREE.CanvasTexture(c));
 }
 
-function sleighBody() {
+export function sleighBody() {
   const g = new THREE.Group();
   const red = felt(0xb3201c, 0.5), trim = gold, seat = felt(0x5a1414, 1);
   // side profile: a tub with a curled front and a high back

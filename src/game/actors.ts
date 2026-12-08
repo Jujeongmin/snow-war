@@ -16,16 +16,21 @@ export const S = 0.4; // model scale: about 1.34 m tall
 // world speed (m/s) -> the rig's locomotion speed (1 = walk, 2.7 = run)
 const gait = (sp: number) => (sp <= 2.4 ? sp / 2.4 : 1 + (sp - 2.4) / (R.run - 2.4) * 1.5);
 
-let meshData: Promise<SantaMeshData | null> | null = null;
+const meshData = new Map<number, Promise<SantaMeshData | null>>();
+/** the plush Santa's mesh at a sampling step (smaller = finer), made once per step in a worker */
 export function loadSantaData(step: number): Promise<SantaMeshData | null> {
-  if (!meshData) meshData = new Promise((resolve) => {
-    let w: Worker;
-    try { w = new Worker(new URL('../santa/santaWorker.ts', import.meta.url), { type: 'module' }); } catch { resolve(null); return; }
-    w.onmessage = (e) => { w.terminate(); resolve(e.data); };
-    w.onerror = () => { w.terminate(); resolve(null); };
-    w.postMessage({ step, pose: 'rest' });
-  });
-  return meshData;
+  let p = meshData.get(step);
+  if (!p) {
+    p = new Promise((resolve) => {
+      let w: Worker;
+      try { w = new Worker(new URL('../santa/santaWorker.ts', import.meta.url), { type: 'module' }); } catch { resolve(null); return; }
+      w.onmessage = (e) => { w.terminate(); resolve(e.data); };
+      w.onerror = () => { w.terminate(); resolve(null); };
+      w.postMessage({ step, pose: 'rest' });
+    });
+    meshData.set(step, p);
+  }
+  return p;
 }
 
 export class Actor {

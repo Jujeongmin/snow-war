@@ -43,16 +43,16 @@ const rb = new Map<string, THREE.BufferGeometry>();
 /** rounded box, cached by size */
 function rbox(w: number, h: number, d: number, r = 0.03) {
   const k = `${w.toFixed(3)}|${h.toFixed(3)}|${d.toFixed(3)}|${r}`;
-  let g = rb.get(k); if (!g) { g = new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3)); rb.set(k, g); }
+  let g = rb.get(k); if (!g) { g = new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3)); rb.set(k, g); }
   return g;
 }
-const SPH = new THREE.SphereGeometry(1, 20, 14), SPH_LO = new THREE.SphereGeometry(1, 12, 9);
+const SPH = new THREE.SphereGeometry(1, 20, 14), SPH_LO = new THREE.SphereGeometry(1, 12, 9), SPH_TINY = new THREE.SphereGeometry(1, 8, 6); // tiny: bulbs, coal, berries
 const CYL = (r0: number, r1: number, h: number, seg = 18, open = false) => new THREE.CylinderGeometry(r0, r1, h, seg, 1, open);
 const roll = (L: number, r: number) => new THREE.CapsuleGeometry(r, Math.max(0.01, L - 2 * r), 4, 16).rotateZ(Math.PI / 2);
 /** a lumpy ball (snow): an icosphere pushed in and out by a few smooth waves */
 function lump(seed: number, amp = 0.06) {
   // an icosphere comes unindexed: weld it first, or computeVertexNormals gives every triangle its own flat normal
-  const ico = new THREE.IcosahedronGeometry(1, 9); ico.deleteAttribute('normal'); ico.deleteAttribute('uv');
+  const ico = new THREE.IcosahedronGeometry(1, 7); ico.deleteAttribute('normal'); ico.deleteAttribute('uv');
   const g = mergeVertices(ico), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     P.fromBufferAttribute(p, i);
@@ -163,7 +163,7 @@ export function shed(B: Buckets, x: number, z: number, w: number, d: number, h: 
  *  icicles and a string of coloured bulbs. out = the street side (+1 / -1 along z) */
 export function porch(B: Buckets, x: number, z: number, w: number, d: number, h: number, out: number, R: () => number) {
   const white = 0xf4efe6, fz = z + out * (d / 2 - 0.15);
-  const lathe = new THREE.LatheGeometry([[0.1, 0], [0.1, 0.16], [0.075, 0.2], [0.065, 0.3], [0.065, h * 0.55], [0.085, h * 0.58], [0.06, h * 0.62], [0.06, h - 0.32], [0.09, h - 0.28], [0.09, h - 0.2]].map(([r, y]) => new THREE.Vector2(r, y)), 20);
+  const lathe = new THREE.LatheGeometry([[0.1, 0], [0.1, 0.16], [0.075, 0.2], [0.065, 0.3], [0.065, h * 0.55], [0.085, h * 0.58], [0.06, h * 0.62], [0.06, h - 0.32], [0.09, h - 0.28], [0.09, h - 0.2]].map(([r, y]) => new THREE.Vector2(r, y)), 16);
   for (const sx of [-1, 1]) add(B.solid, lathe, mat(x + sx * (w / 2 - 0.15), 0, fz), white, { ao: 0.6 });
   // deck boards
   add(B.wood, rbox(w, 0.12, d, 0.03), mat(x, 0.06, z), 0x6b5444, { ao: 0.15 });
@@ -190,7 +190,7 @@ export function porch(B: Buckets, x: number, z: number, w: number, d: number, h:
   const bulbs = [0xff5a4a, 0x5ad06a, 0xffd04a, 0x4aa8ff];
   for (let k = 0; k <= 12; k++) {
     const t = k / 12, bx = x - w / 2 + 0.15 + t * (w - 0.3), by = h - 0.36 - Math.sin(t * Math.PI) * 0.16;
-    add(B.glow, SPH_LO, mat(bx, by, fz + out * 0.1, 0, 0, 0, 0.045, 0.06, 0.045), bulbs[k % 4]);
+    add(B.glow, SPH_TINY, mat(bx, by, fz + out * 0.1, 0, 0, 0, 0.045, 0.06, 0.045), bulbs[k % 4]);
   }
 }
 
@@ -199,9 +199,9 @@ export function porch(B: Buckets, x: number, z: number, w: number, d: number, h:
  *  finial, a holly wreath with a red bow for the season, and snow on every ledge */
 export function lamp(B: Buckets, x: number, z: number, face: number) {
   const iron = 0x1f2a26, H = 3.6;
-  add(B.solid, new THREE.LatheGeometry([[0, 0], [0.24, 0], [0.24, 0.12], [0.18, 0.16], [0.18, 0.34], [0.12, 0.42], [0.075, 0.5], [0, 0.5]].map(([r, y]) => new THREE.Vector2(r, y)), 24), mat(x, 0, z), iron, { ao: 0.5 });
+  add(B.solid, new THREE.LatheGeometry([[0, 0], [0.24, 0], [0.24, 0.12], [0.18, 0.16], [0.18, 0.34], [0.12, 0.42], [0.075, 0.5], [0, 0.5]].map(([r, y]) => new THREE.Vector2(r, y)), 16), mat(x, 0, z), iron, { ao: 0.5 });
   add(B.solid, CYL(0.055, 0.07, H - 0.5, 16), mat(x, 0.5 + (H - 0.5) / 2, z), iron);
-  for (const y of [1.1, 2.6, H - 0.05]) add(B.solid, new THREE.TorusGeometry(0.075, 0.025, 8, 20).rotateX(Math.PI / 2), mat(x, y, z), iron);
+  for (const y of [1.1, 2.6, H - 0.05]) add(B.solid, new THREE.TorusGeometry(0.075, 0.025, 6, 16).rotateX(Math.PI / 2), mat(x, y, z), iron);
   // lantern
   const ly = H + 0.25;
   add(B.solid, rbox(0.34, 0.05, 0.34, 0.015), mat(x, H + 0.02, z), iron);
@@ -210,11 +210,11 @@ export function lamp(B: Buckets, x: number, z: number, face: number) {
   add(B.solid, new THREE.ConeGeometry(0.28, 0.22, 4).rotateY(Math.PI / 4), mat(x, ly + 0.32, z), iron);
   add(B.solid, SPH_LO, mat(x, ly + 0.47, z, 0, 0, 0, 0.04, 0.05, 0.04), iron);
   add(B.snow, new THREE.ConeGeometry(0.25, 0.1, 4).rotateY(Math.PI / 4), mat(x, ly + 0.41, z), SNOW);
-  add(B.snow, new THREE.CylinderGeometry(0.2, 0.24, 0.07, 24), mat(x, 0.47, z), SNOW); // on the plinth
+  add(B.snow, new THREE.CylinderGeometry(0.2, 0.24, 0.07, 16), mat(x, 0.47, z), SNOW); // on the plinth
   // wreath and bow on the street side of the post
   const wz = z + face * 0.09, wy = 2.25;
-  add(B.solid, new THREE.TorusGeometry(0.17, 0.065, 10, 24), mat(x, wy, wz), 0x2c6b3c, { jitter: 0.2, R: Math.random });
-  for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.3; add(B.solid, SPH_LO, mat(x + Math.cos(a) * 0.17, wy + Math.sin(a) * 0.17, wz + face * 0.06, 0, 0, 0, 0.028, 0.028, 0.028), 0xd8262a); }
+  add(B.solid, new THREE.TorusGeometry(0.17, 0.065, 8, 18), mat(x, wy, wz), 0x2c6b3c, { jitter: 0.2, R: Math.random });
+  for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.3; add(B.solid, SPH_TINY, mat(x + Math.cos(a) * 0.17, wy + Math.sin(a) * 0.17, wz + face * 0.06, 0, 0, 0, 0.028, 0.028, 0.028), 0xd8262a); }
   for (const s of [-1, 1]) add(B.solid, SPH_LO, mat(x + s * 0.07, wy - 0.17, wz + face * 0.07, 0, 0, s * 0.5, 0.075, 0.045, 0.03), 0xc22a26);
   for (const s of [-1, 1]) add(B.solid, rbox(0.04, 0.16, 0.012, 0.005), mat(x + s * 0.05, wy - 0.27, wz + face * 0.07, 0, 0, s * 0.25), 0xc22a26);
 }
@@ -231,9 +231,9 @@ export function snowman(B: Buckets, x: number, z: number, r: number, s: number, 
   add(B.snow, roll(1.3 * s, 0.25 * s), mat(x, 0.02, z, 0, r, 0, 1, 0.35, 1.2), 0xf0f4fa, { ao: 0.2 });
   const hy = 1.44 * s, hr = 0.25 * s;
   // coal: eyes, smile, buttons
-  for (const e of [-1, 1]) add(B.solid, SPH_LO, mat(...at(hr * 0.9, e * hr * 0.36, hy + hr * 0.25), 0, 0, 0, 0.032 * s, 0.032 * s, 0.032 * s), COAL);
-  for (let k = 0; k < 5; k++) { const a = (k / 4 - 0.5) * 1.3; add(B.solid, SPH_LO, mat(...at(hr * 0.93 * Math.cos(a * 0.4), Math.sin(a) * hr * 0.5, hy - hr * 0.35 - Math.cos(a) * 0.03 * s + 0.03 * s), 0, 0, 0, 0.022 * s, 0.022 * s, 0.022 * s), COAL); }
-  for (let k = 0; k < 3; k++) add(B.solid, SPH_LO, mat(...at(0.34 * s * 0.97, 0, (1.08 - k * 0.16) * s), 0, 0, 0, 0.035 * s, 0.035 * s, 0.03 * s), COAL);
+  for (const e of [-1, 1]) add(B.solid, SPH_TINY, mat(...at(hr * 0.9, e * hr * 0.36, hy + hr * 0.25), 0, 0, 0, 0.032 * s, 0.032 * s, 0.032 * s), COAL);
+  for (let k = 0; k < 5; k++) { const a = (k / 4 - 0.5) * 1.3; add(B.solid, SPH_TINY, mat(...at(hr * 0.93 * Math.cos(a * 0.4), Math.sin(a) * hr * 0.5, hy - hr * 0.35 - Math.cos(a) * 0.03 * s + 0.03 * s), 0, 0, 0, 0.022 * s, 0.022 * s, 0.022 * s), COAL); }
+  for (let k = 0; k < 3; k++) add(B.solid, SPH_TINY, mat(...at(0.34 * s * 0.97, 0, (1.08 - k * 0.16) * s), 0, 0, 0, 0.035 * s, 0.035 * s, 0.03 * s), COAL);
   // carrot with grooves
   const cg = new THREE.ConeGeometry(0.05 * s, 0.32 * s, 12, 3).rotateX(Math.PI / 2).translate(0, 0, 0.16 * s);
   add(B.solid, cg, mat(...at(hr * 0.85, 0, hy), -0.08, r, 0), 0xe8742a, { top: 0.15 });
