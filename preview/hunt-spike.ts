@@ -193,7 +193,10 @@ function panner(x: number, y: number, z: number, out: AudioNode) { const p = ac!
 function noise(dest: AudioNode, f: number, q: number, vol: number, dur: number, at = 0) { const c = ac!, s = c.createBufferSource(); s.buffer = noiseBuf; const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); s.connect(fl); fl.connect(g); g.connect(dest); const t = c.currentTime + at; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05); }
 function tone(dest: AudioNode, f: number, type: OscillatorType, vol: number, dur: number, at = 0, f2?: number) { const c = ac!, o = c.createOscillator(); o.type = type; const t = c.currentTime + at; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur); const g = c.createGain(); o.connect(g); g.connect(dest); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.05); }
 /** own: my santa's sound (not ducked in a freeze: it is the one I must hear) */
+/** how many times each sound was asked for (read by tests through __h) */
+const sfxCount: Record<string, number> = {};
 function play(kind: string, x: number, y: number, z: number, loud: number, own = false) {
+  sfxCount[kind] = (sfxCount[kind] ?? 0) + 1;
   if (!ac) return; const sample = sampleBuf[kind as (typeof SAMPLES)[number]], p = panner(x, y + 1, z, own || sample ? master : townBus), v = 0.25 + loud * 0.75;
   if (sample) { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = sample; g.gain.value = v; s.connect(g); g.connect(p); s.start(); return; }
   switch (kind) {
@@ -251,7 +254,7 @@ const ballGeo = new THREE.SphereGeometry(0.16, 10, 8);
 // A kid blows its whistle: every santa within FREEZE_RADIUS freezes until the double peep (2 to 3 s, not known ahead).
 // Bots stop dead in their pose and go silent. I am safe standing still; moving after the grace is a crunch in the snow
 // where I stand, a sound the kids hear (and any sound made inside a freeze counts double for them).
-interface Freeze { by: Kid; x: number; z: number; t: number; end: number; told: number }
+interface Freeze { by: Kid; x: number; z: number; t: number; end: number }
 const freezes: Freeze[] = [];
 const inFreeze = (b: { x: number; z: number }, f: Freeze) => Math.hypot(b.x - f.x, b.z - f.z) <= FREEZE_RADIUS;
 /** is this point inside any freeze going on now (two overlapping freezes hold until the later release) */
@@ -260,16 +263,25 @@ const frozen = (b: { x: number; z: number }) => freezes.some((f) => inFreeze(b, 
 const myFreeze = () => freezes.find((f) => inFreeze(bodies[realSlot], f));
 function startFreeze(k: Kid) {
   k.freezeCd = FREEZE_COOLDOWN; k.path.length = 0; say(k, W.whistleSay);
-  freezes.push({ by: k, x: k.x, z: k.z, t: T, end: T + FREEZE_MIN + rand() * (FREEZE_MAX - FREEZE_MIN), told: -99 });
+  freezes.push({ by: k, x: k.x, z: k.z, t: T, end: T + FREEZE_MIN + rand() * (FREEZE_MAX - FREEZE_MIN) });
   play('whistle', k.x, k.y, k.z, 0.9);
 }
-/** my santa in a freeze: moving or jumping after the grace is heard, at most once per FREEZE_TELL_GAP */
-function watchMe(jumped: boolean) {
-  const me = bodies[realSlot]; if (me.speed <= 0.3 && !jumped) return;
-  for (const f of freezes) if (inFreeze(me, f) && T >= f.t + FREEZE_GRACE && T - f.told >= FREEZE_TELL_GAP) { f.told = T; emit('freezeMove', me, 0.8, 'crunch'); return; }
+/** when my santa was last heard moving in a freeze (one clock for all freezes: two at once still tell once a second) */
+let myTold = -99;
+/** my santa in a freeze: trying to move or jump after the grace is heard, at most once per FREEZE_TELL_GAP. Judged on
+ *  what I do, not on the body: a santa who lets go within the grace is safe even while it slides to a stop */
+function watchMe(trying: boolean) {
+  if (!trying || T - myTold < FREEZE_TELL_GAP) return;
+  const me = bodies[realSlot];
+  if (freezes.some((f) => inFreeze(me, f) && T >= f.t + FREEZE_GRACE)) { myTold = T; emit('freezeMove', me, 0.8, 'crunch'); }
 }
 function stepFreezes() {
-  for (let n = freezes.length - 1; n >= 0; n--) { const f = freezes[n]; if (T >= f.end) { play('whistle-end', f.x, 0, f.z, 0.8); freezes.splice(n, 1); } }
+  for (let n = freezes.length - 1; n >= 0; n--) {
+    const f = freezes[n]; if (T < f.end) continue;
+    freezes.splice(n, 1);
+    // the release peeps only when nothing overlapping still holds: a peep is the only cue to move
+    if (!freezes.some((g) => Math.hypot(g.x - f.x, g.z - f.z) <= FREEZE_RADIUS * 2)) play('whistle-end', f.x, 0, f.z, 0.8);
+  }
 }
 /** my ears in a freeze: the town goes quiet and the screen frosts over */
 let quiet = false;
@@ -283,7 +295,7 @@ function reset() {
   for (const b of bodies) { scene.remove(b.tag); }
   for (const k of kids) { scene.remove(k.mesh); scene.remove(k.ring); if (k.bubble) scene.remove(k.bubble); }
   for (const b of balls) scene.remove(b.m);
-  bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; freezes.length = 0; freezeScreen();
+  bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; freezes.length = 0; myTold = -99; freezeScreen();
   T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0; $('msg').textContent = ''; $('tAgain').classList.remove('show');
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
@@ -457,7 +469,7 @@ interface Tip { id: string; icon?: string; show: () => boolean; text: () => stri
 let roofSpot: Spot | undefined, missionsDone = 0, kidNear = false;
 const TIPS: Tip[] = [
   // first time frozen: comes before whatever tip is up (the only words a freeze ever shows, and only once)
-  { id: 'freeze', icon: 't-whistle', show: () => !!myFreeze(), sec: 5, done: () => false,
+  { id: 'freeze', icon: 't-whistle', show: () => !!myFreeze(), sec: 5, done: () => !myFreeze(),
     text: () => W.tip.freeze },
   { id: 'goal', icon: 'role-santa', show: () => true, sec: 6, done: () => false,
     text: () => W.tip.goal },
@@ -514,7 +526,7 @@ function kidSteps(dt: number) {
 
 // ------------------------------------------------------------------ loop
 reset();
-(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, get meter() { return meter; }, get T() { return T; } };
+(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, get meter() { return meter; }, get T() { return T; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
 function frame(now: number) {
@@ -531,7 +543,7 @@ function frame(now: number) {
     player.step(dt, open ? 0 : input.mx, open ? 0 : input.my, input.yaw, !open && input.sprint, !open && pr.has('jump'));
     me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw;
     for (const e of player.events) if (e.e === 'step') emit('step', me, 0.12 + e.loud * 0.25);
-    watchMe(!open && pr.has('jump'));
+    watchMe(!open && (Math.abs(input.mx) + Math.abs(input.my) > 0 || pr.has('jump')));
     player.events.length = 0;
     if (open && mgDoneAt >= 0 && T - mgDoneAt > 0.6) mg.close();
     for (const s of spots) s.cool -= dt;
