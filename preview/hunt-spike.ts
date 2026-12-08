@@ -22,6 +22,7 @@ import { BOT_BEAT, BOT_SLIP, STEPS, stepResult, type StepState } from '../src/hu
 import { MinigameHost } from '../src/hunt/minigame/host.ts';
 import '../src/hunt/minigame/list.ts';
 import '../src/hunt/minigame/wrap.ts';
+import '../src/hunt/minigame/stocking.ts';
 applyLang();
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -192,7 +193,8 @@ function play(kind: string, x: number, y: number, z: number, loud: number) {
     case 'kstep': noise(p, 700, 1.1, 0.16 * v, 0.07); noise(p, 2200, 2, 0.05 * v, 0.05, 0.01); break; // a kid's boots on snow
     case 'wrap': for (let i = 0; i < 2; i++) { noise(p, 5200, 6, 0.2 * v, 0.04, i * 0.16); tone(p, 3400, 'sine', 0.05 * v, 0.05, i * 0.16); noise(p, 1800, 2, 0.12 * v, 0.07, i * 0.16 + 0.02); } break; // scissors: snip snip
     case 'slip-wrap': { const c = ac!, s = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain(), t = c.currentTime; s.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(4200, t + 0.45); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.55 * v, t + 0.03); for (let i = 1; i < 10; i++) gn.gain.setValueAtTime((0.25 + Math.random() * 0.4) * v, t + i * 0.045); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.55); s.connect(f); f.connect(gn); gn.connect(p); s.start(t); s.stop(t + 0.6); break; } // paper ripping
-    case 'stocking': noise(p, 700, 1, 0.3 * v, 0.25); tone(p, 2600, 'sine', 0.08 * v, 0.4, 0.1); break;
+    case 'stocking': noise(p, 260, 0.9, 0.34 * v, 0.16); tone(p, 120, 'sine', 0.12 * v, 0.14, 0, 80); break; // a soft thump into felt
+    case 'slip-stocking': tone(p, 1700, 'sine', 0.22 * v, 0.16, 0, 2700); tone(p, 2400, 'sine', 0.12 * v, 0.1, 0.12, 1500); tone(p, 95, 'sine', 0.4 * v, 0.25, 0.32, 60); noise(p, 400, 0.8, 0.4 * v, 0.18, 0.32); noise(p, 300, 0.8, 0.2 * v, 0.12, 0.52); break; // a toy squeaks, then clunks on the hearth (and bounces)
     case 'chimney': for (let i = 0; i < 3; i++) noise(p, 450, 1, 0.35 * v, 0.18, i * 0.2); break;
     case 'sleigh': for (let i = 0; i < 2; i++) { tone(p, 180, 'square', 0.2 * v, 0.12, i * 0.35); noise(p, 2500, 4, 0.25 * v, 0.15, i * 0.35); } for (let i = 0; i < 4; i++) tone(p, 2400 + Math.random() * 600, 'sine', 0.07 * v, 0.6, 0.1 + i * 0.04); break;
     case 'reindeer': noise(p, 220, 0.8, 0.5 * v, 0.45); noise(p, 160, 0.7, 0.35 * v, 0.35, 0.5); break;
