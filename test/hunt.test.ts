@@ -1,9 +1,9 @@
 // Real Santa Hunt rules, headless: head counts, sounds and hearing, the round, kid tools, the snowman jail, the
 // answer-free view and the AI kid. (ONLY=<part of a name>: just the tests whose name has it)
 import assert from 'node:assert/strict';
-import { BOTS, CAROL_COOLDOWN, CAROL_RADIUS, METER_GOAL, MISSIONS, ROUND_SEC, SNOWBALLS, STAR_SEC, TRAPS_PER_KID, WRONG_HIT_COOLDOWN, kidSlots, santaCount } from '../src/hunt/rules.ts';
+import { BOTS, CAROL_COOLDOWN, CAROL_RADIUS, METER_GOAL, MISSIONS, RESCUE_SEC, ROUND_SEC, SNOWBALLS, STAR_SEC, TRAPS_PER_KID, WRONG_HIT_COOLDOWN, kidSlots, santaCount } from '../src/hunt/rules.ts';
 import { checkTraps, judgeCarol, placeTrap, refill, startCarol, throwAt, tickKid, type Kid, type Trap } from '../src/hunt/tools.ts';
-import { pileSpot } from '../src/hunt/jail.ts';
+import { jail, jailSpot, pileSpot } from '../src/hunt/jail.ts';
 import { hear } from '../src/hunt/sound.ts';
 import { Round } from '../src/hunt/round.ts';
 import { makeTown, rng } from '../src/town/world.ts';
@@ -149,6 +149,34 @@ test('carol does not reach a santa out of range', () => {
   const r = new Round(town, 1, 10); const s = r.bodies[r.santaSlots[0]];
   const c = startCarol(r, kidAt(s.x + CAROL_RADIUS + 5, s.z))!;
   assert.deepEqual(judgeCarol(r, c, new Map()), []);
+});
+
+// ------------------------------------------------------------------ Task 5: snowman jail and rescue
+const actAt = (r: Round, s: number, sec: number, also: Map<number, { mx: number; mz: number; run: boolean; act: boolean }> = new Map()) => {
+  for (let t = 0; t < sec; t += 1 / 30) r.step(1 / 30, new Map([[s, { mx: 0, mz: 0, run: false, act: true }], ...also]));
+};
+test('a lone santa caught ends the round', () => {
+  const r = new Round(town, 1, 11); jail(r, r.santaSlots[0]); r.step(0.1, new Map());
+  assert.equal(r.outcome, 'kids');
+});
+test('a teammate frees the jailed santa', () => {
+  const r = new Round(town, 2, 12); const [a, b] = r.santaSlots; const j = jailSpot(town);
+  jail(r, a); putAt(r, b, { x: j.x + 1, z: j.z });
+  let rescued = false;
+  for (let t = 0; t < RESCUE_SEC + 0.1; t += 1 / 30) { r.step(1 / 30, new Map([[b, { mx: 0, mz: 0, run: false, act: true }]])); rescued ||= r.sounds.some((e) => e.kind === 'rescue'); }
+  assert.ok(!r.bodies[a].jailed); assert.ok(rescued); assert.equal(r.outcome, null);
+});
+test('letting go stops the rescue', () => {
+  const r = new Round(town, 2, 12); const [a, b] = r.santaSlots; const j = jailSpot(town);
+  jail(r, a); putAt(r, b, { x: j.x + 1, z: j.z });
+  actAt(r, b, RESCUE_SEC - 1); r.step(0.1, new Map()); actAt(r, b, 1.5);
+  assert.ok(r.bodies[a].jailed);
+});
+test('last free santa caught mid-rescue ends the round', () => {
+  const r = new Round(town, 2, 13); const [a, b] = r.santaSlots; const j = jailSpot(town);
+  jail(r, a); putAt(r, b, { x: j.x + 1, z: j.z });
+  actAt(r, b, 1); jail(r, b); r.step(1 / 30, new Map([[b, { mx: 0, mz: 0, run: false, act: true }]]));
+  assert.equal(r.outcome, 'kids'); assert.ok(r.bodies[a].jailed);
 });
 
 console.log(`\n${pass} passed`);

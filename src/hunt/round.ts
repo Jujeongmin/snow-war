@@ -4,6 +4,7 @@
 // Nothing in here may reach the AI kid (src/hunt/kid.ts reads only view.ts and sound.ts).
 import { BOTS, METER_GOAL, MISSIONS, ROUND_SEC, STAR_SEC, type MissionKind } from './rules.ts';
 import type { SoundEvent } from './sound.ts';
+import { stepRescue } from './jail.ts';
 import { floorAt, rng, type House, type Town } from '../town/world.ts';
 
 export interface Body { slot: number; x: number; z: number; y: number; yaw: number; moving: boolean; busy: MissionKind | null; jailed: boolean }
@@ -67,11 +68,13 @@ export class Round {
     for (const [id, c] of this.cool) this.cool.set(id, c - dt);
     if (this.santasIn.length === 0) { this.outcome = 'fled'; return; }
     if (this.time >= ROUND_SEC) { this.outcome = 'kids'; return; }
+    if (this.santasIn.every((n) => this.bodies[n].jailed)) { this.outcome = 'kids'; return; } // every real santa caught
     for (const b of this.bodies) {
       if (b.jailed || this.gone.has(b.slot)) { b.moving = false; continue; }
       if (this.isSanta(b.slot)) this.stepSanta(b, santa.get(b.slot) ?? { mx: 0, mz: 0, run: false, act: false }, dt);
       else this.stepBot(b, dt);
     }
+    stepRescue(this, dt, santa);
   }
 
   /** the spot within reach of a body, if any is free */
