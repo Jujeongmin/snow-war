@@ -3,6 +3,8 @@
 // Prints, per kid level and santa style: santa win rate, survival (never caught), mean time caught, mean meter and
 // how many bots the kids hit by mistake per round (a human-like kid should not spam wrong throws).
 // Assumption, not play: a careful santa keeps a whole carol 90% of the time, a careless one 50% (a slip = one missed beat).
+// Missions: a scripted santa at a spot does one minigame step every 1.5 s; a careful one slips 5% of steps, a careless one 35%.
+//   BOT_SLIP=<n> FAKE_CHANCE=<n> override the two tuned values for a sweep.
 import { Round, type Outcome, type SantaInput } from '../src/hunt/round.ts';
 import { METER_GOAL, ROUND_SEC, kidSlots } from '../src/hunt/rules.ts';
 import { hear, type Clue } from '../src/hunt/sound.ts';
@@ -14,7 +16,7 @@ import { makeTown, rng } from '../src/town/world.ts';
 
 export type SantaStyle = 'careful' | 'careless';
 type Level = 'easy' | 'normal' | 'hard';
-const town = makeTown(), DT = 1 / 10, KID_SPEED = 3;
+const town = makeTown(), DT = 1 / 10, KID_SPEED = 3, STEP_SEC = 1.5;
 const QUIET = new Set(['list', 'wrap', 'stocking']), GROUND = (y: number) => y < 0.5;
 
 export function playOut(seed: number, style: SantaStyle, level: Level, santas: number) {
@@ -26,7 +28,8 @@ export function playOut(seed: number, style: SantaStyle, level: Level, santas: n
   const traps: Trap[] = [], carols: Carol[] = []; 
   let late: typeof r.sounds = []; // sounds made after the step (a bot grumbling at a throw) reach the kids next tick
   const goals = new Map<number, { x: number; z: number; id: number; rest: number }>();
-  const beatOk = style === 'careful' ? 0.9 : 0.5;
+  const beatOk = style === 'careful' ? 0.9 : 0.5, slipP = style === 'careful' ? 0.05 : 0.35;
+  const beat = new Map<number, number>();
   let caughtAt: number | null = null, wrong = 0;
   const pickGoal = (n: number) => {
     const me = r.bodies[n];
@@ -55,7 +58,12 @@ export function playOut(seed: number, style: SantaStyle, level: Level, santas: n
       if (d > 1) {
         if (g.rest > 0 && style === 'careful') { g.rest -= DT; inputs.set(n, { mx: 0, mz: 0, run: false, act: false }); continue; } // dawdle like a bot
         inputs.set(n, { mx: dx, mz: dz, run: style === 'careless' && rand() < 0.7, act: false });
-      } else inputs.set(n, { mx: 0, mz: 0, run: false, act: !(style === 'careful' && kidNear && g.id >= 0) });
+      } else {
+        const act = !(style === 'careful' && kidNear && g.id >= 0), inp: SantaInput = { mx: 0, mz: 0, run: false, act };
+        const b = (beat.get(n) ?? STEP_SEC) - DT;
+        if (act && g.id >= 0 && b <= 0) { inp.step = rand() < slipP ? 'slip' : 'ok'; beat.set(n, STEP_SEC); } else beat.set(n, act ? b : STEP_SEC);
+        inputs.set(n, inp);
+      }
     }
     r.step(DT, inputs);
     if (caughtAt === null && r.santaSlots.some((n) => r.bodies[n].jailed)) caughtAt = r.time;

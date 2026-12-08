@@ -3,20 +3,20 @@
 
 export const ROUND_SEC = 300, BOTS = 20, MATCH_WAIT_SEC = 20;
 export const SNOWBALLS = 3, TRAPS_PER_KID = 2, WRONG_HIT_COOLDOWN = 3, CAROL_COOLDOWN = 30, CAROL_RADIUS = 10;
-export const RESCUE_SEC = 3, STAR_SEC = 5, METER_GOAL = 100, THROW_RANGE = 12;
+export const RESCUE_SEC = 3, METER_GOAL = 100, THROW_RANGE = 12;
 
 export type MissionKind = 'list' | 'wrap' | 'stocking' | 'chimney' | 'sleigh' | 'reindeer' | 'tree';
-/** sec = seconds held in place, loud = 0..1 how far the sound carries, points = toward the shared meter */
-export interface MissionDef { kind: MissionKind; name: string; sec: number; loud: number; points: number }
+/** a mission's steps, loudness and points are in missions.ts */
+export interface MissionDef { kind: MissionKind; name: string }
 
 export const MISSIONS: Record<MissionKind, MissionDef> = {
-  list: { kind: 'list', name: '착한 아이 명단 확인', sec: 3, loud: 0.2, points: 16 },
-  wrap: { kind: 'wrap', name: '선물 포장', sec: 4, loud: 0.45, points: 24 },
-  stocking: { kind: 'stocking', name: '양말 채우기', sec: 4, loud: 0.5, points: 24 },
-  chimney: { kind: 'chimney', name: '굴뚝 점검', sec: 4, loud: 0.5, points: 28 },
-  sleigh: { kind: 'sleigh', name: '썰매 정비', sec: 5, loud: 0.8, points: 40 },
-  reindeer: { kind: 'reindeer', name: '순록 돌보기', sec: 5, loud: 0.8, points: 40 },
-  tree: { kind: 'tree', name: '트리 장식', sec: 5, loud: 0.85, points: 44 },
+  list: { kind: 'list', name: '착한 아이 명단 확인' },
+  wrap: { kind: 'wrap', name: '선물 포장' },
+  stocking: { kind: 'stocking', name: '양말 채우기' },
+  chimney: { kind: 'chimney', name: '굴뚝 점검' },
+  sleigh: { kind: 'sleigh', name: '썰매 정비' },
+  reindeer: { kind: 'reindeer', name: '순록 돌보기' },
+  tree: { kind: 'tree', name: '트리 장식' },
 };
 
 /** real santas in a round: one per four people, at least one */

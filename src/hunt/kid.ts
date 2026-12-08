@@ -1,12 +1,13 @@
 // The AI kid. It knows only what a human kid knows: the public view (bodies, no bot flag) and the clues it hears.
-// Imports are limited to view, sound, rules and the Kid type on purpose (a test checks this file's imports).
+// Imports are limited to view, sound, rules, missions (loudness only) and the Kid type on purpose (a test checks this file's imports).
 //
 // Suspicion: a clue's loudness is split over the bodies inside its fuzzy circle (alone = all of it, in a crowd = a
 // little each). Seen running within 12 m: +0.3 a second. Started moving right after a clue near it: +0.3. An off-beat
 // carol note is heard like any sound (1 each, four beats), so a kid works out who sang it. Everything fades ×0.97 a second. After a wrong throw the kid wants more proof for a while. Over the threshold, the kid walks up, sings a carol to make
 // sure (if it can), then throws. With no snowballs it goes to the pile; with nothing to go on it wanders the crowd and
 // now and then leaves a bell trap.
-import { MISSIONS, THROW_RANGE } from './rules.ts';
+import { THROW_RANGE } from './rules.ts';
+import { STEPS } from './missions.ts';
 import type { Clue, SoundKind } from './sound.ts';
 import type { Kid } from './tools.ts';
 import type { PublicView, SeenBody } from './view.ts';
@@ -22,8 +23,8 @@ export type KidIntent = { kind: 'walk'; x: number; z: number } | { kind: 'throw'
 const SEE = 12, RUN_SUS = 0.3, START_SUS = 0.3, FADE = 0.95, TRAP_EVERY = 45;
 /** how much a sound says "real santa" (grumble is a bot telling off a kid: says nothing) */
 function weight(k: SoundKind): number {
-  if (k in MISSIONS) return MISSIONS[k as keyof typeof MISSIONS].loud;
-  return ({ step: 0.15, trap: 2.5, carolOff: 1, rescue: 0.6, star: 1, grumble: 0 } as Record<string, number>)[k] ?? 0;
+  if (k in STEPS) return STEPS[k as keyof typeof STEPS].work;
+  return ({ step: 0.15, trap: 2.5, carolOff: 1, rescue: 0.6, star: 1, grumble: 0, slip: 1 } as Record<string, number>)[k] ?? 0;
 }
 
 export class KidBrain {

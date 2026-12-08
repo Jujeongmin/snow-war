@@ -2,7 +2,8 @@
 // number); a Clue is what reaches a kid: kind, a fuzzy spot and how fuzzy, never the source.
 import type { MissionKind } from './rules.ts';
 
-export type SoundKind = MissionKind | 'step' | 'trap' | 'carolOff' | 'rescue' | 'star' | 'grumble';
+/** a mission kind = a step of that mission done right; slip = a step gone wrong (any mission, loud) */
+export type SoundKind = MissionKind | 'step' | 'trap' | 'carolOff' | 'rescue' | 'star' | 'grumble' | 'slip';
 /** src = the santa's slot number (neutral). Never handed to a kid */
 export interface SoundEvent { kind: SoundKind; x: number; z: number; loud: number; t: number; src: number }
 export interface Clue { kind: SoundKind; x: number; z: number; err: number; t: number }
