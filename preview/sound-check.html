@@ -29,16 +29,17 @@
 </head>
 <body>
   <header>
-    <h1>캐럴 소리 확인 (호호 다시 만듦)</h1>
-    <p>VARCO로 만든 소리 4개예요. 생성된 소리가 요청보다 길어서, 파형 위를 <b>드래그하면 쓸 구간</b>을 고를 수 있어요. 고르지 않으면 제가 자동으로 고른 구간이 쓰여요.</p>
+    <h1>"얼음!" 호루라기 소리 확인</h1>
+    <p>VARCO로 만든 소리 3개예요. 생성된 소리가 요청보다 길어서, 파형 위를 <b>드래그하면 쓸 구간</b>을 고를 수 있어요. 고르지 않으면 제가 자동으로 고른 구간이 쓰여요.</p>
     <p>각 소리에 <b>좋음 / 다시 만들기</b>를 누르고 하고 싶은 말을 적은 뒤, 맨 아래 <b>결과 복사</b>를 눌러 채팅에 붙여 주세요.</p>
   </header>
   <main id="list"></main>
   <main>
     <div class="scene">
       <h2>게임처럼 듣기</h2>
-      <p class="use">꼬마가 캐럴을 시작하고, 박자 4번마다 방울 + 산타들의 호호가 나와요. 두 번째 버튼은 내가 세 번째 박자를 놓쳐서 내 호호만 늦게(조금 낮게) 들리는 경우예요. 새 호호 중 '좋음'을 누른 쪽으로 들려줘요.</p>
-      <div class="row"><button class="go" id="sceneOk">▶ 다 맞춘 캐럴</button><button id="sceneMiss">▶ 한 박자 놓친 캐럴</button></div>
+      <p class="use">마을 바람 소리가 깔린 채로 꼬마가 호루라기를 불어요. 마을 소리가 확 줄고, 2.5초 뒤 "삑삑" 땡. 두 번째 버튼은 얼음 중에 내가 한 발 움직여서 "뽀드득"이 들리는 경우예요.</p>
+      <div class="row"><button class="go" id="sceneOk">▶ 가만히 있은 얼음</button><button id="sceneMiss">▶ 움직인 얼음</button></div>
+    </div>
     </div>
     <div class="scene">
       <h2>결과</h2>
@@ -48,15 +49,9 @@
   </main>
   <script type="module">
     const SOUNDS = [
-      { id: 'carol-start', name: '꼬마 캐럴 시작', use: '꼬마가 노래책을 펴고 "다 같이 캐럴~!" 할 때. 짧고 밝은 아이 노래.', auto: [0.25, 2.85] },
-      { id: 'beat-bell', name: '박자 방울', use: '박자 4번마다 한 번. 짧고 또렷해야 박자를 맞추기 쉬워요.', auto: [1.6, 2.2] },
-      { id: 'santa-laugh-1', name: '허허허 (새로 7: 할아버지 웃음 "허허허허")', use: '배를 흔들며 빠르게 웃는 "허허허허". 낮은 목소리(약 150Hz). 박자마다 이 한 번을 반복해요.', auto: null },
-      { id: 'santa-laugh-2', name: '허허허 (새로 8: 할아버지 웃음 "하하하")', use: '조금 더 짧은 세 번 웃음. 같은 자리 두 번째 후보.', auto: null },
-      { id: 'santa-laugh-3', name: '허허 (새로 9: 아주 굵은 "호… 호")', use: '가장 낮은 목소리(약 90Hz)의 느린 두 번 "호, 호". 세 번째 후보.', auto: null },
-      { id: 'hoho-santa-d', name: '호호 (새로 3: 산타 할아버지 "호, 호, 호!")', use: '산타 할아버지가 배를 잡고 웃는 "호, 호, 호!". 박자마다 이 중 "호" 한 번(가장 큰 0.6초)만 잘라 써요. 자를 곳은 파형에서 직접 끌어 고를 수 있어요.', auto: null },
-      { id: 'hoho-santa-e', name: '호호 (새로 4: 산타 할아버지 "호호호~")', use: '마지막 "호~"를 길게 끄는 두 번째 후보. 역시 박자마다 "호" 하나만 잘라 써요.', auto: null },
-      { id: 'hoho-chorus-b', name: '호호 합창 (새로 1: 산타 여럿)', use: '박자마다 범위 안 산타들이 다 같이 "호호". 한 번이 0.6초 안에 끝나야 해요. 엇박자는 따로 만들지 않고 이 소리를 박자보다 늦게, 조금 낮게 내요.', auto: null },
-      { id: 'hoho-chorus-c', name: '호호 합창 (새로 2: 산타 한 명)', use: '같은 자리에 쓸 두 번째 후보. 여러 봇이 함께 내면 합창처럼 겹쳐 들려요.', auto: null },
+      { id: 'whistle', name: '얼음 호루라기 "삑—!"', use: '꼬마가 호루라기를 불 때. 반경 안 모두 얼음.', auto: null },
+      { id: 'whistle-end', name: '땡 "삑삑!"', use: '얼음이 풀릴 때(2~3초 뒤). 짧은 삑 두 번.', auto: null },
+      { id: 'crunch', name: '뽀드득', use: '얼음 중에 내가 움직이면 내 발밑에서. 꼬마가 이 소리로 나를 의심해요.', auto: null },
     ];
     const ac = new AudioContext();
     // every sound is played at the same peak level, so a quiet generation is not judged by its volume
@@ -64,13 +59,9 @@
     const state = JSON.parse(localStorage.getItem('sound-check') || '{}');
     const save = () => { localStorage.setItem('sound-check', JSON.stringify(state)); report(); };
     const buf = {};
-    await Promise.all(SOUNDS.map(async (s) => { buf[s.id] = await ac.decodeAudioData(await (await fetch(`/sfx/hunt/raw/${s.id}.ogg`)).arrayBuffer()); }));
-    // no hand-picked window: take the loudest 0.6 s
-    for (const s of SOUNDS) if (!s.auto) {
-      const d = buf[s.id].getChannelData(0), r = buf[s.id].sampleRate, w = Math.floor(0.6 * r), hop = Math.floor(0.02 * r);
-      let best = 0, bi = 0; for (let i = 0; i + w < d.length; i += hop) { let e = 0; for (let j = i; j < i + w; j += 8) e += d[j] * d[j]; if (e > best) { best = e; bi = i; } }
-      s.auto = [Math.max(0, bi / r - 0.03), bi / r + 0.6];
-    }
+    await Promise.all(SOUNDS.map(async (s) => { buf[s.id] = await ac.decodeAudioData(await (await fetch(`/sfx/hunt/${s.id}.ogg`)).arrayBuffer()); }));
+    // the files are already trimmed: the whole clip
+    for (const s of SOUNDS) if (!s.auto) s.auto = [0, buf[s.id].duration];
     const trim = (s) => state[s.id]?.trim ?? s.auto;
     function play(id, at = 0, gain = 1, rate = 1) {
       const s = SOUNDS.find((x) => x.id === id), [a, b] = trim(s), src = ac.createBufferSource(), g = ac.createGain();
@@ -110,13 +101,18 @@
       ta.value = state[s.id]?.note ?? ''; ta.oninput = () => { (state[s.id] ??= {}).note = ta.value; save(); };
       addEventListener('resize', draw); draw();
     }
-    const BEATS = [1, 1.6, 2.2, 2.8];
+    // town ambience stand-in: soft filtered wind noise on its own bus, ducked to 25% while frozen
+    const amb = ac.createGain(); amb.gain.value = 0; amb.connect(ac.destination);
+    { const n = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const src = ac.createBufferSource(), f = ac.createBiquadFilter(); src.buffer = n; src.loop = true; f.type = 'lowpass'; f.frequency.value = 500; src.connect(f); f.connect(amb); src.start(); }
+    const ramp = (v, at, d = 0.25) => { const t = ac.currentTime + at; amb.gain.setValueAtTime(amb.gain.value, t); amb.gain.linearRampToValueAtTime(v, t + d); };
     function scene(miss) {
-      play('carol-start', 0, 0.8);
-      // the first ho-ho marked good, newest first; none marked yet = the newest take
-      const takes = ['santa-laugh-1', 'santa-laugh-2', 'santa-laugh-3', 'hoho-santa-d', 'hoho-santa-e', 'hoho-chorus-b', 'hoho-chorus-c'], hoho = takes.find((t) => state[t]?.verdict === 'ok') ?? takes[0];
-      // the bots ho-ho on the beat; a missed beat = my ho-ho comes late and a little low
-      BEATS.forEach((d, i) => { play('beat-bell', d, 0.7); play(hoho, d, 1); if (miss && i === 2) play(hoho, d + 0.28, 0.9, 0.92); });
+      amb.gain.cancelScheduledValues(ac.currentTime); ramp(0.35, 0, 0.3);
+      play('whistle', 1, 1);
+      ramp(0.35 * 0.25, 1.4);
+      if (miss) play('crunch', 1 + 1.4, 0.9);
+      play('whistle-end', 1 + 2.5, 0.9);
+      ramp(0.35, 1 + 2.6, 0.4); ramp(0, 6, 0.6);
     }
     document.getElementById('sceneOk').onclick = () => scene(false);
     document.getElementById('sceneMiss').onclick = () => scene(true);
