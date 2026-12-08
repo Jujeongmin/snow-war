@@ -81,6 +81,11 @@ test('star after full meter wins for santas', () => {
   hold(r, s, STAR_SEC + 0.1);
   assert.equal(r.outcome, 'santas');
 });
+test('star works while a teammate stands idle', () => {
+  const r = new Round(town, 2, 5); const [s, o] = r.santaSlots; r.meter = METER_GOAL; putAt(r, s, r.spots.find((p) => p.kind === 'tree')!);
+  for (let t = 0; t < STAR_SEC + 0.1; t += 1 / 30) r.step(1 / 30, new Map([[s, { mx: 0, mz: 0, run: false, act: true }], [o, { mx: 0, mz: 0, run: false, act: false }]]));
+  assert.equal(r.outcome, 'santas');
+});
 test('time out during star is a kid win', () => {
   const r = new Round(town, 1, 6); const s = r.santaSlots[0]; r.meter = METER_GOAL; putAt(r, s, r.spots.find((p) => p.kind === 'tree')!);
   r.time = ROUND_SEC - (STAR_SEC - 1); hold(r, s, STAR_SEC);

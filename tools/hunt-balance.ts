@@ -18,7 +18,7 @@ const QUIET = new Set(['list', 'wrap', 'stocking']), GROUND = (y: number) => y <
 
 export function playOut(seed: number, style: SantaStyle, level: Level, santas: number) {
   const r = new Round(town, santas, seed), rand = rng(seed * 31 + 7), p = pileSpot(town), jl = jailSpot(town);
-  const kids = Array.from({ length: kidSlots(santas) }, (_, i) => {
+  const kids = Array.from({ length: kidSlots(4 * santas) }, (_, i) => {
     const k = newKid(i, p.x + (i % 3) * 2 - 2, p.z + 4 + Math.floor(i / 3) * 2, false);
     return { k, brain: new KidBrain(k, KNOBS[level], seed * 17 + i) };
   });
@@ -84,7 +84,7 @@ export function playOut(seed: number, style: SantaStyle, level: Level, santas: n
 
 if (import.meta.main) {
   const N = Number(process.argv[2] ?? 100), S = Number(process.argv[3] ?? 1);
-  console.log(`${N} rounds per row, ${S} santa(s), ${kidSlots(S)} AI kids\n`);
+  console.log(`${N} rounds per row, ${S} santa(s), ${kidSlots(4 * S)} AI kids\n`);
   console.log('level   style     santa win  survive  caught at  meter  wrong hits');
   for (const level of ['easy', 'normal', 'hard'] as Level[]) for (const style of ['careful', 'careless'] as SantaStyle[]) {
     let win = 0, live = 0, at = 0, nat = 0, meter = 0, wrong = 0;

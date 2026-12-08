@@ -26,7 +26,9 @@ export class Round {
   /** the answer. Must not leak toward the view or the kid */
   readonly santaSlots: number[] = [];
   readonly spots: MissionSpot[] = [];
-  meter = 0; starAt: number | null = null; time = 0; outcome: Outcome = null;
+  meter = 0; time = 0;
+  /** per santa: seconds held at the tree with a full meter (each santa's own, like rescue) */
+  readonly starAt = new Map<number, number>(); outcome: Outcome = null;
   /** sounds made during the last step (cleared at the start of each step) */
   sounds: SoundEvent[] = [];
   /** per spot: seconds until it can be done again */
@@ -95,13 +97,13 @@ export class Round {
       b.moving = false;
       const sp = this.spotAt(b);
       if (sp && sp.kind === 'tree' && this.meter >= METER_GOAL) { this.work.delete(b.slot); return this.holdStar(b, dt); }
-      this.starAt = null;
+      this.starAt.delete(b.slot);
       if (!sp || (this.cool.get(sp.id) ?? 0) > 0) { this.work.delete(b.slot); b.busy = null; return; }
       const w = this.doWork(b, sp, dt);
       if (w) { this.meter = Math.min(METER_GOAL, this.meter + MISSIONS[sp.kind].points); this.cool.set(sp.id, SPOT_COOL); }
       return;
     }
-    this.work.delete(b.slot); b.busy = null; this.starAt = null;
+    this.work.delete(b.slot); b.busy = null; this.starAt.delete(b.slot);
     const l = Math.hypot(inp.mx, inp.mz);
     if (l < 0.05) { b.moving = false; return; }
     const sp = inp.run ? RUN : WALK;
@@ -112,9 +114,9 @@ export class Round {
 
   private holdStar(b: Body, dt: number) {
     b.busy = 'tree';
-    const was = this.starAt ?? 0; this.starAt = was + dt;
-    if (Math.floor(this.starAt) !== Math.floor(was) || was === 0) this.emit('star', b, 0.95);
-    if (this.starAt >= STAR_SEC) { this.outcome = 'santas'; this.emit('star', b, 1); }
+    const was = this.starAt.get(b.slot) ?? 0, now = was + dt; this.starAt.set(b.slot, now);
+    if (Math.floor(now) !== Math.floor(was) || was === 0) this.emit('star', b, 0.95);
+    if (now >= STAR_SEC) { this.outcome = 'santas'; this.emit('star', b, 1); }
   }
 
   /** hold a mission at a spot one more tick; true when it completes */
