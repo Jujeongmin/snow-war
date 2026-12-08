@@ -22,4 +22,19 @@ test('louder missions pay more', () => {
   for (let i = 1; i < m.length; i++) assert.ok(m[i].points >= m[i - 1].points);
 });
 
+// ------------------------------------------------------------------ Task 2: sound and hearing
+test('quiet sounds die out sooner', () => {
+  const r = rng(1);
+  assert.equal(hear(0, 0, { kind: 'list', x: 20, z: 0, loud: 0.2, t: 0, src: 0 }, r), null);
+  assert.ok(hear(0, 0, { kind: 'sleigh', x: 20, z: 0, loud: 0.8, t: 0, src: 0 }, r));
+});
+test('far clues are fuzzier and never carry the source', () => {
+  const r = rng(2);
+  const near = hear(0, 0, { kind: 'tree', x: 5, z: 0, loud: 0.85, t: 0, src: 7 }, r)!;
+  const far = hear(0, 0, { kind: 'tree', x: 30, z: 0, loud: 0.85, t: 0, src: 7 }, r)!;
+  assert.ok(far.err > near.err);
+  assert.ok(!('src' in far));
+  assert.ok(Math.hypot(far.x - 30, far.z) <= far.err);
+});
+
 console.log(`\n${pass} passed`);
