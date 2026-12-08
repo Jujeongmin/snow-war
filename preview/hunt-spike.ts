@@ -351,7 +351,7 @@ function stepBalls(dt: number) {
 // ------------------------------------------------------------------ input extras
 const keys = new Set<string>(); let dbg = false; // G toggles the developer overlay (AI suspicion, slot tags); players never see it
 let touchAct = false; // touch: the 임무 button is held
-let moved = 0; // seconds the player has been walking; the key help fades once they clearly know how to move
+let moved = 0; // seconds the player has walked (the move tip is done after a little walk)
 input.stickEl = $('stick'); input.knobEl = $('stick').firstElementChild as HTMLElement;
 document.body.classList.toggle('touch', input.touch);
 ($('carol').querySelector('.k') as HTMLElement).textContent = input.touch ? '호호 버튼' : 'E';
@@ -387,6 +387,52 @@ function carolUi() {
   });
 }
 
+// ------------------------------------------------------------------ coach: learn by doing (no key list)
+// One felt tag at the top. What you can do right where you stand comes first (a mission spot, the star); otherwise
+// the next first-time tip, shown when it matters and gone once you have done it. Tips seen are kept between rounds.
+const KEY = (k: string) => `<kbd>${k}</kbd>`;
+const ACT = () => input.touch ? '<b class="tk">임무</b> 버튼을' : `${KEY('E')}를`;
+const seenTips = new Set<string>(JSON.parse(localStorage.getItem('hunt-tips') ?? '[]'));
+interface Tip { id: string; icon?: string; show: () => boolean; text: () => string; done: () => boolean; sec?: number }
+let roofSpot: Spot | undefined, missionsDone = 0, kidNear = false;
+const TIPS: Tip[] = [
+  { id: 'goal', icon: 'role-santa', show: () => true, sec: 6, done: () => false,
+    text: () => '나는 <b>진짜 산타</b>! 봇 산타들 틈에 섞여서 선물 임무를 하세요. 꼬마에게 들키면 끝이에요.' },
+  { id: 'move', show: () => true, done: () => moved > 1.5,
+    text: () => input.touch ? '화면 왼쪽을 끌어서 걸어요. 오른쪽을 끌면 둘러봐요.' : `${KEY('W')}${KEY('A')}${KEY('S')}${KEY('D')}로 걸어요. 화면을 ${KEY('클릭')}하면 마우스로 둘러봐요.` },
+  { id: 'find', icon: 'm-list', show: () => true, done: () => missionsDone > 0,
+    text: () => '땅에 빛나는 <b>노란 고리</b>가 임무 자리예요. 다른 산타들처럼 천천히 가 보세요.' },
+  { id: 'loud', icon: 'm-sleigh', show: () => missionsDone > 0, sec: 7, done: () => false,
+    text: () => '임무마다 소리가 나요. <b>큰 소리</b>는 멀리 들리니 봇 산타가 많은 곳에서 하세요.' },
+  { id: 'kid', icon: 'role-kid', show: () => kidNear, sec: 6, done: () => false,
+    text: () => '<b>꼬마</b>가 가까이 있어요! 꼬마는 소리를 듣고 진짜 산타를 찾아요. 잠깐 봇처럼 걸어요.' },
+  { id: 'run', show: () => T > 40, sec: 7, done: () => false,
+    text: () => (input.touch ? '스틱을 끝까지 밀면 뛰어요.' : `${KEY('Shift')}를 누르면 뛰어요.`) + ' 빠르지만 <b>봇은 뛰지 않아서</b> 눈에 띄어요.' },
+  { id: 'jump', icon: 'm-chimney', show: () => !!roofSpot, sec: 7, done: () => false,
+    text: () => (input.touch ? '<b class="tk">점프</b> 버튼으로' : `${KEY('Space')}로`) + ' 점프해서 지붕 위 굴뚝 임무도 할 수 있어요.' },
+];
+let tipOn: Tip | null = null, tipT = 0, coachHtml = '';
+function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
+  const me = bodies[realSlot];
+  kidNear = kids.some((k) => Math.hypot(k.x - me.x, k.z - me.z) < 12);
+  roofSpot = spots.find((s) => s.y > 0.5 && s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < 5 && me.y < s.y - 0.5);
+  let html = '', icon = '';
+  if (outcome || myCarol()) html = ''; // the carol bar and the result take the screen
+  else if (spot) { icon = 'm-' + spot.kind; html = `<b>${MIS[spot.kind].name}</b> 하는 중… 소리 ${LOUD_KO(MIS[spot.kind].loud)}`; }
+  else if (starT > 0) { icon = 'm-star'; html = '별을 다는 중… 끝까지 버텨요!'; }
+  else if (meter >= 100) { icon = 'm-star'; html = `선물 게이지 가득! <b>광장 트리</b>에서 ${ACT()} 길게 눌러 별을 달아요.`; }
+  else if (near) { icon = 'm-' + near.kind; html = `${ACT()} 길게 눌러 <b>${MIS[near.kind].name}</b> <small>소리 ${LOUD_KO(MIS[near.kind].loud)} · +${MIS[near.kind].pts}</small>`; }
+  else {
+    if (tipOn && (tipOn.done() || (tipOn.sec && (tipT += dt) > tipOn.sec))) { seenTips.add(tipOn.id); localStorage.setItem('hunt-tips', JSON.stringify([...seenTips])); tipOn = null; }
+    if (!tipOn) { tipOn = TIPS.find((t) => !seenTips.has(t.id) && t.show() && !t.done()) ?? null; tipT = 0; }
+    if (tipOn) { icon = tipOn.icon ?? ''; html = tipOn.text(); }
+  }
+  const key = icon + '|' + html; if (key === coachHtml) return; coachHtml = key; // touch the DOM only on change
+  const el = $('coach'); el.classList.toggle('show', !!html);
+  el.innerHTML = html ? (icon ? `<img src="/ui/hunt/${icon}.webp" alt="">` : '') + `<span>${html}</span>` : '';
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+}
+
 // ------------------------------------------------------------------ loop
 reset();
 (window as any).__h = { bodies, kids, spots, player, keys, get meter() { return meter; }, get T() { return T; } };
@@ -402,7 +448,7 @@ function frame(now: number) {
     T += dt;
     // you
     const holding = (keys.has('KeyE') || touchAct) && !myCarol(); // in a carol E is the ho-ho button
-    if (moved < 5 && Math.abs(input.mx) + Math.abs(input.my) > 0) { moved += dt; if (moved >= 5) $('help').classList.add('fade'); }
+    if (Math.abs(input.mx) + Math.abs(input.my) > 0) moved += dt;
     player.step(dt, act ? 0 : input.mx, act ? 0 : input.my, input.yaw, input.sprint, pr.has('jump'));
     me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw;
     for (const e of player.events) if (e.e === 'step') emit('step', me, 0.12 + e.loud * 0.25);
@@ -413,7 +459,7 @@ function frame(now: number) {
     if (act) {
       act.t += dt; act.tick -= dt;
       if (act.tick <= 0) { act.tick = 1; emit(act.s.kind, me, MIS[act.s.kind].loud); }
-      if (act.t >= MIS[act.s.kind].sec) { meter = Math.min(100, meter + MIS[act.s.kind].pts); act.s.cool = 20; act = null; }
+      if (act.t >= MIS[act.s.kind].sec) { meter = Math.min(100, meter + MIS[act.s.kind].pts); act.s.cool = 20; act = null; missionsDone++; }
     }
     const atTree = meter >= 100 && holding && Math.hypot(treeSpot.x - me.x, treeSpot.z - me.z) < 2;
     if (atTree) { starT += dt; if (Math.floor(starT) !== Math.floor(starT - dt)) emit('tree', me, 0.95); if (starT >= 5) { outcome = 'win'; play('star', me.x, me.y + 3, me.z, 1); } } else starT = 0;
@@ -448,8 +494,8 @@ function frame(now: number) {
   const near = spots.find((s) => s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < 1.8 && Math.abs(s.y - me.y) < 1.5);
   for (const s of spots) s.mark.visible = s.cool <= 0 && (s.kind !== 'tree' || meter >= 100);
   const left = Math.max(0, 300 - T);
-  $('hud').textContent = `남은 시간 ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}\n선물 게이지 ${meter}/100${meter >= 100 ? `  → 광장 트리에서 ${input.touch ? '임무 버튼' : 'E'} 길게: 별 달기!` : ''}\n` +
-    (spot ? `${MIS[spot.kind].name} 중… (소리 ${LOUD_KO(MIS[spot.kind].loud)})` : near ? `${input.touch ? '임무 버튼' : 'E'} 길게: ${MIS[near.kind].name} (소리 ${LOUD_KO(MIS[near.kind].loud)}, +${MIS[near.kind].pts})` : '');
+  $('hud').textContent = `남은 시간 ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}\n선물 게이지 ${meter}/100`;
+  coach(dt, spot, near);
   $('dbg').textContent = dbg ? `${fps.toFixed(0)} fps   나 = #${realSlot}   의심 문턱 ${TH.toFixed(1)}\n[G] 디버그 끄기   [ ] 의심 문턱   [R] 다시\n` + kids.map((k) => {
     const top = [...k.susp].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, v]) => `#${s}${s === realSlot ? '★' : ''} ${v.toFixed(1)}`).join('  ');
     return `꼬마${k.i + 1} ${k.stun > 0 ? '(멍)' : k.target >= 0 ? '(추적)' : k.clue ? '(소리 확인)' : '(순찰)'}: ${top}`;

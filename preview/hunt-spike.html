@@ -10,11 +10,7 @@
     #hud { position: fixed; left: 12px; top: 12px; color: #f4f1ea; font-size: 14px; background: rgba(8,12,28,.7); padding: 10px 12px; border-radius: 8px; pointer-events: none; white-space: pre; line-height: 1.5; }
     #dbg { position: fixed; right: 12px; top: 12px; color: #cfe; font: 12px monospace; background: rgba(0,0,0,.55); padding: 8px 10px; border-radius: 6px; pointer-events: none; white-space: pre; }
     #msg { position: fixed; left: 50%; top: 40%; transform: translate(-50%,-50%); color: #fff; font-size: 34px; font-weight: 900; text-shadow: 0 3px 12px #000; text-align: center; pointer-events: none; white-space: pre; }
-    #help { position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; max-width: calc(100vw - 24px); color: #e8e4da; font-size: 13px; background: rgba(8,12,28,.55); padding: 7px 12px; border-radius: 10px; pointer-events: none; }
     #dbg:empty, #hud:empty { display: none; }
-    #help { transition: opacity .8s; } #help.fade { opacity: 0; }
-    #help span { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
-    #help kbd { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 5px; background: #f4f1ea; color: #14203a; font: 900 12px "Malgun Gothic", sans-serif; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 0 #8fa0b8; }
     #stick { position: fixed; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.06); pointer-events: none; }
     #stick.home { left: calc(max(20px, env(safe-area-inset-left)) + 85px); top: calc(100% - max(20px, env(safe-area-inset-bottom)) - 85px); opacity: 0.6; }
     #stick i { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,0.75); }
@@ -25,11 +21,11 @@
     #tAct { width: 76px; height: 76px; right: 98px; bottom: 6px; background-image: url(/ui/town/felt-green.webp); color: #fff; }
     #tAgain { position: fixed; left: 50%; top: 58%; width: 96px; height: 96px; margin-left: -48px; background-image: url(/ui/town/felt-red.webp); color: #fff; display: none; }
     body.touch #tAgain.show { display: flex; }
-    body:not(.touch) #tb, body:not(.touch) #stick, body.touch #help { display: none; }
+    body:not(.touch) #tb, body:not(.touch) #stick { display: none; }
     @media (max-width: 640px) { #dbg { top: auto; bottom: 230px; right: 8px; font-size: 10px; } #hud { font-size: 13px; } }
-    #carol { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 18px 22px 12px 16px; background: url(/ui/town/paper.webp) center / 100% 100% no-repeat; filter: drop-shadow(0 6px 6px rgba(0,0,0,.45)); pointer-events: none; }
+    #carol { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: calc(100vw - 24px); box-sizing: border-box; bottom: 96px; display: none; align-items: center; gap: 10px; padding: 18px 22px 12px 16px; background: url(/ui/town/paper.webp) center / 100% 100% no-repeat; filter: drop-shadow(0 6px 6px rgba(0,0,0,.45)); pointer-events: none; }
     #carol.show { display: flex; animation: carolIn .25s ease-out; }
-    @keyframes carolIn { from { transform: translateX(-50%) translateY(16px) rotate(-2deg); opacity: 0; } }
+    @keyframes carolIn { from { transform: translateY(16px) rotate(-2deg); opacity: 0; } }
     #carol img { width: 58px; height: 58px; margin-right: 2px; transform: rotate(-8deg); }
     #carol .say { position: absolute; left: 0; right: 0; top: -24px; text-align: center; font: 900 15px "Malgun Gothic", sans-serif; color: #fff; text-shadow: 0 2px 0 #7a2a20, 0 0 6px rgba(0,0,0,.6); }
     #carol .beat { position: relative; width: 46px; height: 46px; background: url(/ui/town/felt-cream.webp) center / contain no-repeat; display: flex; align-items: center; justify-content: center; font: 900 13px "Malgun Gothic", sans-serif; color: #2b2420; transition: transform .1s; }
@@ -40,6 +36,19 @@
     #carol .beat.miss { background-image: url(/ui/town/felt-red.webp); color: #fff; }
     #carol .beat.hit::after { content: "호!"; } #carol .beat.miss::after { content: "삐끗"; font-size: 11px; }
     @media (max-width: 640px) { #carol { bottom: auto; top: 96px; } }
+    /* coach tag: a kraft gift tag on a string, 9-sliced so the string and hole never stretch. A flat kraft fill sits
+       under the middle slice so a fractional scale never shows a seam (nine-slice checklist) */
+    #coach { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; top: 12px; display: none; align-items: center; gap: 10px; max-width: min(600px, calc(100vw - 24px)); min-height: 52px; box-sizing: border-box; padding: 6px 12px 6px 2px;
+      border-style: solid; border-width: 10px 16px 10px 74px; border-image: url(/ui/town/tag.webp) 22 26 22 160 fill stretch; /* widths follow border-width (smaller on phones) */
+      background: linear-gradient(#c18a4f, #c18a4f) 74px 10px / calc(100% - 90px) calc(100% - 20px) no-repeat border-box;
+      color: #2b2016; font-size: 15px; line-height: 1.45; filter: drop-shadow(0 4px 4px rgba(0,0,0,.45)); pointer-events: none; transform-origin: 30px 50%; overflow-wrap: anywhere; word-break: keep-all; }
+    #coach.show { display: flex; } #coach.pop { animation: tagIn .35s cubic-bezier(.3,1.6,.5,1); }
+    @keyframes tagIn { from { transform: rotate(-6deg) scale(.92); opacity: 0; } }
+    #coach img { width: 40px; height: 40px; flex: none; margin-left: -6px; }
+    #coach b { color: #7a1f16; } #coach small { color: #5a3f24; margin-left: 4px; white-space: nowrap; }
+    #coach kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: #f4ead2; color: #2b2016; font: 900 12px "Malgun Gothic", sans-serif; box-shadow: 0 2px 0 #7d5a34; vertical-align: 1px; }
+    #coach .tk { display: inline-block; padding: 0 8px; border-radius: 999px; background: #2f6b3a; color: #fff; font-size: 13px; }
+    @media (max-width: 640px) { #coach { top: 84px; font-size: 13px; border-left-width: 60px; padding: 5px 8px 5px 0; background-size: calc(100% - 76px) calc(100% - 20px); background-position: 60px 10px; } #coach img { width: 32px; height: 32px; } }
     #bar { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); width: 260px; height: 14px; background: rgba(0,0,0,.5); border-radius: 7px; overflow: hidden; display: none; }
     #bar > div { height: 100%; background: #ffd35a; width: 0; }
   </style>
@@ -51,7 +60,7 @@
   <div id="msg"></div>
   <div id="carol"><div class="say"><span class="k">E</span> 박자에 맞춰 호호!</div><img src="/ui/hunt/t-carol.webp" alt="" /><div class="beat"><i></i></div><div class="beat"><i></i></div><div class="beat"><i></i></div><div class="beat"><i></i></div></div>
   <div id="bar"><div></div></div>
-  <div id="help"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span><span><kbd>Shift</kbd> 뛰기</span><span><kbd>Space</kbd> 점프</span><span><kbd>E</kbd> 길게 눌러 임무</span><span><kbd>클릭</kbd> 마우스로 둘러보기</span></div>
+  <div id="coach"></div>
   <div id="stick" class="home"><i></i></div>
   <div id="tb"><div class="tbtn" id="tJump">점프</div><div class="tbtn" id="tAct">임무</div></div>
   <div class="tbtn" id="tAgain">다시</div>
