@@ -127,10 +127,17 @@ export function makeKid(look: number): KidRig {
 /** walk cycle, snowball throw, dizzy wobble. Angles in radians; x rotation swings forward/back. */
 export class KidAnim {
   private ph = 0; private thr = -1; private sp = 0; private rig: KidRig;
+  private sing = 0; private singOn = false; private pulse = 9;
+  /** the songbook (attachSongbook), shown while singing */
+  book: THREE.Object3D | null = null;
   constructor(rig: KidRig) { this.rig = rig; }
   /** start the throw (right arm winds up, then flings forward); 0.5 s */
   throw() { this.thr = 0; }
   get throwing() { return this.thr >= 0; }
+  /** open the songbook and conduct (true) or put it away (false) */
+  setSinging(on: boolean) { this.singOn = on; if (on) this.pulse = 9; }
+  /** a carol beat: the conducting hand snaps down and the kid bobs */
+  beat() { this.pulse = 0; }
   /** speed in world units per second; dizzy = stunned after hitting a bot */
   update(dt: number, speed: number, dizzy = false) {
     const r = this.rig;
@@ -156,7 +163,18 @@ export class KidAnim {
       r.body.rotation.x = (-0.18 * up + 0.42 * fl) * k + r.body.rotation.x * back; // lean back, then pitch forward on release
       if (t >= 1) { this.thr = -1; r.body.rotation.y = 0; }
     }
+    // singing: left arm holds the book up, right arm conducts; eased in and out so it never pops
+    this.sing += ((this.singOn ? 1 : 0) - this.sing) * Math.min(1, dt * 8);
+    if (this.book) this.book.visible = this.sing > 0.35;
+    if (this.sing > 0.01) {
+      const w = this.sing, m = (a: number, b: number) => a + (b - a) * w;
+      this.pulse += dt; const p = Math.exp(-this.pulse * 7) * Math.sin(Math.min(1, this.pulse / 0.08) * Math.PI / 2); // quick snap, slow release
+      r.armL.rotation.x = m(r.armL.rotation.x, -1.15); r.armL.rotation.z = m(r.armL.rotation.z, -0.6);
+      r.armR.rotation.x = m(r.armR.rotation.x, -1.7 + 0.75 * p + 0.08 * Math.sin(this.ph * 0.5)); r.armR.rotation.z = m(r.armR.rotation.z, 0.15);
+      r.body.position.y = m(r.body.position.y, 0.035 * p); r.body.rotation.x = m(r.body.rotation.x, -0.08 + 0.06 * p);
+      r.body.rotation.z = m(r.body.rotation.z, Math.sin(this.ph * 0.6) * 0.05);
+    }
     if (dizzy) { const w = performance.now() / 1000 * 9; r.body.rotation.z = Math.sin(w) * 0.18; r.body.rotation.x = Math.cos(w) * 0.1; r.armL.rotation.z = 0.5; r.armR.rotation.z = -0.5; }
   }
-  reset() { this.thr = -1; this.sp = 0; const r = this.rig; for (const o of [r.legL, r.legR, r.armL, r.armR, r.body]) o.rotation.set(0, 0, 0); r.body.position.y = 0; }
+  reset() { this.thr = -1; this.sp = 0; this.sing = 0; this.singOn = false; if (this.book) this.book.visible = false; const r = this.rig; for (const o of [r.legL, r.legR, r.armL, r.armR, r.body]) o.rotation.set(0, 0, 0); r.body.position.y = 0; }
 }
