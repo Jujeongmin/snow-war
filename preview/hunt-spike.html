@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Too Many Santas</title>
-  <link rel="stylesheet" href="/fonts/game.css" />
+  <link rel="stylesheet" href="/fonts/game.css" /><link rel="stylesheet" href="/fonts/read.css" />
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1020; font-family: var(--font, system-ui, sans-serif); font-synthesis-weight: none; }
     canvas { display: block; width: 100%; height: 100%; }
@@ -28,7 +28,7 @@
     #end .banner { position: absolute; left: -16%; right: -16%; top: -9%; aspect-ratio: 1100 / 339; background: url(/ui/hunt/end-banner.webp) center / 100% 100% no-repeat; }
     #end .banner span { position: absolute; left: 50%; top: 40%; color: #fff4d8; font-size: clamp(26px, 8vw, 40px); line-height: 1; white-space: nowrap; text-shadow: 0 2px 0 #6b1410, 0 0 6px rgba(80,10,8,.6); }
     #end .pic { width: 62%; margin-top: 25%; aspect-ratio: 1; object-fit: contain; filter: drop-shadow(0 6px 6px rgba(60,30,10,.35)); }
-    #end .sub { position: relative; z-index: 1; margin: 3% 0 0; padding: 0 10%; width: 100%; box-sizing: border-box; color: #4a2c16; font-size: clamp(16px, 4.6vw, 20px); line-height: 1.35; text-align: center; text-wrap: balance; }
+    #end .sub { position: relative; z-index: 1; margin: 3% 0 0; padding: 0 10%; width: 100%; box-sizing: border-box; color: #4a2c16; font: clamp(15px, 4.2vw, 19px)/1.38 var(--font-read, system-ui); text-align: center; text-wrap: balance; }
     /* (z-index: the filtered picture above paints as its own layer and, as one line, the sentence came out hidden under it) */
     #end .again { margin-top: auto; margin-bottom: 7%; display: flex; flex-direction: column; align-items: center; gap: 4px; }
     #end button { width: 88px; height: 88px; border: 0; padding: 0 14px; cursor: pointer; background: url(/ui/town/felt-red.webp) center / contain no-repeat; color: #fff; font: 19px/1.05 var(--font, system-ui); word-break: keep-all; filter: drop-shadow(0 4px 3px rgba(0,0,0,.4)); }
@@ -53,7 +53,7 @@
     #coach { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; top: 12px; display: none; align-items: center; gap: 10px; max-width: min(600px, calc(100vw - 24px)); min-height: 52px; box-sizing: border-box; padding: 6px 12px 6px 2px;
       border-style: solid; border-width: 10px 16px 10px 74px; border-image: url(/ui/town/tag.webp) 22 26 22 160 fill stretch; /* widths follow border-width (smaller on phones) */
       background: linear-gradient(#c18a4f, #c18a4f) 74px 10px / calc(100% - 90px) calc(100% - 20px) no-repeat border-box;
-      color: #2b2016; font-size: 15px; line-height: 1.45; filter: drop-shadow(0 4px 4px rgba(0,0,0,.45)); pointer-events: none; transform-origin: 30px 50%; }
+      color: #2b1a0e; font: 16px/1.42 var(--font-read, system-ui); filter: drop-shadow(0 4px 4px rgba(0,0,0,.45)); pointer-events: none; transform-origin: 30px 50%; }
     #coach.show { display: flex; } #coach.pop { animation: tagIn .35s cubic-bezier(.3,1.6,.5,1); }
     @keyframes tagIn { from { transform: rotate(-6deg) scale(.92); opacity: 0; } }
     #coach img { width: 40px; height: 40px; flex: none; margin-left: -6px; }
@@ -61,7 +61,7 @@
     #coach kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: #f4ead2; color: #2b2016; font: 700 13px var(--font, system-ui); box-shadow: 0 2px 0 #7d5a34; vertical-align: 1px; }
     #coach .s { display: inline-block; } /* one sentence stays on its line; the next drops down whole */
     #coach .tk { display: inline-block; padding: 0 8px; border-radius: 999px; background: #2f6b3a; color: #fff; font-size: 13px; }
-    @media (max-width: 640px) { #coach { top: 104px; font-size: 13px; border-left-width: 60px; padding: 5px 8px 5px 0; background-size: calc(100% - 76px) calc(100% - 20px); background-position: 60px 10px; } #coach img { width: 32px; height: 32px; } }
+    @media (max-width: 640px) { #coach { top: 104px; font-size: 14px; border-left-width: 60px; padding: 5px 8px 5px 0; background-size: calc(100% - 76px) calc(100% - 20px); background-position: 60px 10px; } #coach img { width: 32px; height: 32px; } }
     /* line breaking per language (html lang is set by i18n.ts): Korean keeps words whole, Japanese breaks between
        phrases, English between words; pretty wrapping avoids a lone word on the last line. Long tokens still break
        rather than overflow the tag */

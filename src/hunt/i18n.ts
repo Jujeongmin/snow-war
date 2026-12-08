@@ -19,7 +19,12 @@ export const LANG: Lang = pick();
  *  for Japanese. The page's language goes first (English letters in a Korean line stay in the Korean face); the system
  *  faces only catch what none of them has */
 const FACE: Record<Lang, string> = { ko: '"Gaegu"', en: '"Chewy"', ja: '"Yusei Magic"' };
-export const FONT = [FACE[LANG], ...Object.values(FACE).filter((f) => f !== FACE[LANG]), '"Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif'].join(', ');
+const SYS = '"Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
+export const FONT = [FACE[LANG], ...Object.values(FACE).filter((f) => f !== FACE[LANG]), SYS].join(', ');
+/** the reading face for sentences (the coach tag, the end card's line): rounder and heavier, easy to read small, still
+ *  soft (/fonts/read.css). The crayon faces above stay for titles, numbers and buttons */
+const READ: Record<Lang, string> = { ko: '"Jua"', en: '"Fredoka"', ja: '"Kiwi Maru"' };
+export const FONT_READ = [READ[LANG], ...Object.values(READ).filter((f) => f !== READ[LANG]), SYS].join(', ');
 
 type K = (k: string) => string;
 interface Words {
@@ -137,9 +142,10 @@ export const T: Words = { ko, en, ja }[LANG];
 export const loudWord = (l: number) => T.loud[l < 0.3 ? 0 : l < 0.6 ? 1 : 2];
 /** set <html lang> and the title so CSS line breaking and the tab match the language */
 export function applyLang() {
-  document.documentElement.lang = LANG; document.title = T.title; document.documentElement.style.setProperty('--font', FONT);
+  document.documentElement.lang = LANG; document.title = T.title; document.documentElement.style.setProperty('--font', FONT); document.documentElement.style.setProperty('--font-read', FONT_READ);
   // fetch the face's pieces now (it is split by unicode range): a canvas that draws before they arrive, or a line shown
   // the moment a round ends, would otherwise come out blank or in the system face
   const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.againKey((k) => k)].join('');
   document.fonts?.load(`700 20px ${FACE[LANG]}`, words).catch(() => {});
+  document.fonts?.load(`16px ${READ[LANG]}`, words).catch(() => {});
 }
