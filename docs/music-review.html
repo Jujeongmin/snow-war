@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Too Many Santas — BGM 검토</title>
+<style>
+  body { font-family: system-ui, "Malgun Gothic", sans-serif; background: #1c2333; color: #eef; max-width: 760px; margin: 32px auto; padding: 0 16px; }
+  h1 { font-size: 22px; } .prompt { color: #9ab; font-size: 13px; line-height: 1.5; }
+  .card { background: #273047; border-radius: 10px; padding: 16px; margin: 16px 0; }
+  .card h2 { margin: 0 0 8px; font-size: 17px; } audio { width: 100%; }
+  .row { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+  .row label { background: #34405e; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 80px; background: #1c2333; color: #eef; border: 1px solid #456; border-radius: 6px; padding: 8px; font: inherit; }
+  button { background: #c8463c; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  #out { white-space: pre-wrap; font-size: 13px; color: #9ab; } .saved { color: #8c8; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>사운드 검토 (VARCO)</h1>
+<p class="prompt">프롬프트: Cozy, playful Christmas town background music for a multiplayer game at night. Gentle snowfall mood, warm and whimsical. Celesta, glockenspiel, sleigh bells, pizzicato strings, soft upright bass and light brushed drums. Medium-slow tempo, major key, loop-friendly, instrumental.</p>
+<div id="list"></div>
+<div class="card">
+  <h2>전체 의견</h2>
+  <textarea id="general" placeholder="다음에 만들 곡 방향, 다른 무드(레이드 전투 등) 요청 등"></textarea>
+  <div class="row"><button id="copy">피드백 복사 (Claude에 붙여넣기)</button><span class="saved" id="saved"></span></div>
+  <div id="out"></div>
+</div>
+<script>
+const TRACKS = [
+  { id: 'town-1', name: '마을 BGM 후보 1', len: '2:38', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-2fe024ea-6b5c-47bb-b28b-4e6e639e02f2.ogg' },
+  { id: 'town-2', name: '마을 BGM 후보 2', len: '3:23', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-af47f378-4f45-41a2-815a-20c8186e95dd.ogg' },
+  { id: 'sfx-snowstep', name: '1a. 발걸음: 눈 밟는 한 걸음 (1초 요청)', len: '0:09', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-d07003fb-4695-4e1f-a62a-3b9a54232b60.ogg' },
+  { id: 'sfx-steps3', name: '1b. 발걸음: 세 걸음', len: '0:07', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-988cbf9b-4d9b-4892-94bb-f81498fedf08.ogg' },
+  { id: 'sfx-throw', name: '2. 선물 던지기', len: '0:02', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-2eb72ee7-5518-4915-9dd4-f31cef68a1a3.ogg' },
+  { id: 'sfx-deliver', name: '3. 굴뚝 배달 성공', len: '0:05', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-a53106e5-3f39-4084-a960-ad1174acea5d.ogg' },
+  { id: 'sfx-miss', name: '4. 선물이 눈에 떨어짐 (miss)', len: '0:04', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-622ff5c1-5c97-4128-a5e6-2d9f9f0cc016.ogg' },
+  { id: 'sfx-hit', name: '5. 선물에 맞음 / 맞힘', len: '0:09', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-49a7e7b3-6ccf-459e-9221-cdbd05016b3f.ogg' },
+  { id: 'sfx-bells', name: '6. 썰매 방울 (반복용)', len: '0:07', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-19fedf04-f75c-4fd3-b742-31cf6c523664.ogg' },
+  { id: 'sfx-sleighcall', name: '7. 썰매 부름 (도착)', len: '0:05', url: 'https://agent8-games.verse8.io/0x7b47aa40357441418909f83728da906b7c85d261/mcp-uploads/static-assets/varco-ef779a56-8bda-4eb4-b46d-ec68f3de7d50.ogg' },
+];
+const KEY = 'tms-music-review';
+const state = JSON.parse(localStorage.getItem(KEY) || '{}');
+const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); document.getElementById('saved').textContent = '자동 저장됨'; };
+const list = document.getElementById('list');
+for (const t of TRACKS) {
+  const s = state[t.id] ||= { pick: '', note: '' };
+  const el = document.createElement('div'); el.className = 'card';
+  el.innerHTML = `<h2>${t.name} <small>(${t.len})</small></h2>
+    <audio controls preload="none" src="${t.url}"></audio>
+    <div class="row">${['채택', '보류', '버림'].map(v => `<label><input type="radio" name="${t.id}" value="${v}"${s.pick === v ? ' checked' : ''}> ${v}</label>`).join('')}</div>
+    <textarea placeholder="느낌, 고칠 점, 몇 초 구간이 좋은지 등">${s.note}</textarea>`;
+  el.querySelectorAll('input').forEach(i => i.onchange = () => { s.pick = i.value; save(); });
+  el.querySelector('textarea').oninput = e => { s.note = e.target.value; save(); };
+  list.appendChild(el);
+}
+const g = document.getElementById('general'); g.value = state.general || '';
+g.oninput = () => { state.general = g.value; save(); };
+document.getElementById('copy').onclick = async () => {
+  const text = TRACKS.map(t => `${t.name} [${state[t.id].pick || '미정'}]: ${state[t.id].note || '-'}`).join('\n') + `\n전체: ${state.general || '-'}`;
+  document.getElementById('out').textContent = text;
+  try { await navigator.clipboard.writeText(text); document.getElementById('saved').textContent = '복사됨'; } catch {}
+};
+</script>
+</body>
+</html>
