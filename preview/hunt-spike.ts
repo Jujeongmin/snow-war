@@ -24,6 +24,7 @@ import '../src/hunt/minigame/list.ts';
 import '../src/hunt/minigame/wrap.ts';
 import '../src/hunt/minigame/stocking.ts';
 import '../src/hunt/minigame/sleigh.ts';
+import '../src/hunt/minigame/reindeer.ts';
 applyLang();
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -200,7 +201,10 @@ function play(kind: string, x: number, y: number, z: number, loud: number) {
     case 'tick-sleigh': noise(p, 4200, 9, 0.16 * v, 0.02); tone(p, 2100, 'square', 0.025 * v, 0.015); break; // one ratchet click under my hand
     case 'sleigh': for (let i = 0; i < 4; i++) { noise(p, 4000, 9, 0.2 * v, 0.02, i * 0.06); tone(p, 2000, 'square', 0.03 * v, 0.015, i * 0.06); } tone(p, 210, 'triangle', 0.32 * v, 0.14, 0.26, 150); noise(p, 1400, 3, 0.2 * v, 0.06, 0.26); tone(p, 2900, 'sine', 0.05 * v, 0.35, 0.27); break; // ratchet, then the bolt seats with a clunk
     case 'slip-sleigh': tone(p, 2650, 'sine', 0.24 * v, 0.7, 0, 2600); tone(p, 4100, 'sine', 0.1 * v, 0.4); tone(p, 6300, 'sine', 0.05 * v, 0.2); for (const [k, at] of [[1, 0.42], [0.6, 0.58], [0.4, 0.68], [0.25, 0.74]] as const) { tone(p, 1700 + Math.random() * 1400, 'sine', 0.14 * v * k, 0.12, at); noise(p, 3000, 2.5, 0.22 * v * k, 0.05, at); } break; // ping off the runner, then a clatter in the snow
-    case 'reindeer': noise(p, 220, 0.8, 0.5 * v, 0.45); noise(p, 160, 0.7, 0.35 * v, 0.35, 0.5); break;
+    case 'brush-reindeer': { const c = ac!, n = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain(), t = c.currentTime; n.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = 0.9; f.frequency.setValueAtTime(1800, t); f.frequency.linearRampToValueAtTime(3400, t + 0.22); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.22 * v, t + 0.06); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.3); n.connect(f); f.connect(gn); gn.connect(p); n.start(t); n.stop(t + 0.32); break; } // one brush stroke through fur
+    case 'hay-reindeer': for (let i = 0; i < 6; i++) noise(p, 2200 + Math.random() * 1800, 1.5, 0.12 * v, 0.07, i * 0.07); break; // hay sliding out of the pail
+    case 'reindeer': for (let i = 0; i < 2; i++) noise(p, 2400, 1, 0.26 * v, 0.2, i * 0.22); noise(p, 260, 0.8, 0.22 * v, 0.35, 0.42); break; // swish swish, then a pleased huff
+    case 'slip-reindeer': { const c = ac!, n = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain(), lfo = c.createOscillator(), lg = c.createGain(), t = c.currentTime; n.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = 520; gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.7 * v, t + 0.05); gn.gain.linearRampToValueAtTime(0.0001, t + 0.55); lfo.frequency.value = 28; lg.gain.value = 0.35 * v; lfo.connect(lg); lg.connect(gn.gain); n.connect(f); f.connect(gn); gn.connect(p); n.start(t); n.stop(t + 0.6); lfo.start(t); lfo.stop(t + 0.6); for (const at of [0.5, 0.78]) { tone(p, 85, 'sine', 0.5 * v, 0.18, at, 55); noise(p, 500, 0.9, 0.35 * v, 0.1, at); } break; } // a fluttering snort, then two hoof stamps
     case 'tree': for (let i = 0; i < 3; i++) tone(p, 1700 + Math.random() * 700, 'sine', 0.12 * v, 0.7, i * 0.15); break;
     case 'star': [523, 659, 784, 1047].forEach((f, i) => tone(p, f, 'sine', 0.2, 1.2, i * 0.08)); break;
     case 'grumble': tone(p, 220, 'sawtooth', 0.15, 0.4, 0, 120); break;

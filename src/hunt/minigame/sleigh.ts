@@ -81,19 +81,12 @@ class SleighFix implements Minigame {
    *  one (so the bolts stack up the screen), then as close as keeps every bolt and its ring inside the frame */
   private aim() {
     const a0 = this.stage.aspect; if (Math.abs(a0 - this.aimed) < 1e-4) return; this.aimed = a0; // only when the window changes shape
-    const cam = this.stage.cam, a = a0, k = THREE.MathUtils.clamp((1.15 - a) / 0.6, 0, 1);
+    const a = a0, k = THREE.MathUtils.clamp((1.15 - a) / 0.6, 0, 1);
     const dir = this.V.set(1 - 0.55 * k, 0.17 + 0.75 * k, 0.2 + 0.8 * k).normalize().clone();
     const look = this.C.set(0.55, 0.2 - 0.14 * k, -0.05);
     const pts = this.bolts.flatMap((b) => [-1, 1].flatMap((s) => [new THREE.Vector3(0.6, 0.08 + s * 0.28, b.root.position.z), new THREE.Vector3(0.6, 0.08, b.root.position.z + s * 0.28)]));
     if (k < 0.5) pts.push(new THREE.Vector3(0.3, 1.1, -0.9)); // wide: the top of the sack too, so it reads as a sleigh
-    cam.aspect = a; cam.updateProjectionMatrix();
-    const fits = (d: number) => {
-      cam.position.copy(dir).multiplyScalar(d).add(look); cam.lookAt(look); cam.updateMatrixWorld();
-      return pts.every((p) => { const v = p.clone().project(cam); return Math.abs(v.x) < 0.86 && Math.abs(v.y) < 0.8 && v.z < 1; });
-    };
-    let lo = 0.6, hi = 16;
-    for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
-    fits(hi);
+    this.stage.frame(pts, dir, look);
   }
 
   private centre(b: Bolt) { return this.stage.toScreen(b.root.getWorldPosition(this.V), this.S).clone(); }

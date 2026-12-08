@@ -48,6 +48,21 @@ export class Closeup {
     r.setScissorTest(false); r.getSize(SZ); r.setViewport(0, 0, SZ.x, SZ.y);
   }
 
+  /** put the camera along dir from look, as close as keeps every point inside the frame (|ndc x| < mx, |ndc y| < my);
+   *  returns where it put it */
+  frame(pts: THREE.Vector3[], dir: THREE.Vector3, look: THREE.Vector3, mx = 0.86, my = 0.8) {
+    const cam = this.cam, d0 = dir.clone().normalize(), v = new THREE.Vector3();
+    cam.aspect = this.aspect; cam.updateProjectionMatrix();
+    const fits = (d: number) => {
+      cam.position.copy(d0).multiplyScalar(d).add(look); cam.lookAt(look); cam.updateMatrixWorld();
+      return pts.every((p) => { v.copy(p).project(cam); return Math.abs(v.x) < mx && Math.abs(v.y) < my && v.z < 1; });
+    };
+    let lo = 0.3, hi = 30;
+    for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
+    fits(hi);
+    return cam.position.clone();
+  }
+
   /** what is under this client point, if anything */
   pick(x: number, y: number): THREE.Intersection | null {
     if (!this.el) return null;

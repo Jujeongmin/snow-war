@@ -11,26 +11,27 @@ gold.userData.shared = true; // one gold for every sleigh and deer: whoever disp
 
 /** a felt reindeer: deep chest and a white ruff, slim jointed legs, a long head with a soft muzzle, branching antlers,
  *  a red collar of bells and a saddle pad. Legs pivot at shoulder/hip and knee so it can gallop through the air. */
-export function reindeer(nose: boolean) {
+export function reindeer(nose: boolean, fine = false) {
+  const q = (n: number) => Math.round(n * (fine ? 2.6 : 1)); // close-up: rounder everything
   const g = new THREE.Group();
   const fur = felt(0x7a4a2c), light = felt(0xe6d2b0), cream = felt(0xf3ead8, 1), dark = felt(0x24160f, 0.3), bone = felt(0xd9c49c, 0.4);
   const red = felt(0xb02420, 0.9);
   const add = (m: THREE.Mesh, p: THREE.Object3D = g) => { p.add(m); return m; };
-  const S = (r: number, mt: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, seg = 14) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7)), mt); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; };
+  const S = (r: number, mt: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, seg = q(14)) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7)), mt); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; };
   const body = new THREE.Group(); g.add(body);
   // torso: chest, barrel and rump overlap into one soft shape
   add(S(0.27, fur, 0, 1.02, 0.32, 1, 1.08, 1.05), body);
-  add(new THREE.Mesh(new THREE.CapsuleGeometry(0.235, 0.5, 6, 14).rotateX(Math.PI / 2), fur), body).position.set(0, 1.0, 0.0);
+  add(new THREE.Mesh(new THREE.CapsuleGeometry(0.235, 0.5, q(6), q(14)).rotateX(Math.PI / 2), fur), body).position.set(0, 1.0, 0.0);
   add(S(0.25, fur, 0, 1.03, -0.33, 1, 1.0, 1.0), body);
   add(S(0.2, light, 0, 0.86, 0.02, 1.0, 0.7, 1.9), body); // pale belly
   add(S(0.15, light, 0, 1.05, 0.5, 0.95, 1.2, 0.75), body); // the pale ruff on the chest
   // neck, rising forward
-  const neck = add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 0.5, 12), fur), body); neck.position.set(0, 1.3, 0.5); neck.rotation.x = 0.55;
+  const neck = add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 0.5, q(12)), fur), body); neck.position.set(0, 1.3, 0.5); neck.rotation.x = 0.55;
   add(S(0.085, light, 0, 1.22, 0.6, 1, 1.5, 0.8), body);
   // head
   const head = new THREE.Group(); head.position.set(0, 1.55, 0.66); body.add(head);
   add(S(0.15, fur, 0, 0, 0, 0.95, 0.92, 1.2), head);
-  const muz = add(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.115, 0.22, 12).rotateX(Math.PI / 2), light), head); muz.position.set(0, -0.06, 0.2); muz.rotation.x = 0.18;
+  const muz = add(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.115, 0.22, q(12)).rotateX(Math.PI / 2), light), head); muz.position.set(0, -0.06, 0.2); muz.rotation.x = 0.18;
   add(S(0.088, light, 0, -0.085, 0.31, 1.05, 0.85, 0.9), head);
   const nm = nose ? new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.3, 0.22), toneMapped: false }) : dark;
   add(S(nose ? 0.06 : 0.045, nm, 0, -0.06, 0.39, 1.15, 0.9, 0.9), head);
@@ -41,24 +42,24 @@ export function reindeer(nose: boolean) {
   const eyeHi = new THREE.MeshBasicMaterial({ color: 0xffffff });
   for (const sd of [-1, 1]) {
     add(S(0.032, dark, sd * 0.1, 0.04, 0.1), head);
-    add(S(0.009, eyeHi, sd * 0.118, 0.055, 0.122, 1, 1, 1, 6), head);
+    add(S(0.009, eyeHi, sd * 0.118, 0.055, 0.122, 1, 1, 1, q(6)), head);
     // ears: soft leaves angled out and back
     const ear = add(S(0.07, fur, sd * 0.15, 0.09, -0.06, 0.45, 1.25, 0.32), head); ear.rotation.set(-0.3, sd * 0.4, -sd * 1.05);
     add(S(0.05, light, sd * 0.155, 0.09, -0.045, 0.3, 1.0, 0.2), head).rotation.copy(ear.rotation);
     // antlers: a main beam that sweeps back, up and forward, a brow tine and three tines off the top
     const c = new THREE.CatmullRomCurve3([new THREE.Vector3(sd * 0.07, 0.12, -0.05), new THREE.Vector3(sd * 0.17, 0.3, -0.16), new THREE.Vector3(sd * 0.3, 0.5, -0.12), new THREE.Vector3(sd * 0.38, 0.66, 0.02), new THREE.Vector3(sd * 0.4, 0.76, 0.16)]);
-    add(new THREE.Mesh(new THREE.TubeGeometry(c, 16, 0.024, 6), bone), head);
+    add(new THREE.Mesh(new THREE.TubeGeometry(c, q(16), 0.024, q(6)), bone), head);
     add(S(0.026, bone, c.getPoint(1).x, c.getPoint(1).y, c.getPoint(1).z), head);
     const tines: [number, number, number, number][] = [[0.12, 0.02, 0.06, 0.16], [0.5, 0.02, 0.16, 0.1], [0.68, 0.0, 0.17, 0.12], [0.84, -0.03, 0.12, 0.13]];
     for (const [u, ox, oy, oz] of tines) {
       const p0 = c.getPoint(u), p1 = p0.clone().add(new THREE.Vector3(sd * ox, oy, oz)), pm = p0.clone().lerp(p1, 0.5).add(new THREE.Vector3(0, 0.02, -0.01));
-      add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p0, pm, p1), 5, 0.016, 5), bone), head);
+      add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p0, pm, p1), q(5), 0.016, q(5)), bone), head);
     }
   }
   // collar with bells, a strap round the girth and a red saddle pad
-  const collar = add(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 8, 20), red), body); collar.position.set(0, 1.22, 0.58); collar.rotation.x = Math.PI / 2 + 0.55;
-  for (let k = -1; k <= 1; k++) { const b = add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), gold), body); b.position.set(k * 0.11, 1.08 - Math.abs(k) * 0.02 + 0.02, 0.66 - Math.abs(k) * 0.05); }
-  const girth = add(new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.03, 6, 22), red), body); girth.position.set(0, 1.0, 0.12);
+  const collar = add(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, q(8), q(20)), red), body); collar.position.set(0, 1.22, 0.58); collar.rotation.x = Math.PI / 2 + 0.55;
+  for (let k = -1; k <= 1; k++) { const b = add(new THREE.Mesh(new THREE.SphereGeometry(0.045, q(10), q(8)), gold), body); b.position.set(k * 0.11, 1.08 - Math.abs(k) * 0.02 + 0.02, 0.66 - Math.abs(k) * 0.05); }
+  const girth = add(new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.03, q(6), q(22)), red), body); girth.position.set(0, 1.0, 0.12);
   const pad = add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.34), red), body); pad.position.set(0, 1.26, 0.08);
   add(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.36), gold), body).position.set(0, 1.24, 0.08);
   // tail: a little white flag
@@ -67,11 +68,11 @@ export function reindeer(nose: boolean) {
   const legs: { up: THREE.Group; low: THREE.Group; front: boolean }[] = [];
   for (const [x, z, front] of [[-0.13, 0.36, true], [0.13, 0.36, true], [-0.14, -0.36, false], [0.14, -0.36, false]] as [number, number, boolean][]) {
     const up = new THREE.Group(); up.position.set(x, 0.98, z); body.add(up);
-    const th = add(new THREE.Mesh(new THREE.CapsuleGeometry(front ? 0.075 : 0.095, 0.2, 4, 10), fur), up); th.position.y = -0.14;
+    const th = add(new THREE.Mesh(new THREE.CapsuleGeometry(front ? 0.075 : 0.095, 0.2, q(4), q(10)), fur), up); th.position.y = -0.14;
     const low = new THREE.Group(); low.position.y = -0.3; up.add(low);
-    add(new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 0.28, 8), fur), low).position.y = -0.14;
-    add(S(0.05, cream, 0, -0.29, 0, 1, 0.8, 1, 8), low);
-    const hoof = add(new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.056, 0.07, 10), dark), low); hoof.position.y = -0.34;
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 0.28, q(8)), fur), low).position.y = -0.14;
+    add(S(0.05, cream, 0, -0.29, 0, 1, 0.8, 1, q(8)), low);
+    const hoof = add(new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.056, 0.07, q(10)), dark), low); hoof.position.y = -0.34;
     legs.push({ up, low, front });
   }
   mergeRigid(g);
