@@ -2,6 +2,8 @@
 // answer-free view and the AI kid. (ONLY=<part of a name>: just the tests whose name has it)
 import assert from 'node:assert/strict';
 import { MISSIONS, kidSlots, santaCount } from '../src/hunt/rules.ts';
+import { hear } from '../src/hunt/sound.ts';
+import { rng } from '../src/town/world.ts';
 
 let pass = 0;
 const test = (name: string, fn: () => void) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; fn(); pass++; console.log('ok', name); };
