@@ -2,6 +2,7 @@
 //   node tools/hunt-balance.ts [rounds per cell = 100] [santas = 1]
 // Prints, per kid level and santa style: santa win rate, survival (never caught), mean time caught, mean meter and
 // how many bots the kids hit by mistake per round (a human-like kid should not spam wrong throws).
+// Assumption, not play: a careful santa keeps a whole carol 90% of the time, a careless one 50% (a slip = one missed beat).
 import { Round, type Outcome, type SantaInput } from '../src/hunt/round.ts';
 import { METER_GOAL, ROUND_SEC, kidSlots } from '../src/hunt/rules.ts';
 import { hear, type Clue } from '../src/hunt/sound.ts';
@@ -22,7 +23,7 @@ export function playOut(seed: number, style: SantaStyle, level: Level, santas: n
     const k = newKid(i, p.x + (i % 3) * 2 - 2, p.z + 4 + Math.floor(i / 3) * 2, false);
     return { k, brain: new KidBrain(k, KNOBS[level], seed * 17 + i) };
   });
-  const traps: Trap[] = [], carols: Carol[] = []; let carolOff: number[] = [];
+  const traps: Trap[] = [], carols: Carol[] = []; 
   let late: typeof r.sounds = []; // sounds made after the step (a bot grumbling at a throw) reach the kids next tick
   const goals = new Map<number, { x: number; z: number; id: number; rest: number }>();
   const beatOk = style === 'careful' ? 0.9 : 0.5;
@@ -62,9 +63,9 @@ export function playOut(seed: number, style: SantaStyle, level: Level, santas: n
     for (let i = carols.length - 1; i >= 0; i--) if (r.time > carols[i].t + 3) {
       const c = carols[i], presses = new Map<number, number[]>();
       for (const n of r.santasIn) { const ok = rand() < beatOk; presses.set(n, c.beats.filter((_, i) => ok || i !== 2)); } // a slip misses one beat
-      carolOff = judgeCarol(r, c, presses); carols.splice(i, 1);
+      judgeCarol(r, c, presses); carols.splice(i, 1);
     }
-    const view = viewOf(r, carolOff), heardNow = [...r.sounds, ...late]; carolOff = []; late = [];
+    const view = viewOf(r), heardNow = [...r.sounds, ...late]; late = [];
     const before = r.sounds.length;
     for (const { k, brain } of kids) {
       tickKid(k, DT);

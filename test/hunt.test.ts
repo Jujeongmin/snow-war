@@ -195,15 +195,27 @@ test('kid module never sees the answer', () => {
   for (const i of imports) assert.ok(['./view.ts', './sound.ts', './rules.ts', './tools.ts'].includes(i), i);
 });
 test('the public view has no answer in it', () => {
-  const r = new Round(town, 1, 14); const v = viewOf(r, []);
+  const r = new Round(town, 1, 14); const v = viewOf(r);
   assert.equal(v.bodies.length, r.bodies.length);
   for (const b of v.bodies) assert.deepEqual(Object.keys(b).sort(), ['busy', 'jailed', 'moving', 'running', 'slot', 'x', 'z']);
 });
+test('the view never says who missed a carol beat', () => {
+  const r = new Round(town, 1, 14);
+  assert.deepEqual(Object.keys(viewOf(r)).sort(), ['bodies', 'meter', 'santas', 'santasFree', 'time']);
+});
+test('a kid hearing a missed carol suspects the santa standing there', () => {
+  const body = (slot: number, x: number, z: number): SeenBody => ({ slot, x, z, moving: false, running: false, busy: false, jailed: false });
+  const view: PublicView = { time: 3, meter: 0, santas: 1, santasFree: 1, bodies: [body(0, 0, 0), body(1, 7, 0), body(2, -7, 0)] };
+  const b = new KidBrain(newKid(0, 3, 3, false), KNOBS.normal, 1);
+  b.think(0, view, [1, 1.6, 2.2, 2.8].map((t) => ({ kind: 'carolOff' as const, x: 0.5, z: 0, err: 2.5, t })));
+  assert.ok((b.suspicion.get(0) ?? 0) >= KNOBS.normal.threshold, String(b.suspicion.get(0)));
+  assert.equal(b.suspicion.get(1) ?? 0, 0); assert.equal(b.suspicion.get(2) ?? 0, 0);
+});
 test('kids know how many santas there are and how many are still free', () => {
   const r = new Round(town, 3, 15); const [a, b, c] = r.santaSlots;
-  let v = viewOf(r, []); assert.equal(v.santas, 3); assert.equal(v.santasFree, 3);
-  jail(r, a); v = viewOf(r, []); assert.equal(v.santas, 3); assert.equal(v.santasFree, 2);
-  r.leave(b); v = viewOf(r, []); assert.equal(v.santas, 2); assert.equal(v.santasFree, 1); // one ran away
+  let v = viewOf(r); assert.equal(v.santas, 3); assert.equal(v.santasFree, 3);
+  jail(r, a); v = viewOf(r); assert.equal(v.santas, 3); assert.equal(v.santasFree, 2);
+  r.leave(b); v = viewOf(r); assert.equal(v.santas, 2); assert.equal(v.santasFree, 1); // one ran away
   void c;
 });
 
@@ -212,7 +224,7 @@ type Plan = 'silent' | 'careless';
 function play(seed: number, plan: Plan, level: 'easy' | 'normal' | 'hard' = 'normal', sec = ROUND_SEC) {
   const r = new Round(town, 1, seed), s = r.santaSlots[0], rand = rng(seed * 7 + 1), p = pileSpot(town);
   const kids = [0, 1, 2].map((i) => { const k = newKid(i, p.x + i * 2 - 2, p.z + 4, false); return { k, brain: new KidBrain(k, KNOBS[level], seed * 13 + i) }; });
-  const traps: Trap[] = []; const carols: { c: Carol }[] = []; let carolOff: number[] = [];
+  const traps: Trap[] = []; const carols: { c: Carol }[] = []; 
   const loud = (['sleigh', 'reindeer', 'tree'] as const).flatMap((k) => r.spots.filter((sp) => sp.kind === k));
   let goal = loud[0], dt = 1 / 10;
   for (let t = 0; t < sec && !r.outcome; t += dt) {
@@ -226,9 +238,9 @@ function play(seed: number, plan: Plan, level: 'easy' | 'normal' | 'hard' = 'nor
     checkTraps(r, traps);
     // carols end 3 s after they start; a silent santa sings along perfectly, a careless one never does
     for (let i = carols.length - 1; i >= 0; i--) if (r.time > carols[i].c.t + 3) {
-      const c = carols[i].c; carolOff = judgeCarol(r, c, new Map(plan === 'silent' ? [[s, c.beats]] : [])); carols.splice(i, 1);
+      const c = carols[i].c; judgeCarol(r, c, new Map(plan === 'silent' ? [[s, c.beats]] : [])); carols.splice(i, 1);
     }
-    const view = viewOf(r, carolOff); carolOff = [];
+    const view = viewOf(r);
     for (const { k, brain } of kids) {
       tickKid(k, dt);
       const clues = r.sounds.map((e) => hear(k.x, k.z, e, rand)).filter((c): c is Clue => !!c);
@@ -251,7 +263,7 @@ test('kid AI catches a careless santa', () => {
 });
 test('overlapping sounds split suspicion', () => {
   const body = (slot: number, x: number, z: number): SeenBody => ({ slot, x, z, moving: false, running: false, busy: false, jailed: false });
-  const view: PublicView = { time: 0, meter: 0, carolOffSlots: [], santas: 1, santasFree: 1, bodies: [body(0, 0, 0), body(1, 0.5, 0), body(2, -0.5, 0), body(3, 0, 0.5), body(4, 0, -0.5), body(5, 40, 40)] };
+  const view: PublicView = { time: 0, meter: 0, santas: 1, santasFree: 1, bodies: [body(0, 0, 0), body(1, 0.5, 0), body(2, -0.5, 0), body(3, 0, 0.5), body(4, 0, -0.5), body(5, 40, 40)] };
   const b = new KidBrain(newKid(0, 20, 20, false), KNOBS.normal, 1);
   b.think(0, view, [{ kind: 'sleigh', x: 0, z: 0, err: 2, t: 0 }, { kind: 'sleigh', x: 40, z: 40, err: 2, t: 0 }]);
   const crowd = [0, 1, 2, 3, 4].map((s) => b.suspicion.get(s) ?? 0);
