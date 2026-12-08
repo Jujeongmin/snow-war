@@ -1,8 +1,8 @@
 // Real Santa Hunt rules, headless: head counts, sounds and hearing, the round, kid tools, the snowman jail, the
 // answer-free view and the AI kid. (ONLY=<part of a name>: just the tests whose name has it)
 import assert from 'node:assert/strict';
-import { BOTS, CAROL_COOLDOWN, CAROL_RADIUS, METER_GOAL, RESCUE_SEC, ROUND_SEC, SNOWBALLS, TRAPS_PER_KID, WRONG_HIT_COOLDOWN, kidSlots, santaCount } from '../src/hunt/rules.ts';
-import { checkTraps, judgeCarol, newKid, placeTrap, refill, startCarol, throwAt, tickKid, type Carol, type Kid, type Trap } from '../src/hunt/tools.ts';
+import { BOTS, FREEZE_COOLDOWN, FREEZE_RADIUS, METER_GOAL, RESCUE_SEC, ROUND_SEC, SNOWBALLS, TRAPS_PER_KID, WRONG_HIT_COOLDOWN, kidSlots, santaCount } from '../src/hunt/rules.ts';
+import { checkTraps, freezeMove, newKid, placeTrap, refill, startFreeze, throwAt, tickKid, type Freeze, type Kid, type Trap } from '../src/hunt/tools.ts';
 import { jail, jailSpot, pileSpot } from '../src/hunt/jail.ts';
 import { hear, type Clue } from '../src/hunt/sound.ts';
 import { viewOf, type PublicView, type SeenBody } from '../src/hunt/view.ts';
@@ -117,7 +117,7 @@ test('all santas leaving ends as fled', () => {
 });
 
 // ------------------------------------------------------------------ Task 4: kid tools
-const kidAt = (x: number, z: number, o: Partial<Kid> = {}): Kid => ({ id: 0, x, z, balls: SNOWBALLS, cooldown: 0, traps: TRAPS_PER_KID, carolCd: 0, human: true, ...o });
+const kidAt = (x: number, z: number, o: Partial<Kid> = {}): Kid => ({ id: 0, x, z, balls: SNOWBALLS, cooldown: 0, traps: TRAPS_PER_KID, freezeCd: 0, human: true, ...o });
 const aBot = (r: Round) => r.bodies.find((b) => !r.isSanta(b.slot))!;
 test('snowball on the real santa catches', () => {
   const r = new Round(town, 2, 8); const s = r.bodies[r.santaSlots[0]]; const k = kidAt(s.x + 3, s.z);
@@ -161,21 +161,24 @@ test('a kid runs out of traps', () => {
   for (let i = 0; i < TRAPS_PER_KID; i++) assert.ok(placeTrap(r, k, traps));
   assert.ok(!placeTrap(r, k, traps)); assert.equal(traps.length, TRAPS_PER_KID);
 });
-test('carol: bots always on beat, a santa who misses is heard', () => {
+test('freeze: a santa who moves after the grace is heard once a second', () => {
   const r = new Round(town, 1, 10); const s = r.bodies[r.santaSlots[0]]; const k = kidAt(s.x + 2, s.z);
-  const c = startCarol(r, k)!; assert.ok(c); assert.equal(c.beats.length, 4); assert.equal(k.carolCd, CAROL_COOLDOWN);
-  assert.equal(startCarol(r, k), null); // still cooling down
+  const f = startFreeze(r, k, () => 0.5)!; assert.ok(f); assert.equal(k.freezeCd, FREEZE_COOLDOWN);
+  assert.equal(f.end - f.t, 2.5); assert.equal(startFreeze(r, k, () => 0.5), null);
   r.sounds = [];
-  assert.deepEqual(judgeCarol(r, c, new Map()), [s.slot]);
-  assert.equal(r.sounds.filter((e) => e.kind === 'carolOff').length, 4);
-  r.sounds = [];
-  assert.deepEqual(judgeCarol(r, c, new Map([[s.slot, c.beats.map((t) => t + 0.1)]])), []);
-  assert.equal(r.sounds.length, 0);
+  assert.equal(freezeMove(r, f, s.slot, f.t + 0.2), false); // still in the grace
+  assert.equal(freezeMove(r, f, s.slot, f.t + 0.5), true);
+  assert.equal(freezeMove(r, f, s.slot, f.t + 0.9), false); // told less than a second ago
+  assert.equal(freezeMove(r, f, s.slot, f.t + 1.6), true);
+  assert.equal(freezeMove(r, f, s.slot, f.end + 0.1), false); // released
+  assert.deepEqual(r.sounds.map((e) => [e.kind, e.loud]), [['freezeMove', 0.8], ['freezeMove', 0.8]]);
 });
-test('carol does not reach a santa out of range', () => {
+test('freeze does not reach a santa out of range or in jail', () => {
   const r = new Round(town, 1, 10); const s = r.bodies[r.santaSlots[0]];
-  const c = startCarol(r, kidAt(s.x + CAROL_RADIUS + 5, s.z))!;
-  assert.deepEqual(judgeCarol(r, c, new Map()), []);
+  const f = startFreeze(r, kidAt(s.x + FREEZE_RADIUS + 5, s.z), () => 0)!;
+  assert.equal(freezeMove(r, f, s.slot, f.t + 1), false);
+  const g = startFreeze(r, kidAt(s.x + 1, s.z), () => 0)!; s.jailed = true;
+  assert.equal(freezeMove(r, g, s.slot, g.t + 1), false);
 });
 
 // ------------------------------------------------------------------ Task 5: snowman jail and rescue
@@ -218,16 +221,16 @@ test('the public view has no answer in it', () => {
   assert.equal(v.bodies.length, r.bodies.length);
   for (const b of v.bodies) assert.deepEqual(Object.keys(b).sort(), ['busy', 'jailed', 'moving', 'running', 'slot', 'x', 'z']);
 });
-test('the view never says who missed a carol beat', () => {
+test('the view never says who moved in a freeze', () => {
   const r = new Round(town, 1, 14);
   assert.deepEqual(Object.keys(viewOf(r)).sort(), ['bodies', 'meter', 'santas', 'santasFree', 'time']);
 });
-test('a kid hearing a missed carol suspects the santa standing there', () => {
+test('a kid hearing a move in a freeze suspects the santa standing there', () => {
   const body = (slot: number, x: number, z: number): SeenBody => ({ slot, x, z, moving: false, running: false, busy: false, jailed: false });
   const view: PublicView = { time: 3, meter: 0, santas: 1, santasFree: 1, bodies: [body(0, 0, 0), body(1, 7, 0), body(2, -7, 0)] };
   const b = new KidBrain(newKid(0, 3, 3, false), KNOBS.normal, 1);
-  b.think(0, view, [1, 1.6, 2.2, 2.8].map((t) => ({ kind: 'carolOff' as const, x: 0.5, z: 0, err: 2.5, t })));
-  assert.ok((b.suspicion.get(0) ?? 0) >= KNOBS.normal.threshold, String(b.suspicion.get(0)));
+  b.think(0, view, [{ kind: 'freezeMove' as const, x: 0.5, z: 0, err: 2.5, t: 1 }]);
+  assert.ok((b.suspicion.get(0) ?? 0) >= 1.5, String(b.suspicion.get(0))); // one move = half a throw's worth; walking through a freeze (3 moves) is enough
   assert.equal(b.suspicion.get(1) ?? 0, 0); assert.equal(b.suspicion.get(2) ?? 0, 0);
 });
 test('kids know how many santas there are and how many are still free', () => {
@@ -243,7 +246,7 @@ type Plan = 'silent' | 'careless';
 function play(seed: number, plan: Plan, level: 'easy' | 'normal' | 'hard' = 'normal', sec = ROUND_SEC) {
   const r = new Round(town, 1, seed), s = r.santaSlots[0], rand = rng(seed * 7 + 1), p = pileSpot(town);
   const kids = [0, 1, 2].map((i) => { const k = newKid(i, p.x + i * 2 - 2, p.z + 4, false); return { k, brain: new KidBrain(k, KNOBS[level], seed * 13 + i) }; });
-  const traps: Trap[] = []; const carols: { c: Carol }[] = []; 
+  const traps: Trap[] = []; const freezes: Freeze[] = [];
   const loud = (['sleigh', 'reindeer', 'tree'] as const).flatMap((k) => r.spots.filter((sp) => sp.kind === k));
   let goal = loud[0], dt = 1 / 10, beat = 0;
   for (let t = 0; t < sec && !r.outcome; t += dt) {
@@ -258,9 +261,10 @@ function play(seed: number, plan: Plan, level: 'easy' | 'normal' | 'hard' = 'nor
     }
     r.step(dt, new Map([[s, inp]]));
     checkTraps(r, traps);
-    // carols end 3 s after they start; a silent santa sings along perfectly, a careless one never does
-    for (let i = carols.length - 1; i >= 0; i--) if (r.time > carols[i].c.t + 3) {
-      const c = carols[i].c; judgeCarol(r, c, new Map(plan === 'silent' ? [[s, c.beats]] : [])); carols.splice(i, 1);
+    // a silent santa never moves in a freeze; a careless one is caught moving half a second in
+    for (let i = freezes.length - 1; i >= 0; i--) {
+      const f = freezes[i]; if (plan === 'careless' && r.time >= f.t + 0.5 && r.time < f.t + 0.5 + dt) freezeMove(r, f, s, r.time);
+      if (r.time > f.end) freezes.splice(i, 1);
     }
     const view = viewOf(r);
     for (const { k, brain } of kids) {
@@ -269,7 +273,7 @@ function play(seed: number, plan: Plan, level: 'easy' | 'normal' | 'hard' = 'nor
       const it = brain.think(dt, view, clues);
       if (it.kind === 'walk') { const dx = it.x - k.x, dz = it.z - k.z, l = Math.hypot(dx, dz); if (l > 0.1) { const m = Math.min(l, 3 * dt) / l; k.x += dx * m; k.z += dz * m; } }
       else if (it.kind === 'throw') throwAt(r, k, it.slot);
-      else if (it.kind === 'carol') { const c = startCarol(r, k); if (c) carols.push({ c }); }
+      else if (it.kind === 'freeze') { const f = startFreeze(r, k, rand); if (f) freezes.push(f); }
       else if (it.kind === 'trap') placeTrap(r, k, traps);
       else if (it.kind === 'refill') { const dx = p.x - k.x, dz = p.z - k.z, l = Math.hypot(dx, dz); if (l > 1) { k.x += dx / l * 3 * dt; k.z += dz / l * 3 * dt; } refill(r, k); }
     }

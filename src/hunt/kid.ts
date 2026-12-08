@@ -2,9 +2,9 @@
 // Imports are limited to view, sound, rules, missions (loudness only) and the Kid type on purpose (a test checks this file's imports).
 //
 // Suspicion: a clue's loudness is split over the bodies inside its fuzzy circle (alone = all of it, in a crowd = a
-// little each). Seen running within 12 m: +0.3 a second. Started moving right after a clue near it: +0.3. An off-beat
-// carol note is heard like any sound (1 each, four beats), so a kid works out who sang it. Everything fades ×0.97 a second. After a wrong throw the kid wants more proof for a while. Over the threshold, the kid walks up, sings a carol to make
-// sure (if it can), then throws. With no snowballs it goes to the pile; with nothing to go on it wanders the crowd and
+// little each). Seen running within 12 m: +0.3 a second. Started moving right after a clue near it: +0.3. A move
+// heard inside a freeze is a loud clue (1.5), so a kid works out who could not stand still. Everything fades ×0.97 a second. After a wrong throw the kid wants more proof for a while. Over the threshold, the kid walks up, blows the freeze whistle
+// to make sure (if it can), then throws. With no snowballs it goes to the pile; with nothing to go on it wanders the crowd and
 // now and then leaves a bell trap.
 import { THROW_RANGE } from './rules.ts';
 import { STEPS } from './missions.ts';
@@ -18,13 +18,13 @@ export const KNOBS: Record<'easy' | 'normal' | 'hard', Knobs> = {
   normal: { hearMul: 1, errMul: 1, react: 0.5, threshold: 3.1 },
   hard: { hearMul: 1.2, errMul: 0.8, react: 0.3, threshold: 2.4 },
 };
-export type KidIntent = { kind: 'walk'; x: number; z: number } | { kind: 'throw'; slot: number } | { kind: 'carol' } | { kind: 'trap' } | { kind: 'refill' };
+export type KidIntent = { kind: 'walk'; x: number; z: number } | { kind: 'throw'; slot: number } | { kind: 'freeze' } | { kind: 'trap' } | { kind: 'refill' };
 
 const SEE = 12, RUN_SUS = 0.3, START_SUS = 0.3, FADE = 0.95, TRAP_EVERY = 45;
 /** how much a sound says "real santa" (grumble is a bot telling off a kid: says nothing) */
 function weight(k: SoundKind): number {
   if (k in STEPS) return STEPS[k as keyof typeof STEPS].work;
-  return ({ step: 0.15, trap: 2.5, carolOff: 1, rescue: 0.6, star: 1, grumble: 0, slip: 1 } as Record<string, number>)[k] ?? 0;
+  return ({ step: 0.15, trap: 2.5, freezeMove: 1.5, rescue: 0.6, star: 1, grumble: 0, slip: 1 } as Record<string, number>)[k] ?? 0;
 }
 
 export class KidBrain {
@@ -35,7 +35,7 @@ export class KidBrain {
   private recent: { x: number; z: number; r: number; t: number }[] = [];
   private lead: { x: number; z: number; t: number } | null = null;
   private roam: { x: number; z: number } | null = null;
-  private trapT = TRAP_EVERY * 0.5; private sang = new Set<number>(); private threw: { slot: number; t: number } | null = null;
+  private trapT = TRAP_EVERY * 0.5; private froze = new Set<number>(); private threw: { slot: number; t: number } | null = null;
   /** burned by a wrong throw: wants more proof for a while (+0.6 of the threshold per miss, fading over ~25 s) */
   private doubt = 0;
 
@@ -83,8 +83,8 @@ export class KidBrain {
     if (top) {
       const d = Math.hypot(top.x - me.x, top.z - me.z);
       if (d > THROW_RANGE - 2) return { kind: 'walk', x: top.x, z: top.z };
-      // not sure yet: a carol tells (bots always keep the beat)
-      if (best < need * 1.6 && me.carolCd <= 0 && !this.sang.has(top.slot) && d < 8) { this.sang.add(top.slot); return { kind: 'carol' }; }
+      // not sure yet: a freeze tells (bots always stand still)
+      if (best < need * 1.6 && me.freezeCd <= 0 && !this.froze.has(top.slot) && d < 8) { this.froze.add(top.slot); return { kind: 'freeze' }; }
       if (me.cooldown <= 0) { this.threw = { slot: top.slot, t: view.time }; return { kind: 'throw', slot: top.slot }; }
       return { kind: 'walk', x: top.x, z: top.z };
     }

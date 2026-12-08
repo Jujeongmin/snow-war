@@ -8,7 +8,7 @@ export interface SeenBody { slot: number; x: number; z: number; moving: boolean;
  *  (everyone may know how many, never which), santasFree = of those, how many are not in jail */
 export interface PublicView { time: number; bodies: SeenBody[]; meter: number; santas: number; santasFree: number }
 
-/** who missed a carol beat is not in here: kids hear the off-beat ('carolOff' sounds) and work it out */
+/** who moved in a freeze is not in here: kids hear it ('freezeMove' sounds) and work it out */
 export function viewOf(r: Round): PublicView {
   return {
     time: r.time, meter: r.meter,

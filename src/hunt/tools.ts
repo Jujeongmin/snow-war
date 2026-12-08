@@ -1,19 +1,19 @@
 // Kid tools, judged with the answer (server / host side): snowballs point at a santa, bell traps ring only for a real
-// santa, and a carol makes every bot santa sing along on the beat while a real santa has to press in time.
-import { CAROL_COOLDOWN, CAROL_RADIUS, SNOWBALLS, THROW_RANGE, TRAPS_PER_KID, WRONG_HIT_COOLDOWN } from './rules.ts';
+// santa, and a freeze whistle stops every bot santa dead while a real santa who moves before the release is heard.
+import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, FREEZE_TELL_GAP, SNOWBALLS, THROW_RANGE, TRAPS_PER_KID, WRONG_HIT_COOLDOWN } from './rules.ts';
 export { THROW_RANGE };
 import { jail, pileSpot } from './jail.ts';
 import type { Round } from './round.ts';
 
-export interface Kid { id: number; x: number; z: number; balls: number; cooldown: number; traps: number; carolCd: number; human: boolean }
-export const PILE_RADIUS = 2.5, TRAP_RADIUS = 1.2, BEAT_SLACK = 0.15;
+export interface Kid { id: number; x: number; z: number; balls: number; cooldown: number; traps: number; freezeCd: number; human: boolean }
+export const PILE_RADIUS = 2.5, TRAP_RADIUS = 1.2;
 export type HitResult = 'caught' | 'bot' | 'ignored';
 
 export function newKid(id: number, x: number, z: number, human: boolean): Kid {
-  return { id, x, z, balls: SNOWBALLS, cooldown: 0, traps: TRAPS_PER_KID, carolCd: 0, human };
+  return { id, x, z, balls: SNOWBALLS, cooldown: 0, traps: TRAPS_PER_KID, freezeCd: 0, human };
 }
 /** count down a kid's timers */
-export function tickKid(k: Kid, dt: number) { k.cooldown = Math.max(0, k.cooldown - dt); k.carolCd = Math.max(0, k.carolCd - dt); }
+export function tickKid(k: Kid, dt: number) { k.cooldown = Math.max(0, k.cooldown - dt); k.freezeCd = Math.max(0, k.freezeCd - dt); }
 
 /** throw at a santa body. A real santa goes to jail; a bot grumbles and the kid has to wait */
 export function throwAt(r: Round, kid: Kid, slot: number): HitResult {
@@ -48,25 +48,24 @@ export function checkTraps(r: Round, traps: Trap[]) {
   }
 }
 
-/** beats = the four beat times (round clock) */
-export interface Carol { x: number; z: number; t: number; beats: number[] }
-export function startCarol(r: Round, kid: Kid): Carol | null {
-  if (kid.carolCd > 0) return null;
-  kid.carolCd = CAROL_COOLDOWN;
+/** a freeze: centre, start and release times (round clock), and when each santa was last heard moving in it */
+export interface Freeze { x: number; z: number; t: number; end: number; told: Map<number, number> }
+export function startFreeze(r: Round, kid: Kid, rand: () => number): Freeze | null {
+  if (kid.freezeCd > 0) return null;
+  kid.freezeCd = FREEZE_COOLDOWN;
   const t = r.time;
-  return { x: kid.x, z: kid.z, t, beats: [1, 1.6, 2.2, 2.8].map((d) => t + d) };
+  return { x: kid.x, z: kid.z, t, end: t + FREEZE_MIN + rand() * (FREEZE_MAX - FREEZE_MIN), told: new Map() };
 }
-/** after the carol: every free real santa in range must have pressed within BEAT_SLACK of each beat.
- *  Each missed beat is heard ('carolOff' where the santa stands). Returns the slots that slipped */
-export function judgeCarol(r: Round, c: Carol, presses: Map<number, number[]>): number[] {
-  const out: number[] = [];
-  for (const n of r.santasIn) {
-    const b = r.bodies[n];
-    if (b.jailed || Math.hypot(b.x - c.x, b.z - c.z) > CAROL_RADIUS) continue;
-    const p = presses.get(n) ?? [];
-    let miss = 0;
-    for (const beat of c.beats) if (!p.some((t) => Math.abs(t - beat) <= BEAT_SLACK)) { miss++; r.sounds.push({ kind: 'carolOff', x: b.x, z: b.z, loud: 0.6, t: beat, src: n }); }
-    if (miss) out.push(n);
-  }
-  return out;
+/** is this point frozen at time t */
+export const inFreeze = (f: Freeze, x: number, z: number, t: number) => t >= f.t && t < f.end && Math.hypot(x - f.x, z - f.z) <= FREEZE_RADIUS;
+/** a real santa moved at time t: heard ('freezeMove' where it stands) when it is free, inside, past the grace and not
+ *  heard in the last FREEZE_TELL_GAP. Returns whether it was heard */
+export function freezeMove(r: Round, f: Freeze, slot: number, t: number): boolean {
+  const b = r.bodies[slot];
+  if (b.jailed || !inFreeze(f, b.x, b.z, t) || t < f.t + FREEZE_GRACE) return false;
+  const last = f.told.get(slot);
+  if (last !== undefined && t - last < FREEZE_TELL_GAP) return false;
+  f.told.set(slot, t);
+  r.sounds.push({ kind: 'freezeMove', x: b.x, z: b.z, loud: 0.8, t, src: slot });
+  return true;
 }

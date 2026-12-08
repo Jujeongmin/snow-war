@@ -2,7 +2,7 @@
 //   node tools/hunt-balance.ts [rounds per cell = 100] [santas = 1]
 // Prints, per kid level and santa style: santa win rate, survival (never caught), mean time caught, mean meter and
 // how many bots the kids hit by mistake per round (a human-like kid should not spam wrong throws).
-// Assumption, not play: a careful santa keeps a whole carol 90% of the time, a careless one 50% (a slip = one missed beat).
+// Assumption, not play: a careful santa moves in 5% of freezes, a careless one 50% (a mover is judged once, 0.5 s in).
 // Missions: a scripted santa at a spot does one minigame step every 1.5 s; a careful one slips 5% of steps, a careless one 35%.
 //   BOT_SLIP=<n> FAKE_CHANCE=<n> override the two tuned values for a sweep.
 import { Round, type Outcome, type SantaInput } from '../src/hunt/round.ts';
@@ -10,7 +10,7 @@ import { METER_GOAL, ROUND_SEC, kidSlots } from '../src/hunt/rules.ts';
 import { hear, type Clue } from '../src/hunt/sound.ts';
 import { viewOf } from '../src/hunt/view.ts';
 import { KNOBS, KidBrain } from '../src/hunt/kid.ts';
-import { checkTraps, judgeCarol, newKid, placeTrap, refill, startCarol, throwAt, tickKid, type Carol, type Trap } from '../src/hunt/tools.ts';
+import { checkTraps, freezeMove, newKid, placeTrap, refill, startFreeze, throwAt, tickKid, type Freeze, type Trap } from '../src/hunt/tools.ts';
 import { jailSpot, pileSpot } from '../src/hunt/jail.ts';
 import { makeTown, rng } from '../src/town/world.ts';
 
@@ -25,10 +25,10 @@ export function playOut(seed: number, style: SantaStyle, level: Level, santas: n
     const k = newKid(i, p.x + (i % 3) * 2 - 2, p.z + 4 + Math.floor(i / 3) * 2, false);
     return { k, brain: new KidBrain(k, KNOBS[level], seed * 17 + i) };
   });
-  const traps: Trap[] = [], carols: Carol[] = []; 
+  const traps: Trap[] = [], freezes: { f: Freeze; judged: boolean }[] = [];
   let late: typeof r.sounds = []; // sounds made after the step (a bot grumbling at a throw) reach the kids next tick
   const goals = new Map<number, { x: number; z: number; id: number; rest: number }>();
-  const beatOk = style === 'careful' ? 0.9 : 0.5, slipP = style === 'careful' ? 0.05 : 0.35;
+  const moveP = style === 'careful' ? 0.05 : 0.5, slipP = style === 'careful' ? 0.05 : 0.35;
   const beat = new Map<number, number>();
   let caughtAt: number | null = null, wrong = 0;
   const pickGoal = (n: number) => {
@@ -68,10 +68,10 @@ export function playOut(seed: number, style: SantaStyle, level: Level, santas: n
     r.step(DT, inputs);
     if (caughtAt === null && r.santaSlots.some((n) => r.bodies[n].jailed)) caughtAt = r.time;
     checkTraps(r, traps);
-    for (let i = carols.length - 1; i >= 0; i--) if (r.time > carols[i].t + 3) {
-      const c = carols[i], presses = new Map<number, number[]>();
-      for (const n of r.santasIn) { const ok = rand() < beatOk; presses.set(n, c.beats.filter((_, i) => ok || i !== 2)); } // a slip misses one beat
-      judgeCarol(r, c, presses); carols.splice(i, 1);
+    for (let i = freezes.length - 1; i >= 0; i--) {
+      const z = freezes[i];
+      if (!z.judged && r.time >= z.f.t + 0.5) { z.judged = true; for (const n of r.santaSlots) if (rand() < moveP) freezeMove(r, z.f, n, r.time); }
+      if (r.time >= z.f.end) freezes.splice(i, 1);
     }
     const view = viewOf(r), heardNow = [...r.sounds, ...late]; late = [];
     const before = r.sounds.length;
@@ -82,7 +82,7 @@ export function playOut(seed: number, style: SantaStyle, level: Level, santas: n
       const go = (x: number, z: number) => { const dx = x - k.x, dz = z - k.z, l = Math.hypot(dx, dz); if (l > 0.1) { const m = Math.min(l, KID_SPEED * DT) / l; k.x += dx * m; k.z += dz * m; } };
       if (it.kind === 'walk') go(it.x, it.z);
       else if (it.kind === 'throw') { if (throwAt(r, k, it.slot) === 'bot') wrong++; }
-      else if (it.kind === 'carol') { const c = startCarol(r, k); if (c) carols.push(c); }
+      else if (it.kind === 'freeze') { const f = startFreeze(r, k, rand); if (f) freezes.push({ f, judged: false }); }
       else if (it.kind === 'trap') placeTrap(r, k, traps);
       else if (it.kind === 'refill') { go(p.x, p.z); refill(r, k); }
     }
