@@ -194,6 +194,13 @@ test('the public view has no answer in it', () => {
   assert.equal(v.bodies.length, r.bodies.length);
   for (const b of v.bodies) assert.deepEqual(Object.keys(b).sort(), ['busy', 'jailed', 'moving', 'running', 'slot', 'x', 'z']);
 });
+test('kids know how many santas there are and how many are still free', () => {
+  const r = new Round(town, 3, 15); const [a, b, c] = r.santaSlots;
+  let v = viewOf(r, []); assert.equal(v.santas, 3); assert.equal(v.santasFree, 3);
+  jail(r, a); v = viewOf(r, []); assert.equal(v.santas, 3); assert.equal(v.santasFree, 2);
+  r.leave(b); v = viewOf(r, []); assert.equal(v.santas, 2); assert.equal(v.santasFree, 1); // one ran away
+  void c;
+});
 
 type Plan = 'silent' | 'careless';
 /** one round: 3 AI kids against a scripted santa. Small loop kept in the test (the balance tool has its own) */
@@ -239,7 +246,7 @@ test('kid AI catches a careless santa', () => {
 });
 test('overlapping sounds split suspicion', () => {
   const body = (slot: number, x: number, z: number): SeenBody => ({ slot, x, z, moving: false, running: false, busy: false, jailed: false });
-  const view: PublicView = { time: 0, meter: 0, carolOffSlots: [], bodies: [body(0, 0, 0), body(1, 0.5, 0), body(2, -0.5, 0), body(3, 0, 0.5), body(4, 0, -0.5), body(5, 40, 40)] };
+  const view: PublicView = { time: 0, meter: 0, carolOffSlots: [], santas: 1, santasFree: 1, bodies: [body(0, 0, 0), body(1, 0.5, 0), body(2, -0.5, 0), body(3, 0, 0.5), body(4, 0, -0.5), body(5, 40, 40)] };
   const b = new KidBrain(newKid(0, 20, 20, false), KNOBS.normal, 1);
   b.think(0, view, [{ kind: 'sleigh', x: 0, z: 0, err: 2, t: 0 }, { kind: 'sleigh', x: 40, z: 40, err: 2, t: 0 }]);
   const crowd = [0, 1, 2, 3, 4].map((s) => b.suspicion.get(s) ?? 0);
