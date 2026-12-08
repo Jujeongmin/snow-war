@@ -50,8 +50,9 @@
     const SOUNDS = [
       { id: 'carol-start', name: '꼬마 캐럴 시작', use: '꼬마가 노래책을 펴고 "다 같이 캐럴~!" 할 때. 짧고 밝은 아이 노래.', auto: [0.25, 2.85] },
       { id: 'beat-bell', name: '박자 방울', use: '박자 4번마다 한 번. 짧고 또렷해야 박자를 맞추기 쉬워요.', auto: [1.6, 2.2] },
-      { id: 'hoho-santa-f', name: '호! (새로 5: 산타 할아버지 "호!" 한 번, VARCO)', use: '굵은 배에서 나오는 "호!" 한 번. 박자마다 이 한 번을 반복해요.', auto: null },
-      { id: 'hoho-santa-g', name: '호! (새로 6: 산타 할아버지 "호!" 한 번, VARCO)', use: '같은 자리의 두 번째 후보. 짧고 둥근 "호!".', auto: null },
+      { id: 'santa-laugh-1', name: '허허허 (새로 7: 할아버지 웃음 "허허허허")', use: '배를 흔들며 빠르게 웃는 "허허허허". 낮은 목소리(약 150Hz). 박자마다 이 한 번을 반복해요.', auto: null },
+      { id: 'santa-laugh-2', name: '허허허 (새로 8: 할아버지 웃음 "하하하")', use: '조금 더 짧은 세 번 웃음. 같은 자리 두 번째 후보.', auto: null },
+      { id: 'santa-laugh-3', name: '허허 (새로 9: 아주 굵은 "호… 호")', use: '가장 낮은 목소리(약 90Hz)의 느린 두 번 "호, 호". 세 번째 후보.', auto: null },
       { id: 'hoho-santa-d', name: '호호 (새로 3: 산타 할아버지 "호, 호, 호!")', use: '산타 할아버지가 배를 잡고 웃는 "호, 호, 호!". 박자마다 이 중 "호" 한 번(가장 큰 0.6초)만 잘라 써요. 자를 곳은 파형에서 직접 끌어 고를 수 있어요.', auto: null },
       { id: 'hoho-santa-e', name: '호호 (새로 4: 산타 할아버지 "호호호~")', use: '마지막 "호~"를 길게 끄는 두 번째 후보. 역시 박자마다 "호" 하나만 잘라 써요.', auto: null },
       { id: 'hoho-chorus-b', name: '호호 합창 (새로 1: 산타 여럿)', use: '박자마다 범위 안 산타들이 다 같이 "호호". 한 번이 0.6초 안에 끝나야 해요. 엇박자는 따로 만들지 않고 이 소리를 박자보다 늦게, 조금 낮게 내요.', auto: null },
@@ -113,7 +114,7 @@
     function scene(miss) {
       play('carol-start', 0, 0.8);
       // the first ho-ho marked good, newest first; none marked yet = the newest take
-      const takes = ['hoho-santa-f', 'hoho-santa-g', 'hoho-santa-d', 'hoho-santa-e', 'hoho-chorus-b', 'hoho-chorus-c'], hoho = takes.find((t) => state[t]?.verdict === 'ok') ?? takes[0];
+      const takes = ['santa-laugh-1', 'santa-laugh-2', 'santa-laugh-3', 'hoho-santa-d', 'hoho-santa-e', 'hoho-chorus-b', 'hoho-chorus-c'], hoho = takes.find((t) => state[t]?.verdict === 'ok') ?? takes[0];
       // the bots ho-ho on the beat; a missed beat = my ho-ho comes late and a little low
       BEATS.forEach((d, i) => { play('beat-bell', d, 0.7); play(hoho, d, 1); if (miss && i === 2) play(hoho, d + 0.28, 0.9, 0.92); });
     }
