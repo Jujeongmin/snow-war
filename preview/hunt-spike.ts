@@ -296,7 +296,7 @@ function reset() {
   for (const k of kids) { scene.remove(k.mesh); scene.remove(k.ring); if (k.bubble) scene.remove(k.bubble); }
   for (const b of balls) scene.remove(b.m);
   bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; freezes.length = 0; myTold = -99; freezeScreen();
-  T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0; $('msg').textContent = ''; $('tAgain').classList.remove('show');
+  T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0; $('end').classList.remove('show'); document.body.classList.remove('ended');
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
     const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe'); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);
@@ -440,12 +440,21 @@ let touchAct = false; // touch: the 임무 button is held
 let moved = 0; // seconds the player has walked (the move tip is done after a little walk)
 input.stickEl = $('stick'); input.knobEl = $('stick').firstElementChild as HTMLElement;
 document.body.classList.toggle('touch', input.touch);
-$('tJump').textContent = W.btn.jump; $('tAct').textContent = W.btn.act; $('tAgain').textContent = W.btn.again;
+$('tJump').textContent = W.btn.jump; $('tAct').textContent = W.btn.act;
+const endEl = $('end'), againBtn = endEl.querySelector('button')!;
+againBtn.textContent = W.btn.again; (endEl.querySelector('.key') as HTMLElement).innerHTML = W.againKey((k) => `<kbd>${k}</kbd>`);
+againBtn.addEventListener('click', () => reset());
+/** the end card: banner words, the picture of how it ended, one line */
+function showEnd() {
+  const [title, sub] = outcome === 'caught' ? W.end.caught(Math.floor(T)) : outcome === 'win' ? W.end.win : W.end.timeout;
+  const ban = endEl.querySelector('.banner span') as HTMLElement; ban.textContent = title; centreInk(ban); (endEl.querySelector('.sub') as HTMLElement).textContent = sub;
+  (endEl.querySelector('.pic') as HTMLImageElement).src = `/ui/hunt/${outcome === 'win' ? 'end-santa' : outcome === 'caught' ? 'end-kid' : 'end-time'}.webp`;
+  endEl.classList.add('show'); document.body.classList.add('ended'); if (document.pointerLockElement) document.exitPointerLock();
+}
 input.button($('tJump'), 'jump', 'jumpHeld');
 {
   const b = $('tAct'), on = (e: TouchEvent) => { e.preventDefault(); touchAct = true; b.classList.add('on'); if (!outcome) openMission(); }, off = (e: TouchEvent) => { e.preventDefault(); touchAct = false; b.classList.remove('on'); };
   b.addEventListener('touchstart', on, { passive: false }); b.addEventListener('touchend', off); b.addEventListener('touchcancel', off);
-  $('tAgain').addEventListener('touchstart', (e) => { e.preventDefault(); reset(); }, { passive: false });
 }
 addEventListener('keydown', (e) => {
   keys.add(e.code); audio();
@@ -524,9 +533,33 @@ function kidSteps(dt: number) {
   }
 }
 
+// ------------------------------------------------------------------ HUD (the watch and the stocking; DOM touched only on change)
+// A label's CSS left/top is the point its ink must be centred on (the watch face, the stocking channel, the ribbon).
+// Hand-lettered digits sit unevenly in their line box (Gaegu's dip below the baseline), so the ink is measured and the
+// label moved by it: centred on the letters you see, the same in every browser.
+const inkCtx = document.createElement('canvas').getContext('2d')!;
+function centreInk(el: HTMLElement) {
+  const cs = getComputedStyle(el); inkCtx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const m = inkCtx.measureText(el.textContent ?? ''), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize);
+  const base = (lh - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent; // baseline, from the box top
+  const cx = (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, cy = base - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+  el.style.transform = `translate(${-cx.toFixed(2)}px, ${-cy.toFixed(2)}px)`;
+}
+const hudEl = $('hud'), clockEl = hudEl.querySelector('.clock') as HTMLElement, clockTxt = clockEl.firstElementChild as HTMLElement;
+const fillEl = hudEl.querySelector('.meter i') as HTMLElement, meterTxt = hudEl.querySelector('.meter span') as HTMLElement;
+let hudSec = -1, hudMeter = -1;
+// the face arrives after the first draw (and the phone layout changes the size): measure again then
+const reInk = () => { hudSec = hudMeter = -1; if (endEl.classList.contains('show')) centreInk(endEl.querySelector('.banner span') as HTMLElement); };
+document.fonts?.ready.then(reInk); document.fonts?.addEventListener('loadingdone', reInk); addEventListener('resize', reInk);
+function hudShow(left: number) {
+  const sec = Math.min(300, Math.ceil(left)); // T starts a hair below 0 while the round settles
+  if (sec !== hudSec) { hudSec = sec; clockTxt.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; centreInk(clockTxt); clockEl.classList.toggle('low', sec <= 30 && sec > 0); }
+  if (meter !== hudMeter) { hudMeter = meter; fillEl.style.width = `${meter / 100 * 68.5}%`; meterTxt.textContent = `${meter}/100`; centreInk(meterTxt); hudEl.setAttribute('aria-label', W.hud(Math.floor(sec / 60), String(sec % 60).padStart(2, '0'), meter)); }
+}
+
 // ------------------------------------------------------------------ loop
 reset();
-(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, get meter() { return meter; }, get T() { return T; } };
+(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, get T() { return T; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
 function frame(now: number) {
@@ -555,7 +588,7 @@ function frame(now: number) {
     stepBalls(dt);
     if (T >= 300 && !outcome) outcome = 'timeout';
     if (outcome) mg.close();
-    if (outcome) { $('msg').textContent = (outcome === 'caught' ? W.caught(Math.floor(T)) : outcome === 'win' ? W.win : W.timeout) + (input.touch ? '' : '\n' + W.againKey); $('tAgain').classList.add('show'); }
+    if (outcome) showEnd();
   }
   // visuals
   for (const b of bodies) {
@@ -585,7 +618,7 @@ function frame(now: number) {
   kidSteps(dt);
   for (const s of spots) s.mark.visible = s.cool <= 0 && (s.kind !== 'tree' || meter >= 100);
   const left = Math.max(0, 300 - T);
-  $('hud').textContent = W.hud(Math.floor(left / 60), String(Math.floor(left % 60)).padStart(2, '0'), meter);
+  hudShow(left);
   coach(dt, spot, near);
   $('dbg').textContent = dbg ? `${fps.toFixed(0)} fps   나 = #${realSlot}   의심 문턱 ${TH.toFixed(1)}\n[G] 디버그 끄기   [ ] 의심 문턱   [R] 다시\n` + kids.map((k) => {
     const top = [...k.susp].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, v]) => `#${s}${s === realSlot ? '★' : ''} ${v.toFixed(1)}`).join('  ');

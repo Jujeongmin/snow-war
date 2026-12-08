@@ -4,12 +4,37 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Too Many Santas</title>
+  <link rel="stylesheet" href="/fonts/game.css" />
   <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1020; font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK KR", "Noto Sans JP", system-ui, sans-serif; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1020; font-family: var(--font, system-ui, sans-serif); font-synthesis-weight: none; }
     canvas { display: block; width: 100%; height: 100%; }
-    #hud { position: fixed; left: 12px; top: 12px; color: #f4f1ea; font-size: 14px; background: rgba(8,12,28,.7); padding: 10px 12px; border-radius: 8px; pointer-events: none; white-space: pre; line-height: 1.5; }
+    /* HUD: a felt pocket watch (time left) and a knitted stocking that fills with presents (the meter). The numbers sit
+       on the measured centre of the watch face (49.9%, 61.6% of the picture, ui-clean + face detection); centreInk() in the page
+       moves each label so the centre of its ink (not its line box) sits on that point, in every browser */
+    #hud { position: fixed; left: max(10px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); display: flex; align-items: center; gap: 4px; pointer-events: none; filter: drop-shadow(0 4px 4px rgba(0,0,0,.45)); }
+    #hud .clock { position: relative; width: 84px; aspect-ratio: 238 / 320; background: url(/ui/hunt/hud-clock.webp) center / 100% 100% no-repeat; flex: none; }
+    #hud .clock span { position: absolute; left: 49.9%; top: 61.6%; color: #5a2d14; font-size: 25px; line-height: 1; white-space: nowrap; letter-spacing: .5px; }
+    #hud .clock.low span { color: #b8221a; animation: tickLow 1s steps(1) infinite; } @keyframes tickLow { 50% { scale: 1.12; } }
+    #hud .meter { position: relative; width: 190px; aspect-ratio: 960 / 317; background: url(/ui/hunt/hud-meter.webp) center / 100% 100% no-repeat; }
+    #hud .meter i { position: absolute; left: 19.8%; top: 31.2%; height: 40.1%; width: 0; max-width: 68.5%; border-radius: 999px; background: url(/ui/hunt/hud-meter-fill.webp) left center / auto 100% repeat-x; transition: width .6s cubic-bezier(.3,1.4,.5,1); box-shadow: inset 0 -2px 3px rgba(60,20,10,.35); }
+    #hud .meter span { position: absolute; left: 54%; top: 51.2%; color: #5a2d14; font-size: 17px; line-height: 1; text-shadow: 0 0 2px #fff8e6, 0 0 4px #fff8e6, 0 0 6px #fff8e6; white-space: nowrap; }
     #dbg { position: fixed; right: 12px; top: 12px; color: #cfe; font: 12px monospace; background: rgba(0,0,0,.55); padding: 8px 10px; border-radius: 6px; pointer-events: none; white-space: pre; }
-    #msg { position: fixed; left: 50%; top: 40%; transform: translate(-50%,-50%); color: #fff; font-size: 34px; font-weight: 900; text-shadow: 0 3px 12px #000; text-align: center; pointer-events: none; white-space: pre; }
+    /* the end card: a stitched felt sheet with a ribbon banner, the picture of how it ended, one line, and the felt
+       again button. Banner words sit on the ribbon's front band (measured: 40% down the picture) */
+    #end { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 45%, rgba(10,16,32,.35), rgba(6,10,22,.8)); }
+    #end.show { display: flex; } #end.show .card { animation: cardIn .45s cubic-bezier(.3,1.5,.5,1); }
+    @keyframes cardIn { from { transform: translateY(30px) rotate(-3deg) scale(.9); opacity: 0; } }
+    #end .card { position: relative; width: min(360px, 78vw); aspect-ratio: 575 / 720; background: url(/ui/hunt/end-card.webp) center / 100% 100% no-repeat; filter: drop-shadow(0 10px 18px rgba(0,0,0,.55)); display: flex; flex-direction: column; align-items: center; transform: rotate(-1deg); }
+    #end .banner { position: absolute; left: -16%; right: -16%; top: -9%; aspect-ratio: 1100 / 339; background: url(/ui/hunt/end-banner.webp) center / 100% 100% no-repeat; }
+    #end .banner span { position: absolute; left: 50%; top: 40%; color: #fff4d8; font-size: clamp(26px, 8vw, 40px); line-height: 1; white-space: nowrap; text-shadow: 0 2px 0 #6b1410, 0 0 6px rgba(80,10,8,.6); }
+    #end .pic { width: 62%; margin-top: 25%; aspect-ratio: 1; object-fit: contain; filter: drop-shadow(0 6px 6px rgba(60,30,10,.35)); }
+    #end .sub { position: relative; z-index: 1; margin: 3% 0 0; padding: 0 10%; width: 100%; box-sizing: border-box; color: #4a2c16; font-size: clamp(16px, 4.6vw, 20px); line-height: 1.35; text-align: center; text-wrap: balance; }
+    /* (z-index: the filtered picture above paints as its own layer and, as one line, the sentence came out hidden under it) */
+    #end .again { margin-top: auto; margin-bottom: 7%; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    #end button { width: 88px; height: 88px; border: 0; padding: 0 14px; cursor: pointer; background: url(/ui/town/felt-red.webp) center / contain no-repeat; color: #fff; font: 19px/1.05 var(--font, system-ui); word-break: keep-all; filter: drop-shadow(0 4px 3px rgba(0,0,0,.4)); }
+    #end button:active { transform: translateY(3px) scale(.96); }
+    #end .key { color: #4a2c16; font-size: 16px; } body.touch #end .key { display: none; }
+    #end .key kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; margin-right: 4px; border-radius: 6px; background: #f4ead2; color: #2b2016; font: 13px var(--font, system-ui); box-shadow: 0 2px 0 #7d5a34; }
     #dbg:empty, #hud:empty { display: none; }
     #stick { position: fixed; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.06); pointer-events: none; }
     #stick.home { left: calc(max(20px, env(safe-area-inset-left)) + 85px); top: calc(100% - max(20px, env(safe-area-inset-bottom)) - 85px); opacity: 0.6; }
@@ -19,10 +44,10 @@
     .tbtn.on { transform: translateY(3px) scale(0.96); filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4)); }
     #tJump { width: 88px; height: 88px; right: 0; bottom: 0; }
     #tAct { width: 76px; height: 76px; right: 98px; bottom: 6px; background-image: url(/ui/town/felt-green.webp); color: #fff; }
-    #tAgain { position: fixed; left: 50%; top: 58%; width: 96px; height: 96px; margin-left: -48px; background-image: url(/ui/town/felt-red.webp); color: #fff; display: none; }
-    body.touch #tAgain.show { display: flex; }
+
+
     body:not(.touch) #tb, body:not(.touch) #stick { display: none; }
-    @media (max-width: 640px) { #dbg { top: auto; bottom: 230px; right: 8px; font-size: 10px; } #hud { font-size: 13px; } }
+    @media (max-width: 640px) { #dbg { top: auto; bottom: 230px; right: 8px; font-size: 10px; } #hud .clock { width: 66px; } #hud .clock span { font-size: 20px; } #hud .meter { width: 150px; } #hud .meter span { font-size: 14px; } }
     /* coach tag: a kraft gift tag on a string, 9-sliced so the string and hole never stretch. A flat kraft fill sits
        under the middle slice so a fractional scale never shows a seam (nine-slice checklist) */
     #coach { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; top: 12px; display: none; align-items: center; gap: 10px; max-width: min(600px, calc(100vw - 24px)); min-height: 52px; box-sizing: border-box; padding: 6px 12px 6px 2px;
@@ -33,17 +58,17 @@
     @keyframes tagIn { from { transform: rotate(-6deg) scale(.92); opacity: 0; } }
     #coach img { width: 40px; height: 40px; flex: none; margin-left: -6px; }
     #coach b { color: #7a1f16; } #coach small { color: #5a3f24; margin-left: 4px; white-space: nowrap; }
-    #coach kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: #f4ead2; color: #2b2016; font: 900 12px "Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK KR", "Noto Sans JP", system-ui, sans-serif; box-shadow: 0 2px 0 #7d5a34; vertical-align: 1px; }
+    #coach kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: #f4ead2; color: #2b2016; font: 700 13px var(--font, system-ui); box-shadow: 0 2px 0 #7d5a34; vertical-align: 1px; }
     #coach .s { display: inline-block; } /* one sentence stays on its line; the next drops down whole */
     #coach .tk { display: inline-block; padding: 0 8px; border-radius: 999px; background: #2f6b3a; color: #fff; font-size: 13px; }
-    @media (max-width: 640px) { #coach { top: 84px; font-size: 13px; border-left-width: 60px; padding: 5px 8px 5px 0; background-size: calc(100% - 76px) calc(100% - 20px); background-position: 60px 10px; } #coach img { width: 32px; height: 32px; } }
+    @media (max-width: 640px) { #coach { top: 104px; font-size: 13px; border-left-width: 60px; padding: 5px 8px 5px 0; background-size: calc(100% - 76px) calc(100% - 20px); background-position: 60px 10px; } #coach img { width: 32px; height: 32px; } }
     /* line breaking per language (html lang is set by i18n.ts): Korean keeps words whole, Japanese breaks between
        phrases, English between words; pretty wrapping avoids a lone word on the last line. Long tokens still break
        rather than overflow the tag */
-    #coach span, #msg, .tbtn { text-wrap: pretty; }
-    :lang(ko) #coach span, :lang(ko) #msg { word-break: keep-all; overflow-wrap: anywhere; }
-    :lang(ja) #coach span, :lang(ja) #msg { word-break: auto-phrase; line-break: strict; overflow-wrap: anywhere; }
-    :lang(en) #coach span, :lang(en) #msg { overflow-wrap: break-word; hyphens: auto; }
+    #coach span, .tbtn { text-wrap: pretty; }
+    :lang(ko) #coach span, :lang(ko) #end .sub { word-break: keep-all; overflow-wrap: anywhere; }
+    :lang(ja) #coach span, :lang(ja) #end .sub { word-break: auto-phrase; line-break: strict; overflow-wrap: anywhere; }
+    :lang(en) #coach span, :lang(en) #end .sub { overflow-wrap: break-word; hyphens: auto; }
     /* a freeze whistle: frost creeps in from the edges while I am frozen, over the town and the mission window alike
        (no words: the frost and the quiet say it) */
     #freeze { position: fixed; inset: 0; z-index: 25; pointer-events: none; opacity: 0; transition: opacity .3s;
@@ -52,19 +77,19 @@
     body.frozen #freeze { opacity: 1; }
     /* the mission window (#mg, built by src/hunt/minigame/host.ts) covers the town; the walk stick and jump hide */
     body.mg #stick, body.mg #tJump, body.mg #hud, body.mg #coach { display: none; }
+    body.ended #tb, body.ended #stick, body.ended #coach { display: none; } /* the end card has its own button */
     body.mg #tb { z-index: 30; } body.mg #tAct { display: none; }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
-  <div id="hud"></div>
+  <div id="hud"><div class="clock"><span></span></div><div class="meter"><i></i><span></span></div></div>
   <div id="dbg"></div>
-  <div id="msg"></div>
+  <div id="end"><div class="card"><div class="banner"><span></span></div><img class="pic" alt="" /><p class="sub"></p><div class="again"><button type="button"></button><div class="key"></div></div></div></div>
   <div id="freeze"></div>
   <div id="coach"></div>
   <div id="stick" class="home"><i></i></div>
   <div id="tb"><div class="tbtn" id="tJump"></div><div class="tbtn" id="tAct"></div></div>
-  <div class="tbtn" id="tAgain"></div>
   <script type="module" src="./hunt-spike.ts"></script>
 </body>
 </html>
