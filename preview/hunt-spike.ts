@@ -21,6 +21,7 @@ import { TownTree } from '../src/town/tree.ts';
 import { BOT_BEAT, BOT_SLIP, STEPS, stepResult, type StepState } from '../src/hunt/missions.ts';
 import { MinigameHost } from '../src/hunt/minigame/host.ts';
 import '../src/hunt/minigame/list.ts';
+import '../src/hunt/minigame/wrap.ts';
 applyLang();
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -189,7 +190,8 @@ function play(kind: string, x: number, y: number, z: number, loud: number) {
     case 'list': noise(p, 4200, 4, 0.16 * v, 0.05); noise(p, 2600, 3, 0.14 * v, 0.09, 0.07); break; // a pen tick
     case 'slip-list': for (let i = 0; i < 9; i++) noise(p, 900 + i * 260, 1.4, 0.32 * v * (1 - i / 12), 0.12, i * 0.05); tone(p, 140, 'triangle', 0.25 * v, 0.25, 0.48, 90); break; // the scroll unrolls and the roll thumps down
     case 'kstep': noise(p, 700, 1.1, 0.16 * v, 0.07); noise(p, 2200, 2, 0.05 * v, 0.05, 0.01); break; // a kid's boots on snow
-    case 'wrap': for (let i = 0; i < 4; i++) noise(p, 1600 + Math.random() * 800, 1.5, 0.25 * v, 0.1, i * 0.09); break;
+    case 'wrap': for (let i = 0; i < 2; i++) { noise(p, 5200, 6, 0.2 * v, 0.04, i * 0.16); tone(p, 3400, 'sine', 0.05 * v, 0.05, i * 0.16); noise(p, 1800, 2, 0.12 * v, 0.07, i * 0.16 + 0.02); } break; // scissors: snip snip
+    case 'slip-wrap': { const c = ac!, s = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain(), t = c.currentTime; s.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(4200, t + 0.45); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.55 * v, t + 0.03); for (let i = 1; i < 10; i++) gn.gain.setValueAtTime((0.25 + Math.random() * 0.4) * v, t + i * 0.045); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.55); s.connect(f); f.connect(gn); gn.connect(p); s.start(t); s.stop(t + 0.6); break; } // paper ripping
     case 'stocking': noise(p, 700, 1, 0.3 * v, 0.25); tone(p, 2600, 'sine', 0.08 * v, 0.4, 0.1); break;
     case 'chimney': for (let i = 0; i < 3; i++) noise(p, 450, 1, 0.35 * v, 0.18, i * 0.2); break;
     case 'sleigh': for (let i = 0; i < 2; i++) { tone(p, 180, 'square', 0.2 * v, 0.12, i * 0.35); noise(p, 2500, 4, 0.25 * v, 0.15, i * 0.35); } for (let i = 0; i < 4; i++) tone(p, 2400 + Math.random() * 600, 'sine', 0.07 * v, 0.6, 0.1 + i * 0.04); break;
@@ -278,7 +280,7 @@ function reset() {
   for (const b of balls) scene.remove(b.m);
   for (const c of carols) c.by.anim.setSinging(false);
   bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; carols.length = 0; notes.clear();
-  T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); $('msg').textContent = ''; $('tAgain').classList.remove('show');
+  T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0; $('msg').textContent = ''; $('tAgain').classList.remove('show');
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
     const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe'); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);

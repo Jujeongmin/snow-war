@@ -5,6 +5,7 @@
 import { FONT } from '../i18n.ts';
 import { pickName } from './judge.ts';
 import { MAKERS, type MgCtx, type Minigame } from './host.ts';
+import { mitten } from './paper.ts';
 
 const POOL: Record<string, string[]> = {
   ko: ['민준', '서연', '도윤', '하은', '지호', '수아', '예준', '지우', '시우', '하린', '주원', '유나', '건우', '채원', '현우', '소율', '우진', '다인'],
@@ -73,7 +74,7 @@ class NiceList implements Minigame {
   private clamp() { this.off = Math.max(0, Math.min(this.maxOff, this.off)); }
 
   private onDown = (e: PointerEvent) => {
-    this.cv.setPointerCapture(e.pointerId); this.vel = 0;
+    try { this.cv.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ } this.vel = 0;
     this.down = { x: e.offsetX, y: e.offsetY, off: this.off, at: performance.now(), moved: 0 };
     if (this.hint) { this.hint = false; localStorage.setItem(HINT_KEY, '1'); }
   };
@@ -177,13 +178,7 @@ class NiceList implements Minigame {
     if (c < 0.45) { const k = c / 0.45; y = i.y + i.h * (0.75 - 0.45 * k); press = 1; }
     else if (c < 0.7) { const k = (c - 0.45) / 0.25; y = i.y + i.h * (0.3 + 0.15 * k); x -= 30 * k; }
     else { y = i.y + i.h * 0.45; x -= 30; press = c > 0.8 && c < 0.88 ? 1 : 0; }
-    g.save(); g.translate(x, y); g.scale(press ? 0.9 : 1, press ? 0.9 : 1); g.rotate(-0.3); g.globalAlpha = 0.92;
-    g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 8; g.shadowOffsetY = press ? 2 : 8;
-    g.fillStyle = '#c8322b'; g.beginPath(); g.roundRect(-16, -8, 32, 44, 14); g.fill(); // palm
-    g.beginPath(); g.ellipse(-18, 12, 8, 13, -0.5, 0, Math.PI * 2); g.fill(); // thumb
-    g.shadowColor = 'transparent'; g.fillStyle = '#f4efe6'; g.beginPath(); g.roundRect(-18, 30, 36, 14, 7); g.fill(); // cuff
-    g.fillStyle = '#a92822'; g.beginPath(); g.arc(0, -4, 9, Math.PI, 0); g.fill();
-    g.restore();
+    mitten(g, x, y, press > 0);
   }
 
   dispose() {
