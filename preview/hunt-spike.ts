@@ -15,6 +15,8 @@ import { optimizeSanta, furLod } from '../src/render/characters.ts';
 import { makeKid, preloadKids, KidAnim } from '../src/hunt/char/kid.ts';
 import { attachSongbook } from '../src/hunt/char/songbook.ts';
 import { hoho, poseHoho, Notes, type Hoho } from '../src/hunt/carol-fx.ts';
+import { T as W, loudWord, applyLang, FONT } from '../src/hunt/i18n.ts';
+applyLang();
 
 const $ = (id: string) => document.getElementById(id)!;
 const rand = rng((Date.now() & 0xffff) + 7);
@@ -86,19 +88,21 @@ function los(ax: number, az: number, bx: number, bz: number) { const d = Math.hy
 // ------------------------------------------------------------------ missions
 type MK = 'list' | 'wrap' | 'stocking' | 'chimney' | 'sleigh' | 'reindeer' | 'tree';
 const MIS: Record<MK, { name: string; sec: number; loud: number; pts: number }> = {
-  list: { name: '착한 아이 명단 확인', sec: 3, loud: 0.2, pts: 8 }, wrap: { name: '선물 포장', sec: 4, loud: 0.45, pts: 12 },
-  stocking: { name: '양말 채우기', sec: 4, loud: 0.5, pts: 12 }, chimney: { name: '굴뚝 점검', sec: 4, loud: 0.5, pts: 14 },
-  sleigh: { name: '썰매 정비', sec: 5, loud: 0.8, pts: 20 }, reindeer: { name: '순록 돌보기', sec: 5, loud: 0.8, pts: 20 }, tree: { name: '트리 장식', sec: 5, loud: 0.85, pts: 22 },
+  list: { name: W.mission.list, sec: 3, loud: 0.2, pts: 8 }, wrap: { name: W.mission.wrap, sec: 4, loud: 0.45, pts: 12 },
+  stocking: { name: W.mission.stocking, sec: 4, loud: 0.5, pts: 12 }, chimney: { name: W.mission.chimney, sec: 4, loud: 0.5, pts: 14 },
+  sleigh: { name: W.mission.sleigh, sec: 5, loud: 0.8, pts: 20 }, reindeer: { name: W.mission.reindeer, sec: 5, loud: 0.8, pts: 20 }, tree: { name: W.mission.tree, sec: 5, loud: 0.85, pts: 22 },
 };
-const LOUD_KO = (l: number) => l < 0.3 ? '작음' : l < 0.6 ? '중간' : '큼';
+
 interface Spot { kind: MK; x: number; y: number; z: number; ground: boolean; cool: number; mark: THREE.Object3D }
 const spots: Spot[] = [];
 const inner = town.houses.filter((h) => h.cx > LO + 6 && h.cx < HI - 6 && h.cz > LO + 6 && h.cz < HI - 6).sort(() => rand() - 0.5);
 function doorOf(h: typeof town.houses[number]) { const k = h.d / 2 + 1.6; return h.axis === 'x' ? { x: h.cx, z: h.cz + h.front * k } : { x: h.cx + h.front * k, z: h.cz }; }
 const ringGeo = new THREE.RingGeometry(0.9, 1.25, 32).rotateX(-Math.PI / 2);
-function labelSprite(text: string, color = '#ffd35a', w = 256) {
+function labelSprite(text: string, color = '#ffd35a') {
+  const font = `900 30px ${FONT}`, m = document.createElement('canvas').getContext('2d')!; m.font = font;
+  const w = Math.max(128, Math.ceil(m.measureText(text).width) + 56); // width follows the text: no language overflows
   const c = document.createElement('canvas'); c.width = w; c.height = 64; const g = c.getContext('2d')!;
-  g.font = '900 30px "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = 'rgba(8,12,28,.75)'; g.beginPath(); g.roundRect(4, 6, w - 8, 52, 26); g.fill(); g.fillStyle = color; g.fillText(text, w / 2, 33);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.scale.set(w / 64 * 0.6, 0.6, 1); s.renderOrder = 30; return s;
@@ -206,7 +210,7 @@ const inCarol = (b: { x: number; z: number }, c: Carol) => Math.hypot(b.x - c.x,
 /** the carol you are in, if any */
 const myCarol = () => carols.find((c) => inCarol(bodies[realSlot], c));
 function startCarol(k: Kid) {
-  k.carolCd = CAROL_CD; k.path.length = 0; k.anim.setSinging(true); say(k, '다 같이 캐럴~!');
+  k.carolCd = CAROL_CD; k.path.length = 0; k.anim.setSinging(true); say(k, W.carolSay);
   carols.push({ by: k, x: k.x, z: k.z, t0: T, next: 0, hit: BEATS.map(() => false), done: BEATS.map(() => false), side: 1 });
   play('carolStart', k.x, k.y, k.z, 0.8);
 }
@@ -244,7 +248,7 @@ function reset() {
   T = 0; meter = 0; outcome = ''; act = null; starT = 0; $('msg').textContent = ''; $('tAgain').classList.remove('show');
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
-    const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe', 128); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);
+    const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe'); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);
     bodies.push({ slot: s, real: s === realSlot, x: p.x, y: 0, z: p.z, yaw: 0, speed: 0, mesh: pl.root, body: pl.body, anim: pl.anim, tag, path: [], wait: R(0, 3), fake: null, off: [R(-2.2, 2.2), R(-2.2, 2.2)], stepT: R(0, 0.6), stuck: 0, px: p.x, pz: p.z, hoho: null });
   }
   const me = bodies[realSlot]; player.place(me.x, me.z, 0);
@@ -334,7 +338,7 @@ function throwBall(k: Kid, b: Body) {
   balls.push({ m, x0: k.x, z0: k.z, x1: b.x + Math.sin(b.yaw) * b.speed * 0.5, z1: b.z + Math.cos(b.yaw) * b.speed * 0.5, t: 0, by: k });
   play('throw', k.x, k.y, k.z, 0.5);
 }
-function say(k: Kid, text: string) { if (k.bubble) scene.remove(k.bubble); k.bubble = labelSprite(text, '#fff', 320); scene.add(k.bubble); k.bubbleT = 2; }
+function say(k: Kid, text: string) { if (k.bubble) scene.remove(k.bubble); k.bubble = labelSprite(text, '#fff'); scene.add(k.bubble); k.bubbleT = 2; }
 function stepBalls(dt: number) {
   for (let i = balls.length - 1; i >= 0; i--) {
     const b = balls[i]; b.t += dt / 0.55; const t = Math.min(1, b.t);
@@ -342,9 +346,9 @@ function stepBalls(dt: number) {
     if (t < 1) continue;
     scene.remove(b.m); balls.splice(i, 1);
     const hit = bodies.filter((o) => Math.hypot(o.x - b.x1, o.z - b.z1) < 1.1 && Math.abs(o.y - 0.5) < 2).sort((p, q) => Math.hypot(p.x - b.x1, p.z - b.z1) - Math.hypot(q.x - b.x1, q.z - b.z1))[0];
-    if (!hit) { say(b.by, '빗나갔다!'); continue; }
-    if (hit.real) { outcome = 'caught'; play('caught', 0, 0, 0, 1); say(b.by, '찾았다!'); }
-    else { emit('grumble', hit, 0.4); b.by.stun = 3; b.by.susp.set(hit.slot, -4); say(b.by, '앗, 봇이었네…'); }
+    if (!hit) { say(b.by, W.missed); continue; }
+    if (hit.real) { outcome = 'caught'; play('caught', 0, 0, 0, 1); say(b.by, W.found); }
+    else { emit('grumble', hit, 0.4); b.by.stun = 3; b.by.susp.set(hit.slot, -4); say(b.by, W.wasBot); }
   }
 }
 
@@ -354,7 +358,9 @@ let touchAct = false; // touch: the 임무 button is held
 let moved = 0; // seconds the player has walked (the move tip is done after a little walk)
 input.stickEl = $('stick'); input.knobEl = $('stick').firstElementChild as HTMLElement;
 document.body.classList.toggle('touch', input.touch);
-($('carol').querySelector('.k') as HTMLElement).textContent = input.touch ? '호호 버튼' : 'E';
+($('carol').querySelector('.say') as HTMLElement).innerHTML = W.carolBar(input.touch, (k) => `<kbd>${k}</kbd>`);
+$('carol').style.setProperty('--hit', JSON.stringify(W.beatHit)); $('carol').style.setProperty('--miss', JSON.stringify(W.beatMiss));
+$('tJump').textContent = W.btn.jump; $('tAct').textContent = W.btn.act; $('tAgain').textContent = W.btn.again;
 input.button($('tJump'), 'jump', 'jumpHeld');
 {
   const b = $('tAct'), on = (e: TouchEvent) => { e.preventDefault(); touchAct = true; b.classList.add('on'); if (!outcome) carolPress(); }, off = (e: TouchEvent) => { e.preventDefault(); touchAct = false; b.classList.remove('on'); };
@@ -376,7 +382,7 @@ canvas.addEventListener('click', () => { audio(); input.lock(); });
 const beatEls = [...$('carol').querySelectorAll<HTMLElement>('.beat')];
 function carolUi() {
   const c = outcome ? undefined : myCarol(); $('carol').classList.toggle('show', !!c);
-  $('tAct').textContent = c ? '호호' : '임무';
+  $('tAct').textContent = c ? W.btn.hoho : W.btn.act;
   if (!c) return;
   BEATS.forEach((d, i) => {
     const el = beatEls[i], left = c.t0 + d - T;
@@ -391,25 +397,25 @@ function carolUi() {
 // One felt tag at the top. What you can do right where you stand comes first (a mission spot, the star); otherwise
 // the next first-time tip, shown when it matters and gone once you have done it. Tips seen are kept between rounds.
 const KEY = (k: string) => `<kbd>${k}</kbd>`;
-const ACT = () => input.touch ? '<b class="tk">임무</b> 버튼을' : `${KEY('E')}를`;
+const ACT = () => W.act(input.touch, KEY);
 const seenTips = new Set<string>(JSON.parse(localStorage.getItem('hunt-tips') ?? '[]'));
 interface Tip { id: string; icon?: string; show: () => boolean; text: () => string; done: () => boolean; sec?: number }
 let roofSpot: Spot | undefined, missionsDone = 0, kidNear = false;
 const TIPS: Tip[] = [
   { id: 'goal', icon: 'role-santa', show: () => true, sec: 6, done: () => false,
-    text: () => '나는 <b>진짜 산타</b>! 봇 산타들 틈에 섞여서 선물 임무를 하세요. 꼬마에게 들키면 끝이에요.' },
+    text: () => W.tip.goal },
   { id: 'move', show: () => true, done: () => moved > 1.5,
-    text: () => input.touch ? '화면 왼쪽을 끌어서 걸어요. 오른쪽을 끌면 둘러봐요.' : `${KEY('W')}${KEY('A')}${KEY('S')}${KEY('D')}로 걸어요. 화면을 ${KEY('클릭')}하면 마우스로 둘러봐요.` },
+    text: () => W.tip.move(input.touch, KEY) },
   { id: 'find', icon: 'm-list', show: () => true, done: () => missionsDone > 0,
-    text: () => '땅에 빛나는 <b>노란 고리</b>가 임무 자리예요. 다른 산타들처럼 천천히 가 보세요.' },
+    text: () => W.tip.find },
   { id: 'loud', icon: 'm-sleigh', show: () => missionsDone > 0, sec: 7, done: () => false,
-    text: () => '임무마다 소리가 나요. <b>큰 소리</b>는 멀리 들리니 봇 산타가 많은 곳에서 하세요.' },
+    text: () => W.tip.loud },
   { id: 'kid', icon: 'role-kid', show: () => kidNear, sec: 6, done: () => false,
-    text: () => '<b>꼬마</b>가 가까이 있어요! 꼬마는 소리를 듣고 진짜 산타를 찾아요. 잠깐 봇처럼 걸어요.' },
+    text: () => W.tip.kid },
   { id: 'run', show: () => T > 40, sec: 7, done: () => false,
-    text: () => (input.touch ? '스틱을 끝까지 밀면 뛰어요.' : `${KEY('Shift')}를 누르면 뛰어요.`) + ' 빠르지만 <b>봇은 뛰지 않아서</b> 눈에 띄어요.' },
+    text: () => W.tip.run(input.touch, KEY) },
   { id: 'jump', icon: 'm-chimney', show: () => !!roofSpot, sec: 7, done: () => false,
-    text: () => (input.touch ? '<b class="tk">점프</b> 버튼으로' : `${KEY('Space')}로`) + ' 점프해서 지붕 위 굴뚝 임무도 할 수 있어요.' },
+    text: () => W.tip.jump(input.touch, KEY) },
 ];
 let tipOn: Tip | null = null, tipT = 0, coachHtml = '';
 function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
@@ -418,10 +424,10 @@ function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
   roofSpot = spots.find((s) => s.y > 0.5 && s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < 5 && me.y < s.y - 0.5);
   let html = '', icon = '';
   if (outcome || myCarol()) html = ''; // the carol bar and the result take the screen
-  else if (spot) { icon = 'm-' + spot.kind; html = `<b>${MIS[spot.kind].name}</b> 하는 중… 소리 ${LOUD_KO(MIS[spot.kind].loud)}`; }
-  else if (starT > 0) { icon = 'm-star'; html = '별을 다는 중… 끝까지 버텨요!'; }
-  else if (meter >= 100) { icon = 'm-star'; html = `선물 게이지 가득! <b>광장 트리</b>에서 ${ACT()} 길게 눌러 별을 달아요.`; }
-  else if (near) { icon = 'm-' + near.kind; html = `${ACT()} 길게 눌러 <b>${MIS[near.kind].name}</b> <small>소리 ${LOUD_KO(MIS[near.kind].loud)} · +${MIS[near.kind].pts}</small>`; }
+  else if (spot) { icon = 'm-' + spot.kind; html = W.doing(MIS[spot.kind].name, loudWord(MIS[spot.kind].loud)); }
+  else if (starT > 0) { icon = 'm-star'; html = W.star; }
+  else if (meter >= 100) { icon = 'm-star'; html = W.meterFull(ACT()); }
+  else if (near) { icon = 'm-' + near.kind; html = `${W.near(ACT(), MIS[near.kind].name)} <small>${W.meta(loudWord(MIS[near.kind].loud), MIS[near.kind].pts)}</small>`; }
   else {
     if (tipOn && (tipOn.done() || (tipOn.sec && (tipT += dt) > tipOn.sec))) { seenTips.add(tipOn.id); localStorage.setItem('hunt-tips', JSON.stringify([...seenTips])); tipOn = null; }
     if (!tipOn) { tipOn = TIPS.find((t) => !seenTips.has(t.id) && t.show() && !t.done()) ?? null; tipT = 0; }
@@ -471,7 +477,7 @@ function frame(now: number) {
     stepCarols();
     stepBalls(dt);
     if (T >= 300 && !outcome) outcome = 'timeout';
-    if (outcome) { $('msg').textContent = (outcome === 'caught' ? `잡혔어요! (${Math.floor(T)}초)` : outcome === 'win' ? '별을 달았어요! 산타 승리' : '시간 끝! 꼬마 승리') + (input.touch ? '' : '\nR: 다시'); $('tAgain').classList.add('show'); }
+    if (outcome) { $('msg').textContent = (outcome === 'caught' ? W.caught(Math.floor(T)) : outcome === 'win' ? W.win : W.timeout) + (input.touch ? '' : '\n' + W.againKey); $('tAgain').classList.add('show'); }
   }
   // visuals
   for (const b of bodies) {
@@ -494,7 +500,7 @@ function frame(now: number) {
   const near = spots.find((s) => s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < 1.8 && Math.abs(s.y - me.y) < 1.5);
   for (const s of spots) s.mark.visible = s.cool <= 0 && (s.kind !== 'tree' || meter >= 100);
   const left = Math.max(0, 300 - T);
-  $('hud').textContent = `남은 시간 ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}\n선물 게이지 ${meter}/100`;
+  $('hud').textContent = W.hud(Math.floor(left / 60), String(Math.floor(left % 60)).padStart(2, '0'), meter);
   coach(dt, spot, near);
   $('dbg').textContent = dbg ? `${fps.toFixed(0)} fps   나 = #${realSlot}   의심 문턱 ${TH.toFixed(1)}\n[G] 디버그 끄기   [ ] 의심 문턱   [R] 다시\n` + kids.map((k) => {
     const top = [...k.susp].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, v]) => `#${s}${s === realSlot ? '★' : ''} ${v.toFixed(1)}`).join('  ');
