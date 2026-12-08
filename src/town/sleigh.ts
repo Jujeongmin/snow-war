@@ -11,11 +11,13 @@ gold.userData.shared = true; // one gold for every sleigh and deer: whoever disp
 
 /** a felt reindeer: deep chest and a white ruff, slim jointed legs, a long head with a soft muzzle, branching antlers,
  *  a red collar of bells and a saddle pad. Legs pivot at shoulder/hip and knee so it can gallop through the air. */
-export function reindeer(nose: boolean, fine = false) {
+export function reindeer(nose: boolean, fine = false, bare = false) {
   const q = (n: number) => Math.round(n * (fine ? 2.6 : 1)); // close-up: rounder everything
   const g = new THREE.Group();
   const fur = felt(0x7a4a2c), light = felt(0xe6d2b0), cream = felt(0xf3ead8, 1), dark = felt(0x24160f, 0.3), bone = felt(0xd9c49c, 0.4);
   const red = felt(0xb02420, 0.9);
+  for (const m of [fur, light, cream]) m.userData.fur = true; // a close-up may grow shell fur on these
+  const ant = fine ? 1.5 : 1; // close-up: chunky felt antlers
   const add = (m: THREE.Mesh, p: THREE.Object3D = g) => { p.add(m); return m; };
   const S = (r: number, mt: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, seg = q(14)) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7)), mt); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; };
   const body = new THREE.Group(); g.add(body);
@@ -48,20 +50,23 @@ export function reindeer(nose: boolean, fine = false) {
     add(S(0.05, light, sd * 0.155, 0.09, -0.045, 0.3, 1.0, 0.2), head).rotation.copy(ear.rotation);
     // antlers: a main beam that sweeps back, up and forward, a brow tine and three tines off the top
     const c = new THREE.CatmullRomCurve3([new THREE.Vector3(sd * 0.07, 0.12, -0.05), new THREE.Vector3(sd * 0.17, 0.3, -0.16), new THREE.Vector3(sd * 0.3, 0.5, -0.12), new THREE.Vector3(sd * 0.38, 0.66, 0.02), new THREE.Vector3(sd * 0.4, 0.76, 0.16)]);
-    add(new THREE.Mesh(new THREE.TubeGeometry(c, q(16), 0.024, q(6)), bone), head);
-    add(S(0.026, bone, c.getPoint(1).x, c.getPoint(1).y, c.getPoint(1).z), head);
+    add(new THREE.Mesh(new THREE.TubeGeometry(c, q(16), 0.024 * ant, q(6)), bone), head);
+    add(S(0.026 * ant, bone, c.getPoint(1).x, c.getPoint(1).y, c.getPoint(1).z), head);
     const tines: [number, number, number, number][] = [[0.12, 0.02, 0.06, 0.16], [0.5, 0.02, 0.16, 0.1], [0.68, 0.0, 0.17, 0.12], [0.84, -0.03, 0.12, 0.13]];
     for (const [u, ox, oy, oz] of tines) {
       const p0 = c.getPoint(u), p1 = p0.clone().add(new THREE.Vector3(sd * ox, oy, oz)), pm = p0.clone().lerp(p1, 0.5).add(new THREE.Vector3(0, 0.02, -0.01));
-      add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p0, pm, p1), q(5), 0.016, q(5)), bone), head);
+      add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p0, pm, p1), q(5), 0.016 * ant, q(5)), bone), head);
+      if (fine) add(S(0.016 * ant, bone, p1.x, p1.y, p1.z, 1, 1, 1, q(6)), head); // a round tip
     }
   }
-  // collar with bells, a strap round the girth and a red saddle pad
+  // collar with bells, a strap round the girth and a red saddle pad (a close-up dresses its own: bare)
+  if (!bare) {
   const collar = add(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, q(8), q(20)), red), body); collar.position.set(0, 1.22, 0.58); collar.rotation.x = Math.PI / 2 + 0.55;
   for (let k = -1; k <= 1; k++) { const b = add(new THREE.Mesh(new THREE.SphereGeometry(0.045, q(10), q(8)), gold), body); b.position.set(k * 0.11, 1.08 - Math.abs(k) * 0.02 + 0.02, 0.66 - Math.abs(k) * 0.05); }
   const girth = add(new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.03, q(6), q(22)), red), body); girth.position.set(0, 1.0, 0.12);
   const pad = add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.34), red), body); pad.position.set(0, 1.26, 0.08);
   add(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.36), gold), body).position.set(0, 1.24, 0.08);
+  }
   // tail: a little white flag
   add(S(0.07, cream, 0, 1.12, -0.58, 0.8, 1.2, 0.7), body).rotation.x = -0.6;
   // legs: upper (thick) from the shoulder or hip, a knee, a slim lower leg, a pale tuft and a hoof
@@ -129,17 +134,47 @@ export function sleighBody(fine = false) {
   const cush = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.18, 0.7), seat); cush.position.set(0, 0.5, -0.6); g.add(cush);
   // runners: gold tubes curling up at the front
   for (const s of [-1, 1]) {
-    const c = new THREE.CatmullRomCurve3([new THREE.Vector3(s * 0.5, 0.0, -1.2), new THREE.Vector3(s * 0.5, -0.05, 0.4), new THREE.Vector3(s * 0.5, 0.05, 1.2), new THREE.Vector3(s * 0.5, 0.45, 1.45), new THREE.Vector3(s * 0.5, 0.65, 1.2)]);
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(c, fine ? 90 : 30, 0.035, fine ? 24 : 8), trim));
+    // close-up: a thick runner that sweeps up in front of the tub and rolls into a spiral
+    const pts: [number, number][] = fine ? [[0, -1.2], [-0.05, 0.4], [0.02, 1.15], [0.2, 1.52], [0.46, 1.7], [0.72, 1.62], [0.8, 1.43], [0.7, 1.31], [0.57, 1.36], [0.58, 1.48], [0.66, 1.47]]
+      : [[0, -1.2], [-0.05, 0.4], [0.05, 1.2], [0.45, 1.45], [0.65, 1.2]];
+    const c = new THREE.CatmullRomCurve3(pts.map(([y, z]) => new THREE.Vector3(s * 0.5, y, z)));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(c, fine ? 160 : 30, fine ? 0.05 : 0.035, fine ? 24 : 8), trim));
+    if (fine) { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.05, 24, 16), trim); cap.position.copy(c.getPoint(1)); g.add(cap); }
     for (const z of [-0.8, 0.0, 0.7]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, fine ? 20 : 6), trim); post.position.set(s * 0.5, 0.15, z); g.add(post); }
   }
   // the sack of presents behind the seat
   const sack = new THREE.Mesh(new THREE.SphereGeometry(0.42, fine ? 40 : 14, fine ? 28 : 10), felt(0x7a5232)); sack.scale.set(1, 1.1, 0.9); sack.position.set(0, 0.85, -0.95); g.add(sack);
   const cols = [0x2f7d3a, 0x2a5aa8, 0xd9a43a, 0xc8312b];
-  for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.28), felt(cols[k])); b.position.set(-0.3 + k * 0.2, 1.15 + (k % 2) * 0.12, -1.0); b.rotation.set(0.2 * k, 0.6 * k, 0.1); g.add(b); }
+  const ribbon = felt(0xf1e2b8, 0.9);
+  for (let k = 0; k < 4; k++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.28), felt(cols[k])); b.position.set(-0.3 + k * 0.2, 1.15 + (k % 2) * 0.12, -1.0); b.rotation.set(0.2 * k, 0.6 * k, 0.1); g.add(b);
+    if (fine) { // a ribbon each way round and a bow on top
+      b.add(new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.25, 0.05), ribbon), new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.25, 0.29), ribbon));
+      for (const a of [-0.7, 0.7]) { const l = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.012, 8, 20), ribbon); l.position.set(Math.sin(a) * 0.035, 0.14, 0); l.rotation.set(0, 0, a); b.add(l); }
+    }
+  }
+  if (fine) rim(g, sh);
   mergeRigid(g);
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return g;
+}
+
+/** close-up only: a fluffy cream roll along the top edge of each side (from the front curl over the low middle to the
+ *  high back), with running stitches just under it on the outside. Its felt is marked for shell fur */
+function rim(g: THREE.Group, sh: THREE.Shape) {
+  const cream = felt(0xf4ead6, 1); cream.userData.fur = true;
+  const thread = felt(0xf3dca0, 0.6);
+  const top = [...sh.curves[1].getPoints(24).slice(12), ...sh.curves[2].getPoints(16).slice(1), ...sh.curves[3].getPoints(40).slice(1), ...sh.curves[4].getPoints(30).slice(1)];
+  const dash = new THREE.CapsuleGeometry(0.008, 0.035, 3, 6);
+  for (const s of [-1, 1]) {
+    const x = s > 0 ? 0.5 : -0.5, c = new THREE.CatmullRomCurve3(top.map((p) => new THREE.Vector3(x, p.y + 0.02, p.x)));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 200, 0.055, 16), cream));
+    const L = c.getLength(), n = Math.floor(L / 0.075);
+    for (let i = 2; i < n - 1; i++) {
+      const u = i / n, p = c.getPointAt(u), t = c.getTangentAt(u), m = new THREE.Mesh(dash, thread);
+      m.position.set(x + s * 0.095, p.y - 0.12, p.z); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), t); g.add(m);
+    }
+  }
 }
 
 export type SleighState = 'away' | 'coming' | 'flying' | 'leaving' | 'scripted';

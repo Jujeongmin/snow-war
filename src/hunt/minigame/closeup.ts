@@ -2,7 +2,7 @@
 // renderer, scissored into the mission window's board, so no second WebGL context is made. Warm key light from the
 // lamp side, a cool fill from the night, a hemisphere for the snow bounce, and its own soft room reflections so metal
 // and felt read well up close. dispose() frees everything it made; a material marked userData.shared (the sleigh's
-// gold, shared with the town) is left alone.
+// gold, shared with the town) is left alone; sprites, instanced meshes and a background texture are freed too.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -81,8 +81,9 @@ export class Closeup {
   dispose() {
     const mats = new Set<THREE.Material>(), geos = new Set<THREE.BufferGeometry>();
     this.scene.traverse((o) => {
-      const m = o as THREE.Mesh; if (!m.isMesh) return;
-      geos.add(m.geometry);
+      const m = o as THREE.Mesh; if (!m.material) return; // meshes, sprites (a lamp's glow), points
+      if (m.geometry && !(o as THREE.Sprite).isSprite) geos.add(m.geometry); // sprites share one built-in quad
+      if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
       for (const mt of Array.isArray(m.material) ? m.material : [m.material]) mats.add(mt);
     });
     for (const g of geos) g.dispose();
@@ -92,6 +93,7 @@ export class Closeup {
       m.dispose();
     }
     this.scene.traverse((o) => { if ((o as THREE.Light).isLight) (o as THREE.Light).dispose(); });
+    if ((this.scene.background as THREE.Texture | null)?.isTexture) (this.scene.background as THREE.Texture).dispose();
     this.env.dispose(); this.scene.clear(); this.el = null;
   }
 }
