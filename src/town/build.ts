@@ -94,9 +94,36 @@ export interface TownView {
 }
 export interface Win { x: number; y: number; z: number; side: number; house: number; floor: number }
 
+/** one tyre rut, tiling along v: a soft-edged band that wanders a little, mottled where the snow packed unevenly */
+function rutTexture() {
+  const w = 32, hgt = 256, c = document.createElement('canvas'); c.width = w; c.height = hgt;
+  const g = c.getContext('2d')!, img = g.createImageData(w, hgt), d = img.data, T = Math.PI * 2;
+  const hs = (i: number) => { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); };
+  // smooth periodic noise along the rut (whole cycles only, so the strip tiles)
+  const wob = (y: number, k: number, ph: number) => Math.sin(T * k * y / hgt + ph);
+  for (let y = 0; y < hgt; y++) {
+    const mid = w / 2 + 2.6 * wob(y, 2, 0.4) + 1.2 * wob(y, 5, 2.1);
+    const half = 7.5 + 1.6 * wob(y, 3, 1.3) + 0.8 * wob(y, 9, 0.2);
+    const depth = 0.72 + 0.18 * wob(y, 4, 2.8) + 0.1 * wob(y, 11, 0.9);
+    for (let x = 0; x < w; x++) {
+      const e = Math.abs(x + 0.5 - mid) / half;
+      let a = e >= 1 ? 0 : (1 - e * e) ** 1.6;                  // soft shoulders, no hard edge
+      a *= depth * (0.75 + 0.25 * hs(y * 31 + x * 7));            // packed-snow speckle
+      if (hs(y * 13 + x * 3 + 5) > 0.93) a *= 0.45;               // a few clean flecks
+      const i = (y * w + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(a * 150);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tx = new THREE.CanvasTexture(c); tx.wrapS = THREE.ClampToEdgeWrapping; tx.wrapT = THREE.RepeatWrapping;
+  tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+  return tx;
+}
+
 export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
   const R = rng(77);
   const solid: Bucket = [], snow: Bucket = [], glow: Bucket = [], pool: Bucket = [], wood: Bucket = [];
+  /** tyre ruts pressed into the road snow: soft decal strips, drawn as one mesh */
+  const ruts: { x: number; z: number; along: boolean; L: number; v0: number }[] = [];
   const PB = { wood, solid, snow, glow };
   const root = new THREE.Group(); root.name = 'town';
 
@@ -135,10 +162,7 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
     // tyre tracks down each lane, faint, stopping at the crossings
     for (const [a, b] of cut(lo, hi, lines.map((l) => [l, RW / 2]))) {
       const L = b - a, m = (a + b) / 2;
-      for (const o of [-2.5, -1.3, 1.3, 2.5]) {
-        if (along) put(solid, BOX, mat(m, 0.022, c + o, 0, 0, 0, L, 0.01, 0.38), 0x8693a6);
-        else put(solid, BOX, mat(c + o, 0.022, m, 0, 0, 0, 0.38, 0.01, L), 0x8693a6);
-      }
+      for (const o of [-2.5, -1.3, 1.3, 2.5]) ruts.push({ x: along ? m : c + o, z: along ? c + o : m, along, L, v0: ruts.length * 0.37 });
     }
   }
   // a shovelled path from each front door to the street
@@ -182,6 +206,26 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
   const poolGeo = mergeGeometries(pool.map((g) => { const uv = g.attributes.uv; void uv; return g; }), false)!;
   const pools = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({ map: poolTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, toneMapped: false }));
   pools.renderOrder = 2; pools.matrixAutoUpdate = false; root.add(pools);
+  // tyre ruts: soft, wobbly, mottled strips (not hard bars), faded out near the crossings
+  if (ruts.length) {
+    const W = 0.62, REP = 7, pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (const r of ruts) {
+      const h = r.L / 2, n = pos.length / 3, v1 = r.v0 + r.L / REP;
+      // corners: across (-W/2..W/2) x along (-h..h); u runs across the rut, v along it
+      for (const [a, b, u, v] of [[-W / 2, -h, 0, r.v0], [W / 2, -h, 1, r.v0], [W / 2, h, 1, v1], [-W / 2, h, 0, v1]] as const) {
+        if (r.along) pos.push(r.x + b, 0.024, r.z + a); else pos.push(r.x + a, 0.024, r.z + b);
+        uv.push(u, v);
+      }
+      // swapping the axes mirrors the quad, so the cross-street strips wind the other way to keep facing up
+      if (r.along) idx.push(n, n + 1, n + 2, n, n + 2, n + 3); else idx.push(n, n + 2, n + 1, n, n + 3, n + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setIndex(idx); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: rutTexture(), color: 0x66748a, roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.receiveShadow = true; m.renderOrder = 1; m.matrixAutoUpdate = false; root.add(m);
+  }
 
   // ---------------------------------------------------------------- pines (instanced)
   {
