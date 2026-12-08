@@ -37,6 +37,8 @@ interface Words {
   tip: { goal: string; move: (touch: boolean, key: K) => string; find: string; loud: string; kid: string; run: (touch: boolean, key: K) => string; jump: (touch: boolean, key: K) => string };
   caught: (sec: number) => string; win: string; timeout: string; againKey: string;
   click: string;
+  /** the mission window's close button, read aloud only */
+  close: string;
 }
 
 const ko: Words = {
@@ -50,8 +52,8 @@ const ko: Words = {
   carolBar: (t, k) => t ? '박자에 맞춰 <b class="tk">호호</b>!' : `박자에 맞춰 ${k('E')}로 호호!`,
   doing: (n, l) => `<b>${n}</b> 하는 중… 소리 ${l}`,
   star: '별을 다는 중… 끝까지 버텨요!',
-  meterFull: (a) => `선물 게이지 가득! <b>광장 트리</b>에서 ${a} 길게 눌러 별을 달아요.`,
-  near: (a, n) => `${a} 길게 눌러 <b>${n}</b>`,
+  meterFull: (a) => `선물 게이지 가득! <b>광장 트리</b>에서 ${a} 눌러 별을 달아요.`,
+  near: (a, n) => `${a} 눌러 <b>${n}</b>`,
   meta: (l, p) => `소리 ${l} · +${p}`,
   act: (t, k) => t ? '<b class="tk">임무</b> 버튼을' : `${k('E')}를`,
   tip: {
@@ -65,6 +67,7 @@ const ko: Words = {
   },
   caught: (s) => `잡혔어요! (${s}초)`, win: '별을 달았어요! 산타 승리', timeout: '시간 끝! 꼬마 승리', againKey: 'R: 다시',
   click: '클릭',
+  close: '닫기',
 };
 
 const en: Words = {
@@ -78,8 +81,8 @@ const en: Words = {
   carolBar: (t, k) => t ? 'Tap <b class="tk">Ho ho</b> on the beat!' : `Press ${k('E')} on the beat!`,
   doing: (n, l) => `<b>${n}</b>… sound: ${l}`,
   star: 'Hanging the star… hold on!',
-  meterFull: (a) => `Gift meter full! Hold ${a} at the <b>town tree</b> to hang the star.`,
-  near: (a, n) => `Hold ${a}: <b>${n}</b>`,
+  meterFull: (a) => `Gift meter full! Press ${a} at the <b>town tree</b> to hang the star.`,
+  near: (a, n) => `Press ${a}: <b>${n}</b>`,
   meta: (l, p) => `sound: ${l} · +${p}`,
   act: (t, k) => t ? 'the <b class="tk">Do it</b> button' : k('E'),
   tip: {
@@ -93,6 +96,7 @@ const en: Words = {
   },
   caught: (s) => `Caught! (${s}s)`, win: 'The star is up! Santa wins', timeout: 'Time’s up! The kids win', againKey: 'R: play again',
   click: 'Click',
+  close: 'Close',
 };
 
 const ja: Words = {
@@ -106,8 +110,8 @@ const ja: Words = {
   carolBar: (t, k) => t ? 'リズムに合わせて<b class="tk">ホーホー</b>！' : `リズムに合わせて${k('E')}でホーホー！`,
   doing: (n, l) => `<b>${n}</b>中… 音：${l}`,
   star: '星をかざっています… がんばって！',
-  meterFull: (a) => `ゲージ満タン！<b>広場のツリー</b>で${a}長押しして星をかざろう。`,
-  near: (a, n) => `${a}長押しで<b>${n}</b>`,
+  meterFull: (a) => `ゲージ満タン！<b>広場のツリー</b>で${a}押して星をかざろう。`,
+  near: (a, n) => `${a}押して<b>${n}</b>`,
   meta: (l, p) => `音：${l} · +${p}`,
   act: (t, k) => t ? '<b class="tk">お仕事</b>ボタンを' : `${k('E')}を`,
   tip: {
@@ -121,6 +125,7 @@ const ja: Words = {
   },
   caught: (s) => `つかまった！（${s}秒）`, win: '星をかざった！サンタの勝ち', timeout: '時間切れ！子どもの勝ち', againKey: 'R: もう一度',
   click: 'クリック',
+  close: '閉じる',
 };
 
 export const T: Words = { ko, en, ja }[LANG];

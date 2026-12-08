@@ -18,6 +18,9 @@ import { hoho, poseHoho, Notes, type Hoho } from '../src/hunt/carol-fx.ts';
 import { T as W, loudWord, applyLang, FONT } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
 import { TownTree } from '../src/town/tree.ts';
+import { BOT_BEAT, BOT_SLIP, STEPS, stepResult, type StepState } from '../src/hunt/missions.ts';
+import { MinigameHost } from '../src/hunt/minigame/host.ts';
+import '../src/hunt/minigame/list.ts';
 applyLang();
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -101,11 +104,10 @@ function los(ax: number, az: number, bx: number, bz: number) { const d = Math.hy
 
 // ------------------------------------------------------------------ missions
 type MK = 'list' | 'wrap' | 'stocking' | 'chimney' | 'sleigh' | 'reindeer' | 'tree';
-const MIS: Record<MK, { name: string; sec: number; loud: number; pts: number }> = {
-  list: { name: W.mission.list, sec: 3, loud: 0.2, pts: 8 }, wrap: { name: W.mission.wrap, sec: 4, loud: 0.45, pts: 12 },
-  stocking: { name: W.mission.stocking, sec: 4, loud: 0.5, pts: 12 }, chimney: { name: W.mission.chimney, sec: 4, loud: 0.5, pts: 14 },
-  sleigh: { name: W.mission.sleigh, sec: 5, loud: 0.8, pts: 20 }, reindeer: { name: W.mission.reindeer, sec: 5, loud: 0.8, pts: 20 }, tree: { name: W.mission.tree, sec: 5, loud: 0.85, pts: 22 },
-};
+// names here; steps, loudness and points come from the shared table (src/hunt/missions.ts) the balance tool tunes.
+// The page's meter keeps its own pace: half the rules' points (it always was)
+const MIS: Record<MK, { name: string }> = Object.fromEntries((Object.keys(W.mission) as MK[]).map((k) => [k, { name: W.mission[k] }])) as Record<MK, { name: string }>;
+const PTS = (k: MK) => STEPS[k].points * 0.5;
 
 interface Spot { kind: MK; x: number; y: number; z: number; ground: boolean; cool: number; mark: THREE.Object3D }
 const spots: Spot[] = [];
@@ -184,7 +186,9 @@ function play(kind: string, x: number, y: number, z: number, loud: number) {
   if (!ac) return; const p = panner(x, y + 1, z), v = 0.25 + loud * 0.75;
   switch (kind) {
     case 'step': noise(p, 900, 1.2, 0.12 * v, 0.08); break;
-    case 'list': for (let i = 0; i < 3; i++) noise(p, 3200, 3, 0.15 * v, 0.07, i * 0.12); break;
+    case 'list': noise(p, 4200, 4, 0.16 * v, 0.05); noise(p, 2600, 3, 0.14 * v, 0.09, 0.07); break; // a pen tick
+    case 'slip-list': for (let i = 0; i < 9; i++) noise(p, 900 + i * 260, 1.4, 0.32 * v * (1 - i / 12), 0.12, i * 0.05); tone(p, 140, 'triangle', 0.25 * v, 0.25, 0.48, 90); break; // the scroll unrolls and the roll thumps down
+    case 'kstep': noise(p, 700, 1.1, 0.16 * v, 0.07); noise(p, 2200, 2, 0.05 * v, 0.05, 0.01); break; // a kid's boots on snow
     case 'wrap': for (let i = 0; i < 4; i++) noise(p, 1600 + Math.random() * 800, 1.5, 0.25 * v, 0.1, i * 0.09); break;
     case 'stocking': noise(p, 700, 1, 0.3 * v, 0.25); tone(p, 2600, 'sine', 0.08 * v, 0.4, 0.1); break;
     case 'chimney': for (let i = 0; i < 3; i++) noise(p, 450, 1, 0.35 * v, 0.18, i * 0.2); break;
@@ -198,22 +202,24 @@ function play(kind: string, x: number, y: number, z: number, loud: number) {
     case 'beat': noise(p, 6500, 5, 0.18 * v, 0.18); tone(p, 2800, 'sine', 0.06 * v, 0.35); break;
     case 'hoho': for (let i = 0; i < 2; i++) { tone(p, 150, 'sawtooth', 0.09 * v, 0.16, i * 0.17, 120); tone(p, 300, 'triangle', 0.08 * v, 0.16, i * 0.17, 250); noise(p, 600, 1.5, 0.1 * v, 0.1, i * 0.17); } break;
     case 'carolOff': tone(p, 165, 'sawtooth', 0.16 * v, 0.2, 0.0, 190); tone(p, 140, 'sawtooth', 0.16 * v, 0.35, 0.22, 95); tone(p, 311, 'triangle', 0.1 * v, 0.4, 0.22, 200); break;
+    default: if (kind.startsWith('slip-')) { for (let i = 0; i < 4; i++) noise(p, 500 + Math.random() * 1500, 1, 0.35 * v, 0.2, i * 0.07); tone(p, 220, 'square', 0.12 * v, 0.3, 0.1, 110); } break; // stand-in until each mission's slip sound
     case 'caught': [392, 330, 262].forEach((f, i) => tone(master, f, 'triangle', 0.25, 0.5, i * 0.18)); break;
   }
 }
 
 // ------------------------------------------------------------------ bodies
 interface Body { slot: number; real: boolean; x: number; y: number; z: number; yaw: number; speed: number; mesh: THREE.Group; body: THREE.Group; anim: Animator; tag: THREE.Sprite;
-  path: { x: number; z: number }[]; wait: number; fake: { s: Spot; t: number; tick: number } | null; off: [number, number]; stepT: number; stuck: number; px: number; pz: number; hoho: Hoho | null }
+  path: { x: number; z: number }[]; wait: number; fake: { s: Spot; beat: number; st: StepState } | null; off: [number, number]; stepT: number; stuck: number; px: number; pz: number; hoho: Hoho | null }
 const BOTS = 20;
 const bodies: Body[] = [];
 const input = new Input(canvas);
 const player = new Player(town);
 let realSlot = 0;
-let T = 0, meter = 0, outcome: '' | 'caught' | 'win' | 'timeout' = '', act: { s: Spot; t: number; tick: number } | null = null, starT = 0;
+let T = 0, meter = 0, outcome: '' | 'caught' | 'win' | 'timeout' = '';
 interface Ev { kind: string; x: number; y: number; z: number; loud: number; src: number }
 const events: Ev[] = [];
-function emit(kind: string, b: Body, loud: number) { events.push({ kind, x: b.x, y: b.y, z: b.z, loud, src: b.slot }); const d = Math.hypot(b.x - cam.position.x, b.z - cam.position.z); if (kind !== 'step' || d < (b.real ? 99 : 12)) play(kind, b.x, b.y, b.z, loud); }
+/** a sound event the kids hear (kind) and the sound it makes (sfx: a slip sounds like its own mission's slip) */
+function emit(kind: string, b: Body, loud: number, sfx = kind) { events.push({ kind, x: b.x, y: b.y, z: b.z, loud, src: b.slot }); const d = Math.hypot(b.x - cam.position.x, b.z - cam.position.z); if (kind !== 'step' || d < (b.real ? 99 : 12)) play(sfx, b.x, b.y, b.z, loud); }
 
 // ------------------------------------------------------------------ kids
 interface Kid { i: number; x: number; y: number; z: number; yaw: number; mesh: THREE.Group; anim: KidAnim; spd: number; path: { x: number; z: number }[]; susp: Map<number, number>; stun: number; cd: number;
@@ -272,7 +278,7 @@ function reset() {
   for (const b of balls) scene.remove(b.m);
   for (const c of carols) c.by.anim.setSinging(false);
   bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; carols.length = 0; notes.clear();
-  T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; act = null; starT = 0; $('msg').textContent = ''; $('tAgain').classList.remove('show');
+  T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); $('msg').textContent = ''; $('tAgain').classList.remove('show');
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
     const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe'); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);
@@ -301,16 +307,20 @@ function walkTo(o: { x: number; y: number; z: number; yaw: number; path: { x: nu
 function stepBot(b: Body, dt: number) {
   const c = carols.find((c) => inCarol(b, c));
   if (c) { b.speed = 0; b.yaw = Math.atan2(c.x - b.x, c.z - b.z); return; } // stop and sing along, facing the kid
-  if (b.fake) {
-    b.fake.t += dt; b.fake.tick -= dt; b.speed = 0;
-    if (b.fake.tick <= 0) { b.fake.tick = 1; emit(b.fake.s.kind, b, MIS[b.fake.s.kind].loud); }
-    if (b.fake.t >= MIS[b.fake.s.kind].sec) { b.fake = null; b.wait = R(0.5, 2); }
+  if (b.fake) { // a mission faked step by step at a person's pace, slipping now and then like one
+    const f = b.fake; b.speed = 0; f.beat -= dt;
+    if (f.beat <= 0) {
+      f.beat = R(...BOT_BEAT);
+      const r = stepResult(f.st, rand() >= BOT_SLIP), k = f.s.kind;
+      emit(r.sound === 'slip' ? 'slip' : k, b, r.loud, r.sound === 'slip' ? 'slip-' + k : k);
+      if (r.finished) { b.fake = null; b.wait = R(0.5, 2); }
+    }
     return;
   }
   if (b.path.length) {
     b.speed = walkTo(b, 2.3, dt);
     if (b.speed > 0) { b.stepT -= dt; if (b.stepT <= 0) { b.stepT = 0.6; emit('step', b, 0.12); } }
-    if (!b.path.length) { const s = botSpots.find((s) => Math.hypot(s.x - b.x, s.z - b.z) < 1.2); if (s && rand() < 0.8) b.fake = { s, t: 0, tick: 0 }; else b.wait = R(1, 4); }
+    if (!b.path.length) { const s = botSpots.find((s) => Math.hypot(s.x - b.x, s.z - b.z) < 1.2); if (s && rand() < 0.8) b.fake = { s, beat: R(...BOT_BEAT), st: { kind: s.kind, done: 0 } }; else b.wait = R(1, 4); }
     return;
   }
   b.speed = 0; b.wait -= dt;
@@ -379,6 +389,34 @@ function stepBalls(dt: number) {
   }
 }
 
+// ------------------------------------------------------------------ mission window
+// E (touch: the mission button) at a free spot opens that mission's minigame over the whole screen. Every step it
+// reports is a sound where my santa stands: the quiet work sound, or the loud slip. All steps done = meter (the star:
+// the win). Walking off keeps the steps for 20 s (the host keeps them per spot).
+const mg = new MinigameHost(W.close);
+let mgSpot: Spot | null = null, mgDoneAt = -1;
+mg.onClose = () => { mgSpot = null; mgDoneAt = -1; document.body.classList.remove('mg'); };
+/** the free mission spot my santa stands at, if any (the tree only once the meter is full) */
+function spotHere(): Spot | undefined {
+  const me = bodies[realSlot];
+  return spots.find((s) => s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < (s.kind === 'tree' ? 2 : 1.8) && Math.abs(s.y - me.y) < 1.5 && (s.kind !== 'tree' || meter >= 100));
+}
+function openMission() {
+  const s = spotHere(); if (!s || mg.isOpen || outcome) return false;
+  mgSpot = s; document.body.classList.add('mg'); if (document.pointerLockElement) document.exitPointerLock();
+  mg.open(s.kind, spots.indexOf(s), { renderer, step: (ok) => missionStep(s, ok) });
+  return true;
+}
+function missionStep(s: Spot, ok: boolean) {
+  const me = bodies[realSlot], k = s.kind;
+  if (!ok) { emit('slip', me, STEPS[k].slip, 'slip-' + k); return; }
+  emit(k === 'tree' ? 'tree' : k, me, STEPS[k].work);
+  if (!mg.finished) return;
+  if (k === 'tree') { outcome = 'win'; play('star', me.x, me.y + 3, me.z, 1); tree.starLit = true; tree.set({ lv: 6, n: 0, goal: 20 }, true); }
+  else { meter = Math.min(100, meter + PTS(k)); s.cool = 20; missionsDone++; }
+  mgDoneAt = T; // the window stays a moment so the last tick is seen
+}
+
 // ------------------------------------------------------------------ input extras
 const keys = new Set<string>(); let dbg = false; // G toggles the developer overlay (AI suspicion, slot tags); players never see it
 let touchAct = false; // touch: the 임무 button is held
@@ -390,25 +428,26 @@ $('carol').style.setProperty('--hit', JSON.stringify(W.beatHit)); $('carol').sty
 $('tJump').textContent = W.btn.jump; $('tAct').textContent = W.btn.act; $('tAgain').textContent = W.btn.again;
 input.button($('tJump'), 'jump', 'jumpHeld');
 {
-  const b = $('tAct'), on = (e: TouchEvent) => { e.preventDefault(); touchAct = true; b.classList.add('on'); if (!outcome) carolPress(); }, off = (e: TouchEvent) => { e.preventDefault(); touchAct = false; b.classList.remove('on'); };
+  const b = $('tAct'), on = (e: TouchEvent) => { e.preventDefault(); touchAct = true; b.classList.add('on'); if (!outcome && !carolPress()) openMission(); }, off = (e: TouchEvent) => { e.preventDefault(); touchAct = false; b.classList.remove('on'); };
   b.addEventListener('touchstart', on, { passive: false }); b.addEventListener('touchend', off); b.addEventListener('touchcancel', off);
   $('tAgain').addEventListener('touchstart', (e) => { e.preventDefault(); reset(); }, { passive: false });
 }
 addEventListener('keydown', (e) => {
   keys.add(e.code); audio();
-  if (e.code === 'KeyE' && !e.repeat && !outcome) carolPress();
+  if (e.code === 'KeyE' && !e.repeat && !outcome && !carolPress()) openMission();
   if (e.code === 'KeyG') dbg = !dbg;
   if (e.code === 'BracketLeft') TH = Math.max(0.5, TH - 0.2);
   if (e.code === 'BracketRight') TH += 0.2;
   if (e.code === 'KeyR') reset();
+  if (mg.isOpen && e.code !== 'KeyE' && e.code !== 'Escape') keys.delete(e.code); // the window owns the keys (E stays for the carol)
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-canvas.addEventListener('click', () => { audio(); input.lock(); });
+canvas.addEventListener('click', () => { audio(); if (!mg.isOpen) input.lock(); });
 
 // ------------------------------------------------------------------ carol beat bar (only when you are in a carol)
 const beatEls = [...$('carol').querySelectorAll<HTMLElement>('.beat')];
 function carolUi() {
-  const c = outcome ? undefined : myCarol(); $('carol').classList.toggle('show', !!c);
+  const c = outcome ? undefined : myCarol(); $('carol').classList.toggle('show', !!c); document.body.classList.toggle('carol', !!c);
   $('tAct').textContent = c ? W.btn.hoho : W.btn.act;
   if (!c) return;
   BEATS.forEach((d, i) => {
@@ -450,11 +489,9 @@ function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
   kidNear = kids.some((k) => Math.hypot(k.x - me.x, k.z - me.z) < 12);
   roofSpot = spots.find((s) => s.y > 0.5 && s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < 5 && me.y < s.y - 0.5);
   let html = '', icon = '';
-  if (outcome || myCarol()) html = ''; // the carol bar and the result take the screen
-  else if (spot) { icon = 'm-' + spot.kind; html = W.doing(MIS[spot.kind].name, loudWord(MIS[spot.kind].loud)); }
-  else if (starT > 0) { icon = 'm-star'; html = W.star; }
+  if (outcome || myCarol() || spot) html = ''; // the carol bar, the mission window and the result take the screen
   else if (meter >= 100) { icon = 'm-star'; html = W.meterFull(ACT()); }
-  else if (near) { icon = 'm-' + near.kind; html = `${W.near(ACT(), MIS[near.kind].name)} <small>${W.meta(loudWord(MIS[near.kind].loud), MIS[near.kind].pts)}</small>`; }
+  else if (near) { icon = 'm-' + near.kind; html = `${W.near(ACT(), MIS[near.kind].name)} <small>${W.meta(loudWord(STEPS[near.kind].work), PTS(near.kind))}</small>`; }
   else {
     if (tipOn && (tipOn.done() || (tipOn.sec && (tipT += dt) > tipOn.sec))) { seenTips.add(tipOn.id); localStorage.setItem('hunt-tips', JSON.stringify([...seenTips])); tipOn = null; }
     if (!tipOn) { tipOn = TIPS.find((t) => !seenTips.has(t.id) && t.show() && !t.done()) ?? null; tipT = 0; }
@@ -466,9 +503,24 @@ function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
 }
 
+// kids' boots: heard within 14 m; with the mission window open (no eyes on the town) they get louder as they come,
+// +0.5 dB a metre inside 10 m
+const kidStepT = new Map<Kid, number>();
+function kidSteps(dt: number) {
+  const me = bodies[realSlot];
+  for (const k of kids) {
+    if (k.spd < 0.5) continue;
+    const t = (kidStepT.get(k) ?? 0) - dt; if (t > 0) { kidStepT.set(k, t); continue; }
+    kidStepT.set(k, k.spd > 3.3 ? 0.36 : 0.44);
+    const d = Math.hypot(k.x - me.x, k.z - me.z); if (d > 14) continue;
+    const boost = mg.isOpen ? Math.pow(10, (0.5 * Math.max(0, 10 - d)) / 20) : 1;
+    play('kstep', k.x, k.y, k.z, Math.min(1, 0.35 * boost));
+  }
+}
+
 // ------------------------------------------------------------------ loop
 reset();
-(window as any).__h = { bodies, kids, spots, player, keys, get meter() { return meter; }, get T() { return T; } };
+(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, get meter() { return meter; }, get T() { return T; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
 function frame(now: number) {
@@ -480,22 +532,13 @@ function frame(now: number) {
   if (!outcome) {
     T += dt;
     // you
-    const holding = (keys.has('KeyE') || touchAct) && !myCarol(); // in a carol E is the ho-ho button
-    if (Math.abs(input.mx) + Math.abs(input.my) > 0) moved += dt;
-    player.step(dt, act ? 0 : input.mx, act ? 0 : input.my, input.yaw, input.sprint, pr.has('jump'));
+    const open = mg.isOpen; // the mission window holds my santa in place: no walking, no jumping
+    if (!open && Math.abs(input.mx) + Math.abs(input.my) > 0) moved += dt;
+    player.step(dt, open ? 0 : input.mx, open ? 0 : input.my, input.yaw, !open && input.sprint, !open && pr.has('jump'));
     me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw;
     for (const e of player.events) if (e.e === 'step') emit('step', me, 0.12 + e.loud * 0.25);
     player.events.length = 0;
-    const near = spots.find((s) => s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < 1.8 && Math.abs(s.y - me.y) < 1.5 && (s.kind !== 'tree' || meter < 100));
-    if (holding && near && (!act || act.s !== near)) act = { s: near, t: 0, tick: 0 };
-    if (!holding || !near) act = null;
-    if (act) {
-      act.t += dt; act.tick -= dt;
-      if (act.tick <= 0) { act.tick = 1; emit(act.s.kind, me, MIS[act.s.kind].loud); }
-      if (act.t >= MIS[act.s.kind].sec) { meter = Math.min(100, meter + MIS[act.s.kind].pts); act.s.cool = 20; act = null; missionsDone++; }
-    }
-    const atTree = meter >= 100 && holding && Math.hypot(treeSpot.x - me.x, treeSpot.z - me.z) < 2;
-    if (atTree) { starT += dt; if (Math.floor(starT) !== Math.floor(starT - dt)) emit('tree', me, 0.95); if (starT >= 5) { outcome = 'win'; play('star', me.x, me.y + 3, me.z, 1); tree.starLit = true; tree.set({ lv: 6, n: 0, goal: 20 }, true); } } else starT = 0;
+    if (open && mgDoneAt >= 0 && T - mgDoneAt > 0.6) mg.close();
     for (const s of spots) s.cool -= dt;
     for (const b of bodies) if (!b.real) stepBot(b, dt);
     for (const e of events) for (const k of kids) hear(k, e);
@@ -504,6 +547,7 @@ function frame(now: number) {
     stepCarols();
     stepBalls(dt);
     if (T >= 300 && !outcome) outcome = 'timeout';
+    if (outcome) mg.close();
     if (outcome) { $('msg').textContent = (outcome === 'caught' ? W.caught(Math.floor(T)) : outcome === 'win' ? W.win : W.timeout) + (input.touch ? '' : '\n' + W.againKey); $('tAgain').classList.add('show'); }
   }
   // visuals
@@ -526,9 +570,12 @@ function frame(now: number) {
     if (k.bubble) k.bubble.position.set(k.x, k.y + 1.8, k.z);
     const t = k.target >= 0 ? bodies[k.target] : null; k.ring.visible = dbg && !!t; if (t) k.ring.position.set(t.x, t.y + 0.05 + k.i * 0.02, t.z);
   }
-  const spot = act?.s; $('bar').style.display = act || starT > 0 ? 'block' : 'none';
-  ($('bar').firstElementChild as HTMLElement).style.width = (act ? act.t / MIS[act.s.kind].sec : starT / 5) * 100 + '%';
+  const spot = mgSpot ?? undefined;
   const near = spots.find((s) => s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < 1.8 && Math.abs(s.y - me.y) < 1.5);
+  // the window: frozen under a carol (the beat bar sits on top), frosted at the edges when a kid is within 6 m
+  const kidD = Math.min(...kids.map((k) => Math.hypot(k.x - me.x, k.z - me.z)));
+  mg.paused = !!myCarol(); mg.frost = Math.max(0, Math.min(1, (6 - kidD) / 3)); mg.update(dt);
+  kidSteps(dt);
   for (const s of spots) s.mark.visible = s.cool <= 0 && (s.kind !== 'tree' || meter >= 100);
   const left = Math.max(0, 300 - T);
   $('hud').textContent = W.hud(Math.floor(left / 60), String(Math.floor(left % 60)).padStart(2, '0'), meter);
@@ -543,6 +590,6 @@ function frame(now: number) {
   cam.position.lerp(camPos, 1 - Math.exp(-dt * 12)); cam.rotation.set(input.pitch, input.yaw + Math.PI, 0);
   if (ac) { const l = ac.listener; l.positionX.value = cam.position.x; l.positionY.value = cam.position.y; l.positionZ.value = cam.position.z; l.forwardX.value = fx; l.forwardY.value = 0; l.forwardZ.value = fz; }
   sky.update(T, cam); view.update(T, cam);
-  renderer.render(scene, cam);
+  if (!mg.isOpen) renderer.render(scene, cam); // the window covers the town (a 3D minigame draws its own scene)
 }
 requestAnimationFrame(frame);
