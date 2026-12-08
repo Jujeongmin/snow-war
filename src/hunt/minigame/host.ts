@@ -7,7 +7,8 @@ import type * as THREE from 'three';
 import type { MissionKind } from '../rules.ts';
 import { KEEP_SEC, STEPS, stepResult, type StepState } from '../missions.ts';
 
-export interface MgCtx { step(ok: boolean): void; renderer: THREE.WebGLRenderer }
+/** cue: a small sound for the santa's own ears only (a ratchet click), not heard by the kids */
+export interface MgCtx { step(ok: boolean): void; renderer: THREE.WebGLRenderer; cue?(name: string): void }
 export interface Minigame { readonly kind: MissionKind; mount(el: HTMLElement): void; resume(done: number): void; update(dt: number): void; resize(): void; dispose(): void }
 /** each minigame file registers its maker here */
 export const MAKERS: Partial<Record<MissionKind, (ctx: MgCtx) => Minigame>> = {};
@@ -21,6 +22,9 @@ const CSS = `
 #mg.show .board { animation: mgIn .22s cubic-bezier(.25,1.4,.5,1); transform-origin: 50% 60%; }
 @keyframes mgIn { from { transform: scale(.92) rotate(-1.2deg); opacity: 0; } }
 #mg .stage { position: absolute; inset: 0; }
+/* a 3D close-up draws into the game canvas under the board: see-through board, a kraft frame, the rest covered */
+#mg.three { background: transparent; }
+#mg.three .board { background: transparent; box-shadow: inset 0 0 0 9px #b8864f, inset 0 0 0 11px rgba(70,40,15,.55), inset 0 0 26px 12px rgba(20,14,8,.45), 0 0 0 100vmax #101a15; }
 #mg.paused .stage { pointer-events: none; filter: saturate(.6) brightness(.85); }
 #mg .close { position: absolute; right: 10px; top: 10px; width: 52px; height: 52px; border: 0; padding: 0; cursor: pointer; z-index: 2;
   background: url(/ui/town/felt-red.webp) center / contain no-repeat; filter: drop-shadow(0 3px 2px rgba(0,0,0,.4)); }
@@ -68,7 +72,7 @@ export class MinigameHost {
     this.held.delete(spotId);
     const state: StepState = { kind, done };
     // the minigame's step goes through the shared rule first, so done / finished are known when the page hears it
-    const inner: MgCtx = { renderer: ctx.renderer, step: (ok) => { if (this.paused || this.state !== state) return; stepResult(state, ok); ctx.step(ok); } };
+    const inner: MgCtx = { renderer: ctx.renderer, cue: (n) => { if (!this.paused && this.state === state) ctx.cue?.(n); }, step: (ok) => { if (this.paused || this.state !== state) return; stepResult(state, ok); ctx.step(ok); } };
     const make = MAKERS[kind] ?? placeholder(kind);
     this.state = state; this.spotId = spotId; this.game = make(inner);
     this.el.classList.add('show'); this.game.mount(this.stage); this.game.resume(done);
@@ -79,7 +83,7 @@ export class MinigameHost {
     if (this.state && !this.finished) this.held.set(this.spotId, { done: this.state.done, at: this.time });
     this.game.dispose(); this.stage.replaceChildren();
     this.game = null; this.state = null; this.spotId = -1; this.paused = false;
-    this.el.classList.remove('show', 'paused');
+    this.el.classList.remove('show', 'paused', 'three');
     this.onClose?.();
   }
 

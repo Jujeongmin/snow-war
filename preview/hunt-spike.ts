@@ -23,6 +23,7 @@ import { MinigameHost } from '../src/hunt/minigame/host.ts';
 import '../src/hunt/minigame/list.ts';
 import '../src/hunt/minigame/wrap.ts';
 import '../src/hunt/minigame/stocking.ts';
+import '../src/hunt/minigame/sleigh.ts';
 applyLang();
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -196,7 +197,9 @@ function play(kind: string, x: number, y: number, z: number, loud: number) {
     case 'stocking': noise(p, 260, 0.9, 0.34 * v, 0.16); tone(p, 120, 'sine', 0.12 * v, 0.14, 0, 80); break; // a soft thump into felt
     case 'slip-stocking': tone(p, 1700, 'sine', 0.22 * v, 0.16, 0, 2700); tone(p, 2400, 'sine', 0.12 * v, 0.1, 0.12, 1500); tone(p, 95, 'sine', 0.4 * v, 0.25, 0.32, 60); noise(p, 400, 0.8, 0.4 * v, 0.18, 0.32); noise(p, 300, 0.8, 0.2 * v, 0.12, 0.52); break; // a toy squeaks, then clunks on the hearth (and bounces)
     case 'chimney': for (let i = 0; i < 3; i++) noise(p, 450, 1, 0.35 * v, 0.18, i * 0.2); break;
-    case 'sleigh': for (let i = 0; i < 2; i++) { tone(p, 180, 'square', 0.2 * v, 0.12, i * 0.35); noise(p, 2500, 4, 0.25 * v, 0.15, i * 0.35); } for (let i = 0; i < 4; i++) tone(p, 2400 + Math.random() * 600, 'sine', 0.07 * v, 0.6, 0.1 + i * 0.04); break;
+    case 'tick-sleigh': noise(p, 4200, 9, 0.16 * v, 0.02); tone(p, 2100, 'square', 0.025 * v, 0.015); break; // one ratchet click under my hand
+    case 'sleigh': for (let i = 0; i < 4; i++) { noise(p, 4000, 9, 0.2 * v, 0.02, i * 0.06); tone(p, 2000, 'square', 0.03 * v, 0.015, i * 0.06); } tone(p, 210, 'triangle', 0.32 * v, 0.14, 0.26, 150); noise(p, 1400, 3, 0.2 * v, 0.06, 0.26); tone(p, 2900, 'sine', 0.05 * v, 0.35, 0.27); break; // ratchet, then the bolt seats with a clunk
+    case 'slip-sleigh': tone(p, 2650, 'sine', 0.24 * v, 0.7, 0, 2600); tone(p, 4100, 'sine', 0.1 * v, 0.4); tone(p, 6300, 'sine', 0.05 * v, 0.2); for (const [k, at] of [[1, 0.42], [0.6, 0.58], [0.4, 0.68], [0.25, 0.74]] as const) { tone(p, 1700 + Math.random() * 1400, 'sine', 0.14 * v * k, 0.12, at); noise(p, 3000, 2.5, 0.22 * v * k, 0.05, at); } break; // ping off the runner, then a clatter in the snow
     case 'reindeer': noise(p, 220, 0.8, 0.5 * v, 0.45); noise(p, 160, 0.7, 0.35 * v, 0.35, 0.5); break;
     case 'tree': for (let i = 0; i < 3; i++) tone(p, 1700 + Math.random() * 700, 'sine', 0.12 * v, 0.7, i * 0.15); break;
     case 'star': [523, 659, 784, 1047].forEach((f, i) => tone(p, f, 'sine', 0.2, 1.2, i * 0.08)); break;
@@ -408,7 +411,7 @@ function spotHere(): Spot | undefined {
 function openMission() {
   const s = spotHere(); if (!s || mg.isOpen || outcome) return false;
   mgSpot = s; document.body.classList.add('mg'); if (document.pointerLockElement) document.exitPointerLock();
-  mg.open(s.kind, spots.indexOf(s), { renderer, step: (ok) => missionStep(s, ok) });
+  mg.open(s.kind, spots.indexOf(s), { renderer, step: (ok) => missionStep(s, ok), cue: (n) => { const me = bodies[realSlot]; play(n, me.x, me.y, me.z, 0.2); } });
   return true;
 }
 function missionStep(s: Spot, ok: boolean) {

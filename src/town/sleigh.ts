@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 const felt = (c: number, sheen = 0.8) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.9, sheen, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.5, 0.45, 0.4) });
 const gold = new THREE.MeshStandardMaterial({ color: 0xd9a43a, metalness: 0.85, roughness: 0.3 });
+gold.userData.shared = true; // one gold for every sleigh and deer: whoever disposes a sleigh skips it
 
 /** a felt reindeer: deep chest and a white ruff, slim jointed legs, a long head with a soft muzzle, branching antlers,
  *  a red collar of bells and a saddle pad. Legs pivot at shoulder/hip and knee so it can gallop through the air. */
@@ -112,14 +113,15 @@ function glowTex() {
   x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return (_glow = new THREE.CanvasTexture(c));
 }
 
-export function sleighBody() {
+/** fine = close-up detail (round runners and posts, a smooth sack) for the mission close-up camera */
+export function sleighBody(fine = false) {
   const g = new THREE.Group();
   const red = felt(0xb3201c, 0.5), trim = gold, seat = felt(0x5a1414, 1);
   // side profile: a tub with a curled front and a high back
   const sh = new THREE.Shape();
   sh.moveTo(-1.05, 0.25); sh.lineTo(0.75, 0.25); sh.bezierCurveTo(1.15, 0.25, 1.3, 0.7, 1.05, 0.95); sh.bezierCurveTo(0.9, 1.1, 0.7, 0.95, 0.85, 0.82);
   sh.bezierCurveTo(0.6, 0.6, 0.2, 0.6, -0.4, 0.75); sh.bezierCurveTo(-0.8, 0.9, -1.0, 1.25, -1.15, 1.2); sh.bezierCurveTo(-1.3, 1.1, -1.15, 0.5, -1.05, 0.25);
-  const side = new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2, curveSegments: 16 });
+  const side = new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: fine ? 5 : 2, curveSegments: fine ? 40 : 16 });
   for (const s of [-1, 1]) { const m = new THREE.Mesh(side, red); m.rotation.y = -Math.PI / 2; m.position.x = s * 0.55 + (s < 0 ? 0 : -0.1); m.position.x = s > 0 ? 0.55 : -0.45; g.add(m); }
   const floor = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.12, 1.9), red); floor.position.set(0, 0.32, -0.1); g.add(floor);
   const back = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.8, 0.12), red); back.position.set(0, 0.75, -1.0); back.rotation.x = 0.2; g.add(back);
@@ -127,11 +129,11 @@ export function sleighBody() {
   // runners: gold tubes curling up at the front
   for (const s of [-1, 1]) {
     const c = new THREE.CatmullRomCurve3([new THREE.Vector3(s * 0.5, 0.0, -1.2), new THREE.Vector3(s * 0.5, -0.05, 0.4), new THREE.Vector3(s * 0.5, 0.05, 1.2), new THREE.Vector3(s * 0.5, 0.45, 1.45), new THREE.Vector3(s * 0.5, 0.65, 1.2)]);
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 30, 0.035, 8), trim));
-    for (const z of [-0.8, 0.0, 0.7]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 6), trim); post.position.set(s * 0.5, 0.15, z); g.add(post); }
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(c, fine ? 90 : 30, 0.035, fine ? 24 : 8), trim));
+    for (const z of [-0.8, 0.0, 0.7]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, fine ? 20 : 6), trim); post.position.set(s * 0.5, 0.15, z); g.add(post); }
   }
   // the sack of presents behind the seat
-  const sack = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), felt(0x7a5232)); sack.scale.set(1, 1.1, 0.9); sack.position.set(0, 0.85, -0.95); g.add(sack);
+  const sack = new THREE.Mesh(new THREE.SphereGeometry(0.42, fine ? 40 : 14, fine ? 28 : 10), felt(0x7a5232)); sack.scale.set(1, 1.1, 0.9); sack.position.set(0, 0.85, -0.95); g.add(sack);
   const cols = [0x2f7d3a, 0x2a5aa8, 0xd9a43a, 0xc8312b];
   for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.28), felt(cols[k])); b.position.set(-0.3 + k * 0.2, 1.15 + (k % 2) * 0.12, -1.0); b.rotation.set(0.2 * k, 0.6 * k, 0.1); g.add(b); }
   mergeRigid(g);
