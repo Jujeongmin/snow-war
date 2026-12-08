@@ -1,11 +1,12 @@
 // Kid tools, judged with the answer (server / host side): snowballs point at a santa, bell traps ring only for a real
 // santa, and a carol makes every bot santa sing along on the beat while a real santa has to press in time.
-import { CAROL_COOLDOWN, CAROL_RADIUS, SNOWBALLS, TRAPS_PER_KID, WRONG_HIT_COOLDOWN } from './rules.ts';
+import { CAROL_COOLDOWN, CAROL_RADIUS, SNOWBALLS, THROW_RANGE, TRAPS_PER_KID, WRONG_HIT_COOLDOWN } from './rules.ts';
+export { THROW_RANGE };
 import { jail, pileSpot } from './jail.ts';
 import type { Round } from './round.ts';
 
 export interface Kid { id: number; x: number; z: number; balls: number; cooldown: number; traps: number; carolCd: number; human: boolean }
-export const THROW_RANGE = 12, PILE_RADIUS = 2.5, TRAP_RADIUS = 1.2, BEAT_SLACK = 0.15;
+export const PILE_RADIUS = 2.5, TRAP_RADIUS = 1.2, BEAT_SLACK = 0.15;
 export type HitResult = 'caught' | 'bot' | 'ignored';
 
 export function newKid(id: number, x: number, z: number, human: boolean): Kid {

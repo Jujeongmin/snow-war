@@ -7,7 +7,7 @@ import type { SoundEvent } from './sound.ts';
 import { stepRescue } from './jail.ts';
 import { floorAt, rng, type House, type Town } from '../town/world.ts';
 
-export interface Body { slot: number; x: number; z: number; y: number; yaw: number; moving: boolean; busy: MissionKind | null; jailed: boolean }
+export interface Body { slot: number; x: number; z: number; y: number; yaw: number; moving: boolean; running: boolean; busy: MissionKind | null; jailed: boolean }
 export interface MissionSpot { id: number; kind: MissionKind; x: number; z: number; y: number; house: number | -1 }
 /** act = the mission / rescue / star button is held */
 export interface SantaInput { mx: number; mz: number; run: boolean; act: boolean }
@@ -49,7 +49,7 @@ export class Round {
     this.santaSlots.push(...slots.slice(0, humanSantas).sort((a, b) => a - b));
     for (let s = 0; s < n; s++) {
       const p = this.pick(this.doors);
-      this.bodies.push({ slot: s, x: p.x + this.r(-2, 2), z: p.z + this.r(-2, 2), y: 0, yaw: this.rand() * Math.PI * 2, moving: false, busy: null, jailed: false });
+      this.bodies.push({ slot: s, x: p.x + this.r(-2, 2), z: p.z + this.r(-2, 2), y: 0, yaw: this.rand() * Math.PI * 2, moving: false, running: false, busy: null, jailed: false });
       this.stepT.set(s, this.rand() * STEP_EVERY);
       if (!this.isSanta(s)) this.mind.set(s, { to: null, rest: this.r(0, 3), fake: null });
     }
@@ -70,6 +70,7 @@ export class Round {
     if (this.time >= ROUND_SEC) { this.outcome = 'kids'; return; }
     if (this.santasIn.every((n) => this.bodies[n].jailed)) { this.outcome = 'kids'; return; } // every real santa caught
     for (const b of this.bodies) {
+      b.running = false;
       if (b.jailed || this.gone.has(b.slot)) { b.moving = false; continue; }
       if (this.isSanta(b.slot)) this.stepSanta(b, santa.get(b.slot) ?? { mx: 0, mz: 0, run: false, act: false }, dt);
       else this.stepBot(b, dt);
@@ -104,6 +105,7 @@ export class Round {
     const l = Math.hypot(inp.mx, inp.mz);
     if (l < 0.05) { b.moving = false; return; }
     const sp = inp.run ? RUN : WALK;
+    b.running = inp.run;
     b.x += (inp.mx / l) * sp * dt; b.z += (inp.mz / l) * sp * dt; b.yaw = Math.atan2(inp.mx, inp.mz);
     this.walkSound(b, dt, inp.run);
   }

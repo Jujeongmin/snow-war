@@ -3,7 +3,7 @@
 
 export const ROUND_SEC = 300, BOTS = 20, MATCH_WAIT_SEC = 20;
 export const SNOWBALLS = 3, TRAPS_PER_KID = 2, WRONG_HIT_COOLDOWN = 3, CAROL_COOLDOWN = 30, CAROL_RADIUS = 10;
-export const RESCUE_SEC = 3, STAR_SEC = 5, METER_GOAL = 100;
+export const RESCUE_SEC = 3, STAR_SEC = 5, METER_GOAL = 100, THROW_RANGE = 12;
 
 export type MissionKind = 'list' | 'wrap' | 'stocking' | 'chimney' | 'sleigh' | 'reindeer' | 'tree';
 /** sec = seconds held in place, loud = 0..1 how far the sound carries, points = toward the shared meter */

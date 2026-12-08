@@ -2,9 +2,12 @@
 // answer-free view and the AI kid. (ONLY=<part of a name>: just the tests whose name has it)
 import assert from 'node:assert/strict';
 import { BOTS, CAROL_COOLDOWN, CAROL_RADIUS, METER_GOAL, MISSIONS, RESCUE_SEC, ROUND_SEC, SNOWBALLS, STAR_SEC, TRAPS_PER_KID, WRONG_HIT_COOLDOWN, kidSlots, santaCount } from '../src/hunt/rules.ts';
-import { checkTraps, judgeCarol, placeTrap, refill, startCarol, throwAt, tickKid, type Kid, type Trap } from '../src/hunt/tools.ts';
+import { checkTraps, judgeCarol, newKid, placeTrap, refill, startCarol, throwAt, tickKid, type Carol, type Kid, type Trap } from '../src/hunt/tools.ts';
 import { jail, jailSpot, pileSpot } from '../src/hunt/jail.ts';
-import { hear } from '../src/hunt/sound.ts';
+import { hear, type Clue } from '../src/hunt/sound.ts';
+import { viewOf, type PublicView, type SeenBody } from '../src/hunt/view.ts';
+import { KNOBS, KidBrain } from '../src/hunt/kid.ts';
+import { readFileSync } from 'node:fs';
 import { Round } from '../src/hunt/round.ts';
 import { makeTown, rng } from '../src/town/world.ts';
 
@@ -177,6 +180,71 @@ test('last free santa caught mid-rescue ends the round', () => {
   jail(r, a); putAt(r, b, { x: j.x + 1, z: j.z });
   actAt(r, b, 1); jail(r, b); r.step(1 / 30, new Map([[b, { mx: 0, mz: 0, run: false, act: true }]]));
   assert.equal(r.outcome, 'kids'); assert.ok(r.bodies[a].jailed);
+});
+
+// ------------------------------------------------------------------ Task 6: answer-free view and the AI kid
+test('kid module never sees the answer', () => {
+  const src = readFileSync('src/hunt/kid.ts', 'utf8');
+  assert.ok(!/from '\.\/round\.ts'|santaSlots|isSanta|from '\.\/jail\.ts'/.test(src));
+  const imports = [...src.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+  for (const i of imports) assert.ok(['./view.ts', './sound.ts', './rules.ts', './tools.ts'].includes(i), i);
+});
+test('the public view has no answer in it', () => {
+  const r = new Round(town, 1, 14); const v = viewOf(r, []);
+  assert.equal(v.bodies.length, r.bodies.length);
+  for (const b of v.bodies) assert.deepEqual(Object.keys(b).sort(), ['busy', 'jailed', 'moving', 'running', 'slot', 'x', 'z']);
+});
+
+type Plan = 'silent' | 'careless';
+/** one round: 3 AI kids against a scripted santa. Small loop kept in the test (the balance tool has its own) */
+function play(seed: number, plan: Plan, level: 'easy' | 'normal' | 'hard' = 'normal', sec = ROUND_SEC) {
+  const r = new Round(town, 1, seed), s = r.santaSlots[0], rand = rng(seed * 7 + 1), p = pileSpot(town);
+  const kids = [0, 1, 2].map((i) => { const k = newKid(i, p.x + i * 2 - 2, p.z + 4, false); return { k, brain: new KidBrain(k, KNOBS[level], seed * 13 + i) }; });
+  const traps: Trap[] = []; const carols: { c: Carol }[] = []; let carolOff: number[] = [];
+  const loud = (['sleigh', 'reindeer', 'tree'] as const).flatMap((k) => r.spots.filter((sp) => sp.kind === k));
+  let goal = loud[0], dt = 1 / 10;
+  for (let t = 0; t < sec && !r.outcome; t += dt) {
+    const me = r.bodies[s]; let inp = { mx: 0, mz: 0, run: false, act: false };
+    if (plan === 'careless' && !me.jailed) {
+      if ((r.cool.get(goal.id) ?? 0) > 0) goal = loud[Math.floor(rand() * loud.length)];
+      const dx = goal.x - me.x, dz = goal.z - me.z;
+      inp = Math.hypot(dx, dz) > 1 ? { mx: dx, mz: dz, run: true, act: false } : { mx: 0, mz: 0, run: false, act: true };
+    }
+    r.step(dt, new Map([[s, inp]]));
+    checkTraps(r, traps);
+    // carols end 3 s after they start; a silent santa sings along perfectly, a careless one never does
+    for (let i = carols.length - 1; i >= 0; i--) if (r.time > carols[i].c.t + 3) {
+      const c = carols[i].c; carolOff = judgeCarol(r, c, new Map(plan === 'silent' ? [[s, c.beats]] : [])); carols.splice(i, 1);
+    }
+    const view = viewOf(r, carolOff); carolOff = [];
+    for (const { k, brain } of kids) {
+      tickKid(k, dt);
+      const clues = r.sounds.map((e) => hear(k.x, k.z, e, rand)).filter((c): c is Clue => !!c);
+      const it = brain.think(dt, view, clues);
+      if (it.kind === 'walk') { const dx = it.x - k.x, dz = it.z - k.z, l = Math.hypot(dx, dz); if (l > 0.1) { const m = Math.min(l, 3 * dt) / l; k.x += dx * m; k.z += dz * m; } }
+      else if (it.kind === 'throw') throwAt(r, k, it.slot);
+      else if (it.kind === 'carol') { const c = startCarol(r, k); if (c) carols.push({ c }); }
+      else if (it.kind === 'trap') placeTrap(r, k, traps);
+      else if (it.kind === 'refill') { const dx = p.x - k.x, dz = p.z - k.z, l = Math.hypot(dx, dz); if (l > 1) { k.x += dx / l * 3 * dt; k.z += dz / l * 3 * dt; } refill(r, k); }
+    }
+  }
+  return r.outcome === 'kids' && r.bodies[s].jailed;
+}
+const rate = (plan: Plan, n = 50, level: 'easy' | 'normal' | 'hard' = 'normal') => { let c = 0; for (let i = 0; i < n; i++) if (play(100 + i, plan, level)) c++; return c / n; };
+test('kid AI cannot find a silent santa', () => {
+  const v = rate('silent'); console.log('   silent santa caught', v); assert.ok(v <= 0.25);
+});
+test('kid AI catches a careless santa', () => {
+  const v = rate('careless'); console.log('   careless santa caught', v); assert.ok(v >= 0.6);
+});
+test('overlapping sounds split suspicion', () => {
+  const body = (slot: number, x: number, z: number): SeenBody => ({ slot, x, z, moving: false, running: false, busy: false, jailed: false });
+  const view: PublicView = { time: 0, meter: 0, carolOffSlots: [], bodies: [body(0, 0, 0), body(1, 0.5, 0), body(2, -0.5, 0), body(3, 0, 0.5), body(4, 0, -0.5), body(5, 40, 40)] };
+  const b = new KidBrain(newKid(0, 20, 20, false), KNOBS.normal, 1);
+  b.think(0, view, [{ kind: 'sleigh', x: 0, z: 0, err: 2, t: 0 }, { kind: 'sleigh', x: 40, z: 40, err: 2, t: 0 }]);
+  const crowd = [0, 1, 2, 3, 4].map((s) => b.suspicion.get(s) ?? 0);
+  for (const c of crowd) assert.ok(Math.abs(c - MISSIONS.sleigh.loud / 5) < 0.01, String(c));
+  assert.ok(Math.abs((b.suspicion.get(5) ?? 0) - MISSIONS.sleigh.loud) < 0.01);
 });
 
 console.log(`\n${pass} passed`);
