@@ -542,7 +542,7 @@ function centreInk(el: HTMLElement) {
   const cs = getComputedStyle(el); inkCtx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   const m = inkCtx.measureText(el.textContent ?? ''), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize);
   const base = (lh - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent; // baseline, from the box top
-  const cx = (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, cy = base - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+  const cx = parseFloat(cs.paddingLeft) + (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, cy = parseFloat(cs.paddingTop) + base - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2; // (a tag's padding moves its letters in)
   el.style.transform = `translate(${-cx.toFixed(2)}px, ${-cy.toFixed(2)}px)`;
 }
 const hudEl = $('hud'), clockEl = hudEl.querySelector('.clock') as HTMLElement, clockTxt = clockEl.firstElementChild as HTMLElement;
@@ -559,7 +559,7 @@ function hudShow(left: number) {
 
 // ------------------------------------------------------------------ loop
 reset();
-(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, get T() { return T; } };
+(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
 function frame(now: number) {

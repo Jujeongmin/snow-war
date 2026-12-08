@@ -17,7 +17,7 @@
     #hud .clock.low span { color: #b8221a; animation: tickLow 1s steps(1) infinite; } @keyframes tickLow { 50% { scale: 1.12; } }
     #hud .meter { position: relative; width: 190px; aspect-ratio: 960 / 317; background: url(/ui/hunt/hud-meter.webp) center / 100% 100% no-repeat; }
     #hud .meter i { position: absolute; left: 19.8%; top: 31.2%; height: 40.1%; width: 0; max-width: 68.5%; border-radius: 999px; background: url(/ui/hunt/hud-meter-fill.webp) left center / auto 100% repeat-x; transition: width .6s cubic-bezier(.3,1.4,.5,1); box-shadow: inset 0 -2px 3px rgba(60,20,10,.35); }
-    #hud .meter span { position: absolute; left: 54%; top: 51.2%; color: #5a2d14; font-size: 17px; line-height: 1; text-shadow: 0 0 2px #fff8e6, 0 0 4px #fff8e6, 0 0 6px #fff8e6; white-space: nowrap; }
+    #hud .meter span { position: absolute; left: 76%; top: 51.2%; z-index: 1; padding: 3px 7px; border-radius: 999px; background: #fff4dc; box-shadow: 0 1px 0 #b8864f, inset 0 0 0 1px rgba(120,70,30,.25); color: #5a2d14; font-size: 15px; line-height: 1; white-space: nowrap; } /* a cream felt tag, readable over the presents */
     #dbg { position: fixed; right: 12px; top: 12px; color: #cfe; font: 12px monospace; background: rgba(0,0,0,.55); padding: 8px 10px; border-radius: 6px; pointer-events: none; white-space: pre; }
     /* the end card: a stitched felt sheet with a ribbon banner, the picture of how it ended, one line, and the felt
        again button. Banner words sit on the ribbon's front band (measured: 40% down the picture) */
