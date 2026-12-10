@@ -181,14 +181,26 @@ let ac: AudioContext | null = null; let master: GainNode;
 /** everything but the freeze sounds and my own goes through town: ducked to 25% while I am frozen (only the wind is left) */
 let townBus: GainNode;
 let noiseBuf: AudioBuffer;
-/** VARCO samples: the whistle, the release peeps, a boot in snow */
-const SAMPLES = ['whistle', 'whistle-end', 'crunch'] as const;
-const sampleBuf: Partial<Record<(typeof SAMPLES)[number], AudioBuffer>> = {};
+/** VARCO samples: the whistle, the release peeps, a boot in snow, and each mission's work and slip sound.
+ *  A sound is played by its kind: 'wrap' plays wrap-work, 'slip-wrap' plays wrap-slip. Until a file is in (or if it
+ *  fails to load) the synth below plays instead */
+const KINDS = ['list', 'wrap', 'stocking', 'chimney', 'sleigh', 'reindeer', 'tree'] as const;
+const SAMPLES = ['whistle', 'whistle-end', 'crunch', ...KINDS.flatMap((k) => [`${k}-work`, `${k}-slip`])];
+const sampleOf = (kind: string) => kind.startsWith('slip-') ? kind.slice(5) + '-slip' : (KINDS as readonly string[]).includes(kind) ? kind + '-work' : kind;
+/** the files are all cut to the same peak: a work sound sits well under a slip */
+const sampleGain = (name: string) => name.endsWith('-work') ? 0.45 : 1;
+const sampleBuf: Record<string, AudioBuffer> = {};
+/** made and woken on any gesture (iOS: touchend and click count, touchstart may not; after a call or alarm the
+ *  context is 'interrupted', not 'suspended', so anything but running is resumed) */
 function audio() {
-  if (ac) return; ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination); townBus = ac.createGain(); townBus.connect(master);
+  if (ac) { if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); return; }
+  try { (navigator as unknown as { audioSession?: { type: string } }).audioSession!.type = 'playback'; } catch { /* not Safari 16.4+ */ }
+  ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination); townBus = ac.createGain(); townBus.connect(master);
   for (const n of SAMPLES) fetch(`/sfx/hunt/${n}.ogg`).then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => { sampleBuf[n] = b; }).catch(() => {});
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
+for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, audio, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend().catch(() => {}); else ac.resume().catch(() => {}); });
 function panner(x: number, y: number, z: number, out: AudioNode) { const p = ac!.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 3; p.rolloffFactor = 1.2; p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; p.connect(out); return p; }
 function noise(dest: AudioNode, f: number, q: number, vol: number, dur: number, at = 0) { const c = ac!, s = c.createBufferSource(); s.buffer = noiseBuf; const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); s.connect(fl); fl.connect(g); g.connect(dest); const t = c.currentTime + at; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05); }
 function tone(dest: AudioNode, f: number, type: OscillatorType, vol: number, dur: number, at = 0, f2?: number) { const c = ac!, o = c.createOscillator(); o.type = type; const t = c.currentTime + at; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur); const g = c.createGain(); o.connect(g); g.connect(dest); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.05); }
@@ -197,8 +209,9 @@ function tone(dest: AudioNode, f: number, type: OscillatorType, vol: number, dur
 const sfxCount: Record<string, number> = {};
 function play(kind: string, x: number, y: number, z: number, loud: number, own = false) {
   sfxCount[kind] = (sfxCount[kind] ?? 0) + 1;
-  if (!ac) return; const sample = sampleBuf[kind as (typeof SAMPLES)[number]], p = panner(x, y + 1, z, own || sample ? master : townBus), v = 0.25 + loud * 0.75;
-  if (sample) { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = sample; g.gain.value = v; s.connect(g); g.connect(p); s.start(); return; }
+  if (!ac) return; const name = sampleOf(kind), sample = sampleBuf[name], freeze = name === 'whistle' || name === 'whistle-end' || name === 'crunch';
+  const p = panner(x, y + 1, z, own || freeze ? master : townBus), v = 0.25 + loud * 0.75;
+  if (sample) { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = sample; g.gain.value = v * sampleGain(name); s.connect(g); g.connect(p); s.onended = () => { s.disconnect(); g.disconnect(); p.disconnect(); }; s.start(); return; }
   switch (kind) {
     case 'step': noise(p, 900, 1.2, 0.12 * v, 0.08); break;
     case 'list': noise(p, 4200, 4, 0.16 * v, 0.05); noise(p, 2600, 3, 0.14 * v, 0.09, 0.07); break; // a pen tick
@@ -559,7 +572,7 @@ function hudShow(left: number) {
 
 // ------------------------------------------------------------------ loop
 reset();
-(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
+(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort() }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
 function frame(now: number) {

@@ -29,17 +29,16 @@
 </head>
 <body>
   <header>
-    <h1>"얼음!" 호루라기 소리 확인</h1>
-    <p>VARCO로 만든 소리예요. 땡(삑삑)은 얼음 호루라기와 같은 호루라기로 다시 만들었고, 뽀드득은 후보 2개를 새로 뽑았어요. 생성된 소리가 요청보다 길어서, 파형 위를 <b>드래그하면 쓸 구간</b>을 고를 수 있어요. 고르지 않으면 제가 자동으로 고른 구간이 쓰여요.</p>
+    <h1>임무 소리 확인 (작업 / 실수)</h1>
+    <p>VARCO로 새로 만든 임무 소리 14개예요. 임무마다 <b>작업 소리</b>(단계 성공, 작게)와 <b>실수 소리</b>(크게, 꼬마가 멀리서도 들어요)가 있어요. 생성된 소리가 요청보다 길어서 제가 쓸 구간을 골라 두었어요(노란 칸). 파형 위를 <b>드래그하면 구간</b>을 바꿀 수 있어요. 지금 게임에는 노란 칸 그대로 들어가 있어요.</p>
     <p>각 소리에 <b>좋음 / 다시 만들기</b>를 누르고 하고 싶은 말을 적은 뒤, 맨 아래 <b>결과 복사</b>를 눌러 채팅에 붙여 주세요.</p>
   </header>
   <main id="list"></main>
   <main>
     <div class="scene">
       <h2>게임처럼 듣기</h2>
-      <p class="use">마을 바람 소리가 깔린 채로 꼬마가 호루라기를 불어요. 마을 소리가 확 줄고, 2.5초 뒤 "삑삑" 땡. 두 번째 버튼은 얼음 중에 내가 한 발 움직여서 "뽀드득"이 들리는 경우예요.</p>
-      <div class="row"><button class="go" id="sceneOk">▶ 가만히 있은 얼음</button><button id="sceneMiss">▶ 움직인 얼음</button></div>
-    </div>
+      <p class="use">임무를 고르면 작업 소리 두 번(게임 크기) 뒤에 실수 소리가 나요. 크기 차이가 괜찮은지 들어 보세요.</p>
+      <div class="row" id="scenes"></div>
     </div>
     <div class="scene">
       <h2>결과</h2>
@@ -48,21 +47,22 @@
     </div>
   </main>
   <script type="module">
-    const SOUNDS = [
-      { id: 'whistle', name: '얼음 호루라기 "삑—!"', use: '꼬마가 호루라기를 불 때. 반경 안 모두 얼음.', auto: null },
-      { id: 'whistle-end', name: '땡 "삑삑!"', use: '얼음이 풀릴 때(2~3초 뒤). 짧은 삑 두 번.', auto: null },
-      { id: 'crunch', name: '뽀드득 (새로 A: 눈 뭉치는 소리 "뽀-드득")', use: '얼음 중에 내가 움직이면 내 발밑에서. 낮은 쿵 소리 없이 눈 알갱이가 자글자글 눌리는 소리 두 번.', auto: null },
-      { id: 'crunch-b', name: '뽀드득 (새로 B: 눈 밟는 발소리)', use: '같은 자리 두 번째 후보. 눈 위 발걸음 한 번, 조금 더 묵직해요.', auto: null },
-    ];
+    const M = [['list', '착한 아이 명단', '이름에 체크하는 펜 소리', '두루마리가 촤르륵 풀려 바닥에 떨어짐', [0, 0.35], [0.1, 2.85]],
+      ['wrap', '선물 포장', '가위 싹둑', '포장지 찌익 찢어짐', [0, 1.05], [0, 1.5]],
+      ['stocking', '양말 채우기', '선물이 양말에 폭 들어감', '장난감이 떨어져 삑·쿵', [0, 0.5], [0.05, 1.9]],
+      ['chimney', '굴뚝 점검', '솔로 그을음 문지르기', '그을음 덩어리가 굴뚝 속으로 우르르', [0, 1.05], [0.05, 3.4]],
+      ['sleigh', '썰매 정비', '라쳇 딸깍딸깍 후 볼트 쿵', '볼트가 끼익 튀어 쇠 위에 땡그랑', [0, 1.25], [1.35, 4.6]],
+      ['reindeer', '순록 돌보기', '털 빗질 쓱쓱 + 만족한 콧김', '순록 푸르르 콧바람 + 발 구르기', [0.3, 2.45], [0, 3]],
+      ['tree', '별 달기', '별이 딸깍 꽂히고 반짝', '별이 미끄러져 장식이 와장창', [0, 0.6], [0.05, 3.7]]];
+    const SOUNDS = M.flatMap(([k, n, w, sl, aw, as]) => [
+      { id: `${k}-work`, name: `${n} · 작업`, use: w, auto: aw }, { id: `${k}-slip`, name: `${n} · 실수`, use: sl, auto: as }]);
     const ac = new AudioContext();
     // every sound is played at the same peak level, so a quiet generation is not judged by its volume
     const peak = (id, a, b) => { const d = buf[id].getChannelData(0), r = buf[id].sampleRate; let m = 1e-4; for (let i = Math.floor(a * r); i < Math.min(d.length, b * r); i++) m = Math.max(m, Math.abs(d[i])); return m; };
-    const state = JSON.parse(localStorage.getItem('sound-check') || '{}');
-    const save = () => { localStorage.setItem('sound-check', JSON.stringify(state)); report(); };
+    const state = JSON.parse(localStorage.getItem('sound-check-missions') || '{}');
+    const save = () => { localStorage.setItem('sound-check-missions', JSON.stringify(state)); report(); };
     const buf = {};
-    await Promise.all(SOUNDS.map(async (s) => { buf[s.id] = await ac.decodeAudioData(await (await fetch(`/sfx/hunt/${s.id}.ogg`)).arrayBuffer()); }));
-    // the files are already trimmed: the whole clip
-    for (const s of SOUNDS) if (!s.auto) s.auto = [0, buf[s.id].duration];
+    await Promise.all(SOUNDS.map(async (s) => { buf[s.id] = await ac.decodeAudioData(await (await fetch(`/sfx/hunt/raw/${s.id}.ogg`)).arrayBuffer()); }));
     const trim = (s) => state[s.id]?.trim ?? s.auto;
     function play(id, at = 0, gain = 1, rate = 1) {
       const s = SOUNDS.find((x) => x.id === id), [a, b] = trim(s), src = ac.createBufferSource(), g = ac.createGain();
@@ -102,21 +102,8 @@
       ta.value = state[s.id]?.note ?? ''; ta.oninput = () => { (state[s.id] ??= {}).note = ta.value; save(); };
       addEventListener('resize', draw); draw();
     }
-    // town ambience stand-in: soft filtered wind noise on its own bus, ducked to 25% while frozen
-    const amb = ac.createGain(); amb.gain.value = 0; amb.connect(ac.destination);
-    { const n = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      const src = ac.createBufferSource(), f = ac.createBiquadFilter(); src.buffer = n; src.loop = true; f.type = 'lowpass'; f.frequency.value = 500; src.connect(f); f.connect(amb); src.start(); }
-    const ramp = (v, at, d = 0.25) => { const t = ac.currentTime + at; amb.gain.setValueAtTime(amb.gain.value, t); amb.gain.linearRampToValueAtTime(v, t + d); };
-    function scene(miss) {
-      amb.gain.cancelScheduledValues(ac.currentTime); ramp(0.35, 0, 0.3);
-      play('whistle', 1, 1);
-      ramp(0.35 * 0.25, 1.4);
-      if (miss) play(state['crunch-b']?.verdict === 'ok' && state.crunch?.verdict !== 'ok' ? 'crunch-b' : 'crunch', 1 + 1.4, 0.9);
-      play('whistle-end', 1 + 2.5, 0.9);
-      ramp(0.35, 1 + 2.6, 0.4); ramp(0, 6, 0.6);
-    }
-    document.getElementById('sceneOk').onclick = () => scene(false);
-    document.getElementById('sceneMiss').onclick = () => scene(true);
+    const sc = document.getElementById('scenes');
+    for (const [k, n] of M) { const b = document.createElement('button'); b.textContent = '▶ ' + n; b.onclick = () => { play(`${k}-work`, 0, 0.45); play(`${k}-work`, 1.3, 0.45); play(`${k}-slip`, 2.8, 1); }; sc.append(b); }
     function report() {
       document.getElementById('out').textContent = '소리 확인 결과\n' + SOUNDS.map((s) => {
         const v = state[s.id] ?? {}, [a, b] = trim(s);
