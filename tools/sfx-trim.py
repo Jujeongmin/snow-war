@@ -12,6 +12,7 @@ CUTS = {
     'sleigh-work': (0.00, 1.25), 'sleigh-slip': (4.12, 4.71),
     'reindeer-work': (0.30, 2.45), 'reindeer-slip': (0.00, 3.00),
     'tree-work': (0.00, 0.60), 'tree-slip': (1.91, 3.99),
+    'bells-far': (0.20, 7.50), 'bells-near': (0.10, 4.30),  # town: now and then, far off
 }
 SR = 44100
 

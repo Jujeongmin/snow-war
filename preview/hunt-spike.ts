@@ -133,8 +133,11 @@ function addSpot(kind: MK, x: number, z: number, y?: number) {
   ring.position.y = 0.06; g.add(ring); const lab = labelSprite(MIS[kind].name); lab.position.y = 2.4; g.add(lab); g.position.set(x, yy, z); scene.add(g);
   spots.push({ kind, x, y: yy, z, ground, cool: 0, mark: g });
 }
+/** houses with a fire lit inside (the stocking and chimney houses): heard muffled through the wall up close */
+const hearths: { x: number; z: number }[] = [];
 {
   const hs = inner.filter((h) => { const d = doorOf(h); return !blocked(d.x, d.z, 0); });
+  for (const i of [1, 4, 5, 6]) if (hs[i]) hearths.push({ x: hs[i].cx, z: hs[i].cz });
   let d = doorOf(hs[0]); addSpot('list', d.x, d.z);
   d = doorOf(hs[1]); addSpot('stocking', d.x, d.z);
   d = doorOf(hs[2]); addSpot('wrap', d.x, d.z);
@@ -185,7 +188,7 @@ let noiseBuf: AudioBuffer;
  *  A sound is played by its kind: 'wrap' plays wrap-work, 'slip-wrap' plays wrap-slip. Until a file is in (or if it
  *  fails to load) the synth below plays instead */
 const KINDS = ['list', 'wrap', 'stocking', 'chimney', 'sleigh', 'reindeer', 'tree'] as const;
-const SAMPLES = ['whistle', 'whistle-end', 'crunch', ...KINDS.flatMap((k) => [`${k}-work`, `${k}-slip`])];
+const SAMPLES = ['whistle', 'whistle-end', 'crunch', 'bells-far', 'bells-near', ...KINDS.flatMap((k) => [`${k}-work`, `${k}-slip`])];
 const sampleOf = (kind: string) => kind.startsWith('slip-') ? kind.slice(5) + '-slip' : (KINDS as readonly string[]).includes(kind) ? kind + '-work' : kind;
 /** the files are all cut to the same peak: a work sound sits well under a slip */
 const sampleGain = (name: string) => name.endsWith('-work') ? 0.45 : 1;
@@ -203,6 +206,15 @@ function audio() {
   // town wind: a short VARCO loop held in memory, straight to master (it is what is left in a freeze)
   fetch('/sfx/hunt/town-amb.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
     const s = ac!.createBufferSource(), g = ac!.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0.55; s.connect(g); g.connect(master); s.start(); }).catch(() => {});
+  // fires: one short crackle loop, each hearth at its own speed and start so they never tick together
+  fetch('/sfx/hunt/fire.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
+    for (const h of hearths) {
+      const c = ac!, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createPanner();
+      s.buffer = b; s.loop = true; s.playbackRate.value = 0.9 + Math.random() * 0.2; f.type = 'lowpass'; f.frequency.value = 2400; g.gain.value = 0.7;
+      p.panningModel = 'equalpower'; p.distanceModel = 'linear'; p.refDistance = 3; p.maxDistance = 16; p.positionX.value = h.x; p.positionY.value = 1; p.positionZ.value = h.z;
+      s.connect(f); f.connect(g); g.connect(p); p.connect(townBus); s.start(0, Math.random() * b.duration);
+    }
+  }).catch(() => {});
   // music: a two-minute VARCO track streamed (decoded it would be ~45 MB), through town so a freeze ducks it too.
   // Its level is a GainNode: iOS ignores <audio>.volume
   bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = '/music/hunt-bgm.ogg';
@@ -212,6 +224,15 @@ function audio() {
 }
 for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, audio, { passive: true });
 document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) { bgm.pause(); ac.suspend().catch(() => {}); } else { ac.resume().catch(() => {}); bgm.play().catch(() => {}); } });
+/** a sleigh somewhere out in the night: bells from a random side every 14 to 32 s (scenery: the kids do not hear it) */
+let bellsAt = 8;
+function townBells() {
+  if (!ac || ac.currentTime < bellsAt) return; bellsAt = ac.currentTime + 14 + Math.random() * 18;
+  const far = Math.random() < 0.7, b = sampleBuf[far ? 'bells-far' : 'bells-near']; if (!b) return;
+  const a = Math.random() * Math.PI * 2, d = far ? 30 : 18, c = ac, s = c.createBufferSource(), g = c.createGain(), p = c.createPanner();
+  p.panningModel = 'equalpower'; p.refDistance = 10; p.positionX.value = cam.position.x + Math.cos(a) * d; p.positionY.value = 2; p.positionZ.value = cam.position.z + Math.sin(a) * d;
+  s.buffer = b; g.gain.value = far ? 0.5 : 0.3; s.connect(g); g.connect(p); p.connect(townBus); s.onended = () => { s.disconnect(); g.disconnect(); p.disconnect(); }; s.start();
+}
 function panner(x: number, y: number, z: number, out: AudioNode) { const p = ac!.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 3; p.rolloffFactor = 1.2; p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; p.connect(out); return p; }
 function noise(dest: AudioNode, f: number, q: number, vol: number, dur: number, at = 0) { const c = ac!, s = c.createBufferSource(); s.buffer = noiseBuf; const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); s.connect(fl); fl.connect(g); g.connect(dest); const t = c.currentTime + at; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05); }
 function tone(dest: AudioNode, f: number, type: OscillatorType, vol: number, dur: number, at = 0, f2?: number) { const c = ac!, o = c.createOscillator(); o.type = type; const t = c.currentTime + at; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur); const g = c.createGain(); o.connect(g); g.connect(dest); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.05); }
@@ -583,7 +604,7 @@ function hudShow(left: number) {
 
 // ------------------------------------------------------------------ loop
 reset();
-(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value } }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
+(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
 function frame(now: number) {
@@ -652,6 +673,7 @@ function frame(now: number) {
   const fx = Math.sin(input.yaw), fz = Math.cos(input.yaw);
   camPos.set(me.x - fx * 6 * Math.cos(input.pitch), me.y + 2.2 - Math.sin(input.pitch) * 6, me.z - fz * 6 * Math.cos(input.pitch));
   cam.position.lerp(camPos, 1 - Math.exp(-dt * 12)); cam.rotation.set(input.pitch, input.yaw + Math.PI, 0);
+  townBells();
   if (ac) { const l = ac.listener; l.positionX.value = cam.position.x; l.positionY.value = cam.position.y; l.positionZ.value = cam.position.z; l.forwardX.value = fx; l.forwardY.value = 0; l.forwardZ.value = fz; }
   sky.update(T, cam); view.update(T, cam);
   if (!mg.isOpen) renderer.render(scene, cam); // the window covers the town (a 3D minigame draws its own scene)
