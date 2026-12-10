@@ -1209,12 +1209,23 @@ function lockHint() {
   if (key === lockKey) return; lockKey = key; const el = $('lockTip');
   el.classList.toggle('show', on); el.innerHTML = locked ? W.lockOff(KEY) : W.lockOn(KEY);
 }
+let myStepT = 0; const myStepLog: [number, number][] = []; // [time, loudness] of my last steps (test hook)
+/** my santa's footsteps, on the bots' clock and at their loudness (a walk 0.12 every 0.6 s, a run 0.22 every 0.34 s),
+ *  so a real santa never sounds different from the crowd. Returns the loudness of a step taken now, or 0 */
+function mySteps(dt: number, me: Body) {
+  if (!player.ground || me.speed < 0.5) { myStepT = Math.min(myStepT, 0.2); return 0; }
+  const run = me.speed > 5.2;
+  if ((myStepT -= dt) > 0) return 0;
+  myStepT = run ? 0.34 : 0.6; const l = run ? 0.22 : 0.12; myStepLog.push([performance.now(), l]); if (myStepLog.length > 40) myStepLog.shift(); return l;
+}
+/** a landing thumps like a bot's (0.3), except inside a freeze where bots land silently too */
+const landed = (me: Body) => (player.events.some((e) => e.e === 'land') && !frozen(me) ? 0.3 : 0);
 function lobbyWalk(dt: number, pr: Set<string>, me: Body | null) {
   if (Math.abs(input.mx) + Math.abs(input.my) > 0) moved += dt;
   player.step(dt, input.mx, input.my, input.yaw, input.sprint, pr.has('jump'));
   if (me) {
     me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw; me.air = player.ground ? 0 : 1;
-    for (const e of player.events) if (e.e === 'step') heard('step', me.x, me.y, me.z, 0.12 + e.loud * 0.25, me.slot);
+    const loud = landed(me) || mySteps(dt, me); if (loud) heard('step', me.x, me.y, me.z, loud, me.slot);
   }
   player.events.length = 0;
   for (const b of bodies) if (!b.mine) follow(b, dt);
@@ -1329,7 +1340,7 @@ function relabel() {
   if (endEl.classList.contains('show')) showEnd();
 }
 relabel();
-(window as any).__h = { get tasks() { return tasks; }, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
+(window as any).__h = { get tasks() { return tasks; }, myStepLog, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
   startSolo, startOnline, hostAct, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
 /** the town behind the first card. While loading it holds still (the loader's heavy steps would make a turning
@@ -1374,7 +1385,7 @@ function frame(now: number) {
     if (me) {
       if (me.jailed) player.place(me.x, me.z, player.yaw);
       me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw; me.air = player.ground ? 0 : 1;
-      for (const e of player.events) if (e.e === 'step') mySound('step', 0.12 + e.loud * 0.25);
+      const loud = landed(me) || mySteps(dt, me); if (loud) mySound('step', loud);
       watchMe(!open && (Math.abs(input.mx) + Math.abs(input.my) > 0 || pr.has('jump')));
     } else if (myK) { myK.spd = Math.hypot(myK.x - player.x, myK.z - player.z) / dt; myK.x = player.x; myK.y = player.y; myK.z = player.z; myK.yaw = player.yaw; }
     player.events.length = 0;
