@@ -81,6 +81,31 @@ function townIn(): string {
   return roomId;
 }
 
+// ---------------- the hunt ("진짜 산타를 찾아라") ----------------
+// Hunt rooms ("hunt…"): people gather for up to HUNT_WAIT_MS (or until HUNT_MAX), then the host client starts the
+// round. The server deals the roles in secret: santas = max(1, ceil(n / 4)), the rest are kids. Each santa gets a body
+// slot among the bots' (so nobody can tell it apart). Roles are kept in global state under a key no client reads,
+// and each person learns only their own (a santa also learns the other santas' slots); the host learns all, since its
+// client runs the bots, the AI kids and the hits. Movement, actions and snapshots go through the relays below.
+//   hunt room state:  { host, names: { [account]: name }, open, startAt, started, seed }
+//   global state:     { hl_<roomId>: { open, at } } (the hunt lobby), { hr_<roomId>: Roles }
+//   messages:         'go' (the round starts), 'host' (new host), 'left' (someone left mid-round)
+export const HUNT_MAX = 8, HUNT_WAIT_MS = 20000, HUNT_BOTS = 20;
+export const isHunt = (roomId: string) => /^hunt[a-z0-9]+$/.test(roomId);
+export const huntSantas = (humans: number) => Math.max(1, Math.ceil(humans / 4));
+export const huntKidSlots = (humans: number) => { const s = huntSantas(humans); return Math.max(3 * s, humans - s); };
+export interface Roles { santa: Record<string, number>; kid: Record<string, number>; bodies: number; kids: number }
+const hlKey = (roomId: string) => `hl_${roomId}`, hrKey = (roomId: string) => `hr_${roomId}`;
+function shuffle<T>(a: T[]): T[] { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+/** deal roles to these people: who is a santa (and which body), who is a kid (and which kid) */
+export function dealRoles(users: string[]): Roles {
+  const order = shuffle([...users]), s = huntSantas(order.length), bodies = HUNT_BOTS + s;
+  const slots = shuffle(Array.from({ length: bodies }, (_, i) => i)).slice(0, s);
+  const santa: Record<string, number> = {}, kid: Record<string, number> = {};
+  order.forEach((a, i) => { if (i < s) santa[a] = slots[i]; else kid[a] = i - s; });
+  return { santa, kid, bodies, kids: huntKidSlots(order.length) };
+}
+
 function inRoom(): string {
   if ($sender.roomId === '__no_room__') throw new Error('Not in a room.');
   return $sender.roomId;
@@ -207,18 +232,98 @@ export class Server {
 
   async onRoomCreate(roomId: string) {
     if (isTown(roomId)) return;
+    if (isHunt(roomId)) {
+      await $room.updateRoomState({ host: null, names: {}, open: true, started: false, startAt: Date.now() + HUNT_WAIT_MS });
+      await $global.updateGlobalState({ [hlKey(roomId)]: { open: true, at: Date.now() } });
+      return;
+    }
     await $room.updateRoomState({ host: null, seats: {}, open: true, createdAt: Date.now() });
     await $global.updateGlobalState({ [lobbyKey(roomId)]: { open: true, at: Date.now() } });
   }
   async onRoomJoin(_roomId: string, account: string) {
-    if (isTown(_roomId)) return;
+    if (isTown(_roomId) || isHunt(_roomId)) return;
     await $lock(`room:${_roomId}`, async () => {
       const r = await roomInfo();
       if (!r.host || !r.users.includes(r.host)) await $room.updateRoomState({ host: account });
     });
   }
-  async onRoomLeave(roomId: string, account: string) { if (isTown(roomId)) return; await this.unseat(roomId, account); }
-  async onRoomDestroy(roomId: string) { if (isTown(roomId)) return; await $global.clearGlobalState([lobbyKey(roomId)]); }
+  async onRoomLeave(roomId: string, account: string) { if (isTown(roomId)) return; if (isHunt(roomId)) return this.huntGone(roomId, account); await this.unseat(roomId, account); }
+  async onRoomDestroy(roomId: string) {
+    if (isTown(roomId)) return;
+    if (isHunt(roomId)) { await $global.clearGlobalState([hlKey(roomId), hrKey(roomId)]); return; }
+    await $global.clearGlobalState([lobbyKey(roomId)]);
+  }
+
+  // ---------------- the hunt ----------------
+  /** a hunt room still gathering people with a free place, or a new one */
+  async huntRoom(): Promise<string> {
+    const ids = (await $global.getAllRoomIds()).filter(isHunt);
+    if (ids.length) {
+      const g: any = await $global.getGlobalState(ids.map(hlKey));
+      for (const id of ids) { const l = g[hlKey(id)]; if (l?.open && (await $global.countRoomUsers(id)) < HUNT_MAX) return id; }
+    }
+    return 'hunt' + Math.random().toString(36).slice(2, 10);
+  }
+  /** say hello in a hunt room: my name, and who the host is; the room's start time */
+  async huntHello(name: unknown): Promise<{ host: string; startAt: number; started: boolean }> {
+    const roomId = inRoom(); if (!isHunt(roomId)) throw new Error('Not a hunt room.');
+    const nick = typeof name === 'string' && name.trim() ? name.trim().slice(0, 12) : '산타';
+    return $lock(`room:${roomId}`, async () => {
+      const s: any = await $room.getRoomState(), users: string[] = s.$users ?? [];
+      if (s.started) throw new Error('Already started.');
+      const host = s.host && users.includes(s.host) ? s.host : $sender.account;
+      await $room.updateRoomState({ names: { ...(s.names ?? {}), [$sender.account]: nick }, host });
+      return { host, startAt: Number(s.startAt) || Date.now(), started: !!s.started };
+    });
+  }
+  /** the host starts the round (once): the room closes and the roles are dealt. Returns every role (host only) */
+  async huntStart(): Promise<Roles & { seed: number }> {
+    const roomId = inRoom();
+    return $lock(`room:${roomId}`, async () => {
+      const s: any = await $room.getRoomState();
+      if (s.host !== $sender.account) throw new Error('Only the host starts.');
+      if (s.started) { const g: any = await $global.getGlobalState([hrKey(roomId)]); return { ...g[hrKey(roomId)], seed: s.seed }; }
+      const users: string[] = (s.$users ?? []).filter((a: string) => s.names?.[a]);
+      if (!users.includes($sender.account)) users.push($sender.account);
+      const roles = dealRoles(users), seed = Math.floor(Math.random() * 1e9);
+      await $global.updateGlobalState({ [hrKey(roomId)]: roles, [hlKey(roomId)]: { open: false, at: Date.now() } });
+      await $room.updateRoomState({ started: true, open: false, seed });
+      await $room.broadcastToRoom('go', { seed, bodies: roles.bodies, kids: roles.kids, n: users.length });
+      return { ...roles, seed };
+    });
+  }
+  /** my role, and nothing about anyone else's (but a santa knows its fellow santas' bodies); the host gets all */
+  async huntRole(): Promise<{ role: 'santa' | 'kid' | 'none'; slot: number; mates: number[]; bodies: number; kids: number; all?: Roles }> {
+    const roomId = inRoom();
+    const g: any = await $global.getGlobalState([hrKey(roomId)]), r: Roles | undefined = g[hrKey(roomId)];
+    if (!r) throw new Error('Not started.');
+    const me = $sender.account, s: any = await $room.getRoomState(['host']);
+    const all = s.host === me ? r : undefined;
+    if (me in r.santa) return { role: 'santa', slot: r.santa[me], mates: Object.values(r.santa).filter((v) => v !== r.santa[me]), bodies: r.bodies, kids: r.kids, all };
+    if (me in r.kid) return { role: 'kid', slot: r.kid[me], mates: [], bodies: r.bodies, kids: r.kids, all };
+    return { role: 'none', slot: -1, mates: [], bodies: r.bodies, kids: r.kids, all };
+  }
+  /** a guest stopped hearing the host: it takes over */
+  async huntClaim(): Promise<string> {
+    const roomId = inRoom();
+    return $lock(`room:${roomId}`, async () => {
+      const s: any = await $room.getRoomState(['host', 'names']);
+      if (!s.names?.[$sender.account]) throw new Error('Not in this hunt.');
+      await $room.updateRoomState({ host: $sender.account });
+      await $room.broadcastToRoom('host', { host: $sender.account });
+      return $sender.account;
+    });
+  }
+  async huntGone(roomId: string, account: string) {
+    await $lock(`room:${roomId}`, async () => {
+      const s: any = await $room.getRoomState(), users: string[] = (s.$users ?? []).filter((a: string) => a !== account);
+      const names = { ...(s.names ?? {}) }; delete names[account];
+      const host = s.host === account || !s.host ? (users.find((a) => names[a]) ?? null) : s.host;
+      await $room.updateRoomState({ names, host });
+      if (host !== s.host) await $room.broadcastToRoom('host', { host });
+      if (s.started) await $room.broadcastToRoom('left', { a: account });
+    });
+  }
 
   /** take a seat: the team with fewer people (the host's bots fill the rest) */
   async hello(name: string, ball: string, looks: number[]): Promise<{ team: 0 | 1; host: string | null }> {

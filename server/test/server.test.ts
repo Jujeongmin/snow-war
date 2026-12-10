@@ -175,3 +175,61 @@ describe('Town', () => {
     expect(threw).toBe(1);
   });
 });
+
+describe('Hunt', () => {
+  test('hunt rooms gather people and stay out of quick match', async (server) => {
+    server.connect({ account: 'x' });
+    const id = await server.huntRoom();
+    expect(id.startsWith('hunt')).toBe(true);
+    await server.simulateJoin(id, 'h1');
+    server.connect({ account: 'h1', roomId: id });
+    const a = await server.huntHello('Ann');
+    expect(a.host).toBe('h1');
+    expect(a.startAt > Date.now()).toBe(true);
+    server.connect({ account: 'y' });
+    expect(await server.huntRoom()).toBe(id);
+    expect((await server.findMatch()).startsWith('hunt')).toBe(false);
+  });
+
+  test('roles are dealt in secret: one santa in four, each learns only their own', async (server) => {
+    const id = 'huntabc';
+    for (const a of ['p0', 'p1', 'p2', 'p3', 'p4']) { await server.simulateJoin(id, a); server.connect({ account: a, roomId: id }); await server.huntHello(a); }
+    server.connect({ account: 'p1', roomId: id });
+    let threw = 0; try { await server.huntStart(); } catch (e) { threw++; }
+    expect(threw).toBe(1);
+    server.connect({ account: 'p0', roomId: id });
+    const all = await server.huntStart();
+    expect(Object.keys(all.santa)).toHaveLength(2);
+    expect(Object.keys(all.kid)).toHaveLength(3);
+    expect(all.bodies).toBe(22);
+    expect(all.kids).toBe(6);
+    const slots = Object.values(all.santa) as number[];
+    expect(slots[0] !== slots[1]).toBe(true);
+    const santaAcc = Object.keys(all.santa)[0], kidAcc = Object.keys(all.kid)[0];
+    server.connect({ account: santaAcc, roomId: id });
+    const s = await server.huntRole();
+    expect(s.role).toBe('santa');
+    expect(s.mates).toHaveLength(1);
+    if (santaAcc !== 'p0') expect(s.all).toBe(undefined);
+    server.connect({ account: kidAcc, roomId: id });
+    const k = await server.huntRole();
+    expect(k.role).toBe('kid');
+    expect(k.mates).toHaveLength(0);
+    if (kidAcc !== 'p0') expect(k.all).toBe(undefined);
+    await server.simulateJoin(id, 'late'); server.connect({ account: 'late', roomId: id });
+    let late = 0; try { await server.huntHello('Late'); } catch (e) { late++; }
+    expect(late).toBe(1);
+  });
+
+  test('the host moves on when the host leaves, and a guest can take over', async (server) => {
+    const id = 'huntdef';
+    for (const a of ['a', 'b', 'c']) { await server.simulateJoin(id, a); server.connect({ account: a, roomId: id }); await server.huntHello(a); }
+    server.connect({ account: 'a', roomId: id }); await server.huntStart();
+    await server.simulateLeave(id, 'a');
+    server.connect({ account: 'b', roomId: id });
+    const r = await server.huntRole();
+    expect(r.all !== undefined).toBe(true);
+    server.connect({ account: 'c', roomId: id });
+    expect(await server.huntClaim()).toBe('c');
+  });
+});
