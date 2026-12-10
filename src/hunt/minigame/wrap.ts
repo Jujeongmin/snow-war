@@ -156,8 +156,9 @@ class WrapGift implements Minigame {
       const first = this.aimView < 0 || Math.abs(a - this.aimed) > 1e-4; this.aimView = view; this.aimed = a;
       const keep = cam.position.clone(), R = B / 2 + FL + 0.05;
       const pts = view === 0 ? [[-PW / 2, PD / 2], [PW / 2, PD / 2], [-PW / 2, -PD / 2], [PW / 2, -PD / 2]].map(([x, z]) => new THREE.Vector3(x, 0, z))
-        : [[-R, 0, -0.05], [R, 0, -0.05], [0, 0, -0.05 - R], [0, 0, 0.3], [0, H + 0.15, -0.05]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
-      this.look.set(0, 0, view === 0 ? 0.04 : -0.08);
+        : view === 1 ? [[-R, 0, -0.05], [R, 0, -0.05], [0, 0, -0.05 - R], [0, 0, 0.3], [0, H + 0.15, -0.05]].map(([x, y, z]) => new THREE.Vector3(x, y, z))
+        : [[-0.42, 0, -0.05], [0.42, 0, -0.05], [0, H + 0.3, -0.45], [0, 0, 0.35]].map(([x, y, z]) => new THREE.Vector3(x, y, z)); // the bow: close on the box
+      this.look.set(0, view === 2 ? H * 0.6 : 0, view === 0 ? 0.04 : -0.08);
       this.camTo.copy(this.stage3.frame(pts, new THREE.Vector3(0, 1.1, 1), this.look, 0.9, 0.84));
       if (!first) cam.position.copy(keep);
     }
@@ -279,7 +280,7 @@ class WrapGift implements Minigame {
       if (ax === 'x') { f.a.rotation.z = sg * (a1 + tw); f.b.rotation.z = sg * a2; } else { f.a.rotation.x = sg * (a1 + tw); f.b.rotation.x = sg * a2; }
     });
     if (this.bowT >= 0 && this.bowT < 2) { this.bowT += dt; const k = Math.min(1, this.bowT / 0.35); this.bow.scale.setScalar(k < 1 ? k * 1.25 : 1 + Math.sin((this.bowT - 0.35) * 14) * 0.1 * Math.exp(-(this.bowT - 0.35) * 5)); }
-    const view = this.stage === 0 || (this.stage === 1 && this.wait > 0.2) ? 0 : 1;
+    const view = this.stage === 0 || (this.stage === 1 && this.wait > 0.2) ? 0 : this.stage === 3 || (this.stage === 2 && this.wait < 0.3) ? 2 : 1;
     this.aim(view, dt); this.stage3.render(); this.draw();
   }
 
@@ -304,7 +305,12 @@ class WrapGift implements Minigame {
       g.beginPath(); q.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke(); g.setLineDash([]);
     } else if (this.stage === 2 && this.wait <= 0) { // round the knot: draw a loop here
       const c = this.knot, r = this.boxPx * 0.5 * (1 + Math.sin(this.t * 4) * 0.05);
-      g.strokeStyle = 'rgba(255,244,230,.6)'; g.lineWidth = 4; g.setLineDash([8, 8]); g.lineDashOffset = -this.t * 22; g.beginPath(); g.arc(c.x, c.y, r, 0, TAU); g.stroke(); g.setLineDash([]);
+      // a circular arrow going round the knot, chasing its tail: draw round like this
+      const a0 = this.t * 2.2;
+      g.strokeStyle = 'rgba(255,244,230,.85)'; g.lineWidth = 5; g.setLineDash([10, 8]); g.lineDashOffset = -this.t * 30;
+      g.beginPath(); g.arc(c.x, c.y, r, a0, a0 + TAU * 0.86); g.stroke(); g.setLineDash([]);
+      const ea = a0 + TAU * 0.86, ex = c.x + Math.cos(ea) * r, ey = c.y + Math.sin(ea) * r, tg = ea + Math.PI / 2;
+      g.fillStyle = 'rgba(255,244,230,.95)'; g.beginPath(); g.moveTo(ex + Math.cos(tg) * 15, ey + Math.sin(tg) * 15); g.lineTo(ex + Math.cos(tg + 2.5) * 13, ey + Math.sin(tg + 2.5) * 13); g.lineTo(ex + Math.cos(tg - 2.5) * 13, ey + Math.sin(tg - 2.5) * 13); g.fill();
       const stroke = (p: P2[], a: number) => { if (p.length < 2) return; g.strokeStyle = `rgba(224,178,69,${a})`; g.lineWidth = 7; g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.stroke(); };
       stroke(this.path, 0.95); if (this.fade > 0) stroke(this.ghost, this.fade * 0.6);
     }

@@ -84,7 +84,9 @@
       box-shadow: inset 0 0 60px 18px rgba(235,248,255,.75); }
     body.frozen #freeze { opacity: 1; }
     /* the mission window (#mg, built by src/hunt/minigame/host.ts) covers the town; the walk stick and jump hide */
-    body.mg #stick, body.mg #tJump, body.mg #hud, body.mg #coach { display: none; }
+    body.mg #stick, body.mg #tJump, body.mg #coach, body.mg #hud .meter { display: none; }
+    /* in a mission the clock stays (time still runs), tucked inside the window's frame, left of the close button */
+    body.mg #hud { z-index: 21; left: calc(max(12px, env(safe-area-inset-left)) + 16px); top: calc(max(12px, env(safe-area-inset-top)) + 12px); transform: scale(.78); transform-origin: 0 0; }
     body.ended #tb, body.ended #stick, body.ended #coach { display: none; } /* the end card has its own button */
     body.mg #tb { z-index: 30; } body.mg #tAct { display: none; }
   </style>
