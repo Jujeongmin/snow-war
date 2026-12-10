@@ -202,3 +202,11 @@ export function slopeAt(s: Solid | null, x: number, z: number): [number, number]
   const g = s.gable, d = (g.axis === 'x' ? z : x) - g.c, sg = Math.sign(d) || 1;
   return g.axis === 'x' ? [0, sg * g.p] : [sg * g.p, 0];
 }
+
+/** add a collision box after the town is made (props placed by a game mode), indexed like the town's own */
+export function addSolid(t: Town, s: Solid) {
+  t.solids.push(s);
+  for (let i = Math.floor(s.x0 / CELL); i <= Math.floor(s.x1 / CELL); i++) for (let j = Math.floor(s.z0 / CELL); j <= Math.floor(s.z1 / CELL); j++) {
+    const k = key(i, j); let a = t.grid.get(k); if (!a) t.grid.set(k, a = []); a.push(s);
+  }
+}

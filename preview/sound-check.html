@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>소리 확인 — 진짜 산타를 찾아라</title>
+  <style>
+    :root { --ink: #2b2420; --red: #b8322a; --green: #2f6b3a; }
+    body { margin: 0; background: #14203a; color: var(--ink); font-family: "Malgun Gothic", sans-serif; }
+    header { color: #f4f1ea; padding: 22px 24px 8px; max-width: 900px; margin: auto; }
+    header h1 { margin: 0 0 6px; font-size: 22px; }
+    header p { margin: 4px 0; color: #c9d2e6; font-size: 14px; line-height: 1.6; }
+    main { max-width: 900px; margin: auto; padding: 8px 16px 40px; display: grid; gap: 16px; }
+    .card { background: url(/ui/town/paper.webp) center / 100% 100% no-repeat; padding: 30px 26px 20px 46px; filter: drop-shadow(0 6px 8px rgba(0,0,0,.4)); }
+    .card h2 { margin: 0; font-size: 18px; } .card .use { margin: 4px 0 10px; font-size: 13px; color: #5a4a3a; }
+    canvas { width: 100%; height: 90px; display: block; background: rgba(255,255,255,.55); border-radius: 6px; cursor: crosshair; touch-action: none; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    button { font: 900 14px "Malgun Gothic", sans-serif; border: 0; border-radius: 999px; padding: 9px 16px; background: #f4ead2; color: var(--ink); box-shadow: 0 3px 0 #a8916a; cursor: pointer; }
+    button:active { transform: translateY(2px); box-shadow: 0 1px 0 #a8916a; }
+    button.go { background: var(--green); color: #fff; box-shadow: 0 3px 0 #1b3f22; }
+    button.no { background: var(--red); color: #fff; box-shadow: 0 3px 0 #6e1d18; }
+    button.pick { outline: 3px solid #e0b245; }
+    .trim { font: 12px monospace; color: #5a4a3a; }
+    textarea { width: 100%; box-sizing: border-box; min-height: 38px; border: 1px solid #c8b590; background: rgba(255,255,255,.6); border-radius: 6px; font: 13px "Malgun Gothic", sans-serif; padding: 6px 8px; margin-top: 8px; }
+    .scene { background: #f4ead2; border-radius: 10px; padding: 16px 18px; }
+    .scene h2 { margin: 0 0 4px; font-size: 18px; }
+    #out { white-space: pre-wrap; font: 12px monospace; background: #0d1528; color: #cfe; padding: 12px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>임무 소리 확인 (작업 / 실수)</h1>
+    <p>VARCO로 새로 만든 임무 소리 14개예요. 임무마다 <b>작업 소리</b>(단계 성공, 작게)와 <b>실수 소리</b>(크게, 꼬마가 멀리서도 들어요)가 있어요. 생성된 소리가 요청보다 길어서 제가 쓸 구간을 골라 두었어요(노란 칸). 파형 위를 <b>드래그하면 구간</b>을 바꿀 수 있어요. 지금 게임에는 노란 칸 그대로 들어가 있어요.</p>
+    <p>각 소리에 <b>좋음 / 다시 만들기</b>를 누르고 하고 싶은 말을 적은 뒤, 맨 아래 <b>결과 복사</b>를 눌러 채팅에 붙여 주세요.</p>
+  </header>
+  <main id="list"></main>
+  <main>
+    <div class="scene">
+      <h2>게임처럼 듣기</h2>
+      <p class="use">임무를 고르면 작업 소리 두 번(게임 크기) 뒤에 실수 소리가 나요. 크기 차이가 괜찮은지 들어 보세요.</p>
+      <div class="row" id="scenes"></div>
+    </div>
+    <div class="scene">
+      <h2>결과</h2>
+      <div class="row"><button class="go" id="copy">결과 복사</button><span id="copied" class="use"></span></div>
+      <div id="out"></div>
+    </div>
+  </main>
+  <script type="module">
+    const M = [['list', '착한 아이 명단', '이름에 체크하는 펜 소리', '두루마리가 촤르륵 풀려 바닥에 떨어짐', [0, 0.35], [0.09, 0.78]],
+      ['wrap', '선물 포장', '가위 싹둑', '포장지 찌익 찢어짐', [0, 0.37], [1.13, 1.48]],
+      ['stocking', '양말 채우기', '선물이 양말에 폭 들어감', '장난감이 떨어져 삑·쿵', [0, 0.5], [1.26, 1.83]],
+      ['chimney', '굴뚝 점검', '솔로 그을음 문지르기', '그을음 덩어리가 굴뚝 속으로 우르르', [0, 1.05], [0.04, 1.75]],
+      ['sleigh', '썰매 정비', '라쳇 딸깍딸깍 후 볼트 쿵', '볼트가 끼익 튀어 쇠 위에 땡그랑', [0, 1.25], [4.12, 4.71]],
+      ['reindeer', '순록 돌보기', '털 빗질 쓱쓱 + 만족한 콧김', '순록 푸르르 콧바람 + 발 구르기', [0.3, 2.45], [0, 3]],
+      ['tree', '별 달기', '별이 딸깍 꽂히고 반짝', '별이 미끄러져 장식이 와장창', [0, 0.6], [1.91, 3.99]]];
+    const SOUNDS = M.flatMap(([k, n, w, sl, aw, as]) => [
+      { id: `${k}-work`, name: `${n} · 작업`, use: w, auto: aw }, { id: `${k}-slip`, name: `${n} · 실수`, use: sl, auto: as }]);
+    // the rest (V8 2026-12-10, were synth): [id, name, what it is for, auto cut]
+    SOUNDS.push(...[['step', '산타 발소리', '눈 밟는 발걸음 하나', [0, 0.35]], ['kstep', '아이 발소리', '아이가 눈 밟는 가벼운 발걸음', [3.15, 3.48]],
+      ['throw', '눈덩이 던지기', '휙 날아가는 소리', [0.2, 0.7]], ['grumble', '아이 투덜', '못 찾아서 흥 하는 소리', [0.1, 1.32]],
+      ['caught', '잡혔다', '판이 끝나는 짧은 징글', [0, 1.42]], ['star', '별 반짝 (승리)', '별에 불이 들어오며 반짝', [0, 2.8]],
+      ['scrub-chimney', '굴뚝 솔질 (손끝)', '철솔로 벽돌 한 번 문지름', [2.6, 3.35]], ['cap-chimney', '굴뚝 뚜껑', '양철 뚜껑 내려놓는 땡', [6.97, 7.6]],
+      ['brush-reindeer', '순록 빗질 (손끝)', '털 한 번 쓱', [2.78, 3.22]], ['hay-reindeer', '건초 쏟기', '양동이에서 건초 사르륵', [0.1, 1.15]],
+      ['tick-sleigh', '라쳇 딸깍 (손끝)', '렌치 한 번 딸깍', [0.02, 0.22]], ['seat-star', '별 끼우기', '펠트 별을 꾹 눌러 끼움', [0.06, 0.4]],
+      ['plug-star', '플러그 꽂기', '전구 플러그 딸깍', [2.15, 2.45]]].map(([id, name, use, auto]) => ({ id, name, use, auto })));
+    const ac = new AudioContext();
+    // every sound is played at the same peak level, so a quiet generation is not judged by its volume
+    const peak = (id, a, b) => { const d = buf[id].getChannelData(0), r = buf[id].sampleRate; let m = 1e-4; for (let i = Math.floor(a * r); i < Math.min(d.length, b * r); i++) m = Math.max(m, Math.abs(d[i])); return m; };
+    const state = JSON.parse(localStorage.getItem('sound-check-missions') || '{}');
+    const save = () => { localStorage.setItem('sound-check-missions', JSON.stringify(state)); report(); };
+    const buf = {};
+    await Promise.all(SOUNDS.map(async (s) => { buf[s.id] = await ac.decodeAudioData(await (await fetch(`/sfx/hunt/raw/${s.id}.ogg`)).arrayBuffer()); }));
+    const trim = (s) => state[s.id]?.trim ?? s.auto;
+    function play(id, at = 0, gain = 1, rate = 1) {
+      const s = SOUNDS.find((x) => x.id === id), [a, b] = trim(s), src = ac.createBufferSource(), g = ac.createGain();
+      src.buffer = buf[id]; src.playbackRate.value = rate; gain *= 0.9 / peak(id, a, b); g.gain.value = gain; src.connect(g); g.connect(ac.destination);
+      const t = ac.currentTime + at; g.gain.setValueAtTime(gain, t + Math.max(0, b - a - 0.04)); g.gain.linearRampToValueAtTime(0, t + (b - a)); // short fade so a cut never clicks
+      src.start(t, a, b - a);
+    }
+    function playRaw(id) { const src = ac.createBufferSource(); src.buffer = buf[id]; src.connect(ac.destination); src.start(); }
+
+    const list = document.getElementById('list');
+    for (const s of SOUNDS) {
+      const c = document.createElement('section'); c.className = 'card';
+      c.innerHTML = `<h2>${s.name}</h2><p class="use">${s.use}</p><canvas></canvas>
+        <div class="row"><button class="go" data-a="cut">▶ 고른 구간</button><button data-a="raw">▶ 원본 전체 (${buf[s.id].duration.toFixed(1)}초)</button><button data-a="auto">구간 되돌리기</button><span class="trim"></span></div>
+        <div class="row"><button data-v="ok">좋음</button><button data-v="redo">다시 만들기</button></div>
+        <textarea placeholder="하고 싶은 말 (예: 더 굵은 목소리, 더 웃기게)"></textarea>`;
+      list.append(c);
+      const cv = c.querySelector('canvas'), tl = c.querySelector('.trim'), ta = c.querySelector('textarea');
+      const draw = () => {
+        const w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = 90 * devicePixelRatio, g = cv.getContext('2d'), d = buf[s.id].getChannelData(0), dur = buf[s.id].duration, [a, b] = trim(s);
+        g.fillStyle = 'rgba(224,178,69,.35)'; g.fillRect(a / dur * w, 0, (b - a) / dur * w, h);
+        g.fillStyle = '#6b4a2e'; const step = Math.ceil(d.length / w);
+        for (let x = 0; x < w; x++) { let m = 0; for (let i = x * step; i < (x + 1) * step && i < d.length; i++) m = Math.max(m, Math.abs(d[i])); g.fillRect(x, h / 2 - m * h / 2, 1, Math.max(1, m * h)); }
+        g.fillStyle = '#b8322a'; for (let t = 0; t < dur; t += 0.5) g.fillRect(t / dur * w, h - 6 * devicePixelRatio, 1, 6 * devicePixelRatio);
+        tl.textContent = `${a.toFixed(2)}초 ~ ${b.toFixed(2)}초 (${(b - a).toFixed(2)}초)${state[s.id]?.trim ? '' : ' · 자동'}`;
+        c.querySelectorAll('[data-v]').forEach((el) => el.classList.toggle('pick', state[s.id]?.verdict === el.dataset.v));
+      };
+      let down = null;
+      const at = (e) => { const r = cv.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * buf[s.id].duration; };
+      cv.addEventListener('pointerdown', (e) => { down = at(e); cv.setPointerCapture(e.pointerId); });
+      cv.addEventListener('pointermove', (e) => { if (down === null) return; const x = at(e); (state[s.id] ??= {}).trim = [Math.min(down, x), Math.max(down, x)]; draw(); });
+      cv.addEventListener('pointerup', (e) => { const x = at(e); if (Math.abs(x - down) < 0.03) delete state[s.id]?.trim; down = null; draw(); save(); play(s.id); });
+      c.querySelector('[data-a=cut]').onclick = () => play(s.id);
+      c.querySelector('[data-a=raw]').onclick = () => playRaw(s.id);
+      c.querySelector('[data-a=auto]').onclick = () => { delete state[s.id]?.trim; draw(); save(); };
+      c.querySelectorAll('[data-v]').forEach((el) => el.onclick = () => { (state[s.id] ??= {}).verdict = el.dataset.v; draw(); save(); });
+      ta.value = state[s.id]?.note ?? ''; ta.oninput = () => { (state[s.id] ??= {}).note = ta.value; save(); };
+      addEventListener('resize', draw); draw();
+    }
+    const sc = document.getElementById('scenes');
+    for (const [k, n] of M) { const b = document.createElement('button'); b.textContent = '▶ ' + n; b.onclick = () => { play(`${k}-work`, 0, 0.45); play(`${k}-work`, 1.3, 0.45); play(`${k}-slip`, 2.8, 1); }; sc.append(b); }
+    function report() {
+      document.getElementById('out').textContent = '소리 확인 결과\n' + SOUNDS.map((s) => {
+        const v = state[s.id] ?? {}, [a, b] = trim(s);
+        return `- ${s.name} (${s.id}): ${v.verdict === 'ok' ? '좋음' : v.verdict === 'redo' ? '다시 만들기' : '안 정함'}, 구간 ${a.toFixed(2)}~${b.toFixed(2)}초${v.trim ? '' : '(자동)'}${v.note ? `, 메모: ${v.note}` : ''}`;
+      }).join('\n');
+    }
+    report();
+    document.getElementById('copy').onclick = async () => { await navigator.clipboard.writeText(document.getElementById('out').textContent); document.getElementById('copied').textContent = '복사했어요. 채팅에 붙여 주세요.'; };
+  </script>
+</body>
+</html>

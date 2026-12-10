@@ -6,6 +6,7 @@
 // The body is sculpted once from signed distances (clay.ts: smooth tiers with scalloped rims, snow on the top of each
 // rim, baked shade in the folds) a moment after load, so it never holds up the first frame.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Clay, surf, type D } from './clay.ts';
 import type { Tree } from './net.ts';
 
@@ -29,6 +30,17 @@ function tier(k: number): D {
   };
 }
 
+/** the tree's fat five-point star, outer radius 0.75, centred on its thickness. puff rounds it up like a stuffed felt
+ *  star (the close-up's); 0 is the town's crisp one */
+export function starGeometry(puff = 0) {
+  const sh = new THREE.Shape();
+  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.32 : 0.75; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+  const sg = puff
+    ? new THREE.ExtrudeGeometry(sh, { depth: 0.18 * puff, bevelEnabled: true, bevelSize: 0.1 * puff, bevelThickness: 0.16 * puff, bevelSegments: 8, bevelOffset: -0.1 * puff })
+    : new THREE.ExtrudeGeometry(sh, { depth: 0.18, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 2 });
+  return sg.translate(0, 0, -(puff ? 0.18 * puff : 0.18) / 2);
+}
+
 export class TownTree {
   root = new THREE.Group();
   private lights: THREE.InstancedMesh;
@@ -41,6 +53,8 @@ export class TownTree {
   private want = { lights: 0, lv: 0 };
   private flash = 0;
   private c = new THREE.Color();
+  /** when set, decides whether the star is lit (else: lit from the first level) */
+  starLit: boolean | null = null;
 
   constructor(scene: THREE.Scene, x: number, z: number) {
     this.root.position.set(x, 0, z);
@@ -69,6 +83,7 @@ export class TownTree {
     const mats = order.map((i) => { const m = new THREE.Matrix4(); this.lights.getMatrixAt(i, m); return m; });
     mats.forEach((m, j) => this.lights.setMatrixAt(j, m));
     this.lightCols = order.map((i) => this.lightCols[i]);
+    this.lights.computeBoundingSphere(); // with every instance counted: computed at count 0 it would cull them all
     this.lights.count = 0;
     this.root.add(this.lights);
 
@@ -81,10 +96,11 @@ export class TownTree {
       this.baubles.setMatrixAt(i, m4.compose(p, q, s.setScalar(0.8 + R() * 0.5)));
       this.baubles.setColorAt(i, new THREE.Color(BAUBLE_COLS[i % BAUBLE_COLS.length]));
     }
+    this.baubles.computeBoundingSphere(); // with every instance counted: computed at count 0 it would cull them all
     this.baubles.count = 0; this.baubles.castShadow = true;
     this.root.add(this.baubles);
 
-    const gG = new THREE.BoxGeometry(1, 1, 1);
+    const gG = new RoundedBoxGeometry(1, 1, 1, 2, 0.08); // soft edges: a sharp box catches no light
     this.gifts = new THREE.InstancedMesh(gG, new THREE.MeshStandardMaterial({ roughness: 0.6 }), MAX_GIFTS);
     for (let i = 0; i < MAX_GIFTS; i++) {
       const a = (i / MAX_GIFTS) * Math.PI * 2 * 2.3 + R(), r = 3.3 + R() * 0.9 + (i % 3) * 0.25, w = 0.45 + R() * 0.45, hh = 0.35 + R() * 0.45;
@@ -94,14 +110,12 @@ export class TownTree {
       this.gifts.setColorAt(i, new THREE.Color(GIFT_COLS[i % GIFT_COLS.length]));
     }
     q.identity();
+    this.gifts.computeBoundingSphere(); // with every instance counted: computed at count 0 it would cull them all
     this.gifts.count = 0; this.gifts.castShadow = true;
     this.root.add(this.gifts);
 
     // the star: a fat five-point star, gold; it glows brighter with every level
-    const sh = new THREE.Shape();
-    for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.32 : 0.75; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-    const sg = new THREE.ExtrudeGeometry(sh, { depth: 0.18, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 2 });
-    sg.translate(0, 0, -0.09);
+    const sg = starGeometry();
     this.starM = new THREE.MeshBasicMaterial({ color: 0xc8a040, toneMapped: false });
     this.star = new THREE.Mesh(sg, this.starM);
     this.star.position.y = tierY(TIERS - 1) + tierH(TIERS - 1) + 0.55;
@@ -154,7 +168,7 @@ export class TownTree {
     // the star: dull gold until the first level, then brighter with each one, flaring on a new level
     const g = Math.min(1, this.want.lv / 6);
     this.shown.glow += (g - this.shown.glow) * Math.min(1, dt * 2);
-    const k = this.want.lv > 0 ? 1.2 + this.shown.glow * 1.6 + 0.25 * Math.sin(time * 2.2) : 0.75;
+    const k = (this.starLit ?? this.want.lv > 0) ? 1.2 + this.shown.glow * 1.6 + 0.25 * Math.sin(time * 2.2) : 0.75;
     this.starM.color.setRGB(1.0 * k + this.flash * 2, 0.78 * k + this.flash * 1.6, 0.32 * k + this.flash);
     // (the star faces the camera, turning a little: seen edge on it would be a sliver)
     this.star.quaternion.copy(cam.quaternion); this.star.rotateZ(Math.sin(time * 0.8) * 0.12);

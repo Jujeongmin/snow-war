@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Town, House } from './world.ts';
 import { rng } from './world.ts';
+import { lamp, pineGeometry, porch, shed, snowman, woodpile } from './townprops.ts';
 
 type Bucket = THREE.BufferGeometry[];
 const C = new THREE.Color();
@@ -64,6 +65,24 @@ float hs2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   return m;
 }
 
+/** props: vertex colour (with baked shade) and a fine grain, no clapboard lines */
+function woodMaterial() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vWp;
+float hs3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(hs3(i), hs3(i+vec3(1,0,0)), f.x), mix(hs3(i+vec3(0,1,0)), hs3(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(hs3(i+vec3(0,0,1)), hs3(i+vec3(1,0,1)), f.x), mix(hs3(i+vec3(0,1,1)), hs3(i+vec3(1,1,1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float g = vn3(vWp * vec3(9.0, 2.2, 9.0)) * 0.6 + vn3(vWp * 31.0) * 0.4;
+  diffuseColor.rgb *= 0.86 + 0.2 * g;`);
+  };
+  return m;
+}
+
 export interface TownView {
   root: THREE.Group;
   /** wishes: per house, the star over the chimney (null until lit) */
@@ -75,9 +94,37 @@ export interface TownView {
 }
 export interface Win { x: number; y: number; z: number; side: number; house: number; floor: number }
 
+/** one tyre rut, tiling along v: a soft-edged band that wanders a little, mottled where the snow packed unevenly */
+function rutTexture() {
+  const w = 32, hgt = 256, c = document.createElement('canvas'); c.width = w; c.height = hgt;
+  const g = c.getContext('2d')!, img = g.createImageData(w, hgt), d = img.data, T = Math.PI * 2;
+  const hs = (i: number) => { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); };
+  // smooth periodic noise along the rut (whole cycles only, so the strip tiles)
+  const wob = (y: number, k: number, ph: number) => Math.sin(T * k * y / hgt + ph);
+  for (let y = 0; y < hgt; y++) {
+    const mid = w / 2 + 2.6 * wob(y, 2, 0.4) + 1.2 * wob(y, 5, 2.1);
+    const half = 7.5 + 1.6 * wob(y, 3, 1.3) + 0.8 * wob(y, 9, 0.2);
+    const depth = 0.72 + 0.18 * wob(y, 4, 2.8) + 0.1 * wob(y, 11, 0.9);
+    for (let x = 0; x < w; x++) {
+      const e = Math.abs(x + 0.5 - mid) / half;
+      let a = e >= 1 ? 0 : (1 - e * e) ** 1.6;                  // soft shoulders, no hard edge
+      a *= depth * (0.75 + 0.25 * hs(y * 31 + x * 7));            // packed-snow speckle
+      if (hs(y * 13 + x * 3 + 5) > 0.93) a *= 0.45;               // a few clean flecks
+      const i = (y * w + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(a * 150);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tx = new THREE.CanvasTexture(c); tx.wrapS = THREE.ClampToEdgeWrapping; tx.wrapT = THREE.RepeatWrapping;
+  tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+  return tx;
+}
+
 export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
   const R = rng(77);
-  const solid: Bucket = [], snow: Bucket = [], glow: Bucket = [], pool: Bucket = [];
+  const solid: Bucket = [], snow: Bucket = [], glow: Bucket = [], pool: Bucket = [], wood: Bucket = [];
+  /** tyre ruts pressed into the road snow: soft decal strips, drawn as one mesh */
+  const ruts: { x: number; z: number; along: boolean; L: number; v0: number }[] = [];
+  const PB = { wood, solid, snow, glow };
   const root = new THREE.Group(); root.name = 'town';
 
   // ---------------------------------------------------------------- ground, roads, kerb snowbanks
@@ -115,10 +162,7 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
     // tyre tracks down each lane, faint, stopping at the crossings
     for (const [a, b] of cut(lo, hi, lines.map((l) => [l, RW / 2]))) {
       const L = b - a, m = (a + b) / 2;
-      for (const o of [-2.5, -1.3, 1.3, 2.5]) {
-        if (along) put(solid, BOX, mat(m, 0.022, c + o, 0, 0, 0, L, 0.01, 0.38), 0x8693a6);
-        else put(solid, BOX, mat(c + o, 0.022, m, 0, 0, 0, 0.38, 0.01, L), 0x8693a6);
-      }
+      for (const o of [-2.5, -1.3, 1.3, 2.5]) ruts.push({ x: along ? m : c + o, z: along ? c + o : m, along, L, v0: ruts.length * 0.37 });
     }
   }
   // a shovelled path from each front door to the street
@@ -134,41 +178,19 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
 
   // ---------------------------------------------------------------- props
   const pines = t.props.filter((p) => p.kind === 'pine');
+  const houseOf = (x: number, z: number) => t.houses.reduce((a, h) => (Math.abs(h.cx - x) + Math.abs(h.cz - z) < Math.abs(a.cx - x) + Math.abs(a.cz - z) ? h : a));
   for (const p of t.props) {
     if (p.kind === 'lamp') {
-      put(solid, CYL, mat(p.x, 1.8, p.z, 0, 0, 0, 0.07, 3.6, 0.07), 0x1d2128);
-      put(solid, BOX, mat(p.x, 3.65, p.z, 0, 0, 0, 0.34, 0.08, 0.34), 0x1d2128);
-      put(glow, BOX, mat(p.x, 3.45, p.z, 0, 0, 0, 0.24, 0.34, 0.24), 0xffd9a0);
-      put(snow, BOX, mat(p.x, 3.72, p.z, 0, 0, 0, 0.3, 0.06, 0.3), 0xf2f6fb);
+      lamp(PB, p.x, p.z, 1);
       lightPool(pool, p.x, p.z, 5.5, 0xffb870, 0.55);
     } else if (p.kind === 'shed') {
-      const w = p.w!, d = p.d!, h = p.h!;
-      put(solid, BOX, mat(p.x, h / 2 - 0.1, p.z, 0, 0, 0, w, h - 0.2, d), 0x6b4a32, 0.2, R);
-      put(snow, BOX, mat(p.x, h - 0.05, p.z, 0, 0, 0, w + 0.2, 0.22, d + 0.2), 0xf2f6fb);
-      roll(snow, p.x, h + 0.02, p.z + d / 2 + 0.05, 0, w + 0.1, 0.12, 1, 0xf2f6fb);
+      shed(PB, p.x, p.z, p.w!, p.d!, p.h!, Math.sign(p.z - houseOf(p.x, p.z).cz) || 1, R);
     } else if (p.kind === 'woodpile') {
-      const w = p.w!, d = p.d!, h = p.h!;
-      for (let k = 0; k < 12; k++) {
-        const row = Math.floor(k / 4), col = k % 4;
-        put(solid, CYL, mat(p.x - w / 2 + 0.28 + col * (w - 0.56) / 3, 0.18 + row * (h - 0.3) / 3 * 1.1, p.z, Math.PI / 2, 0, 0, 0.17, d, 0.17), 0x8a5a36, 0.3, R);
-      }
-      put(snow, BOX, mat(p.x, h - 0.02, p.z, 0, 0, 0, w + 0.1, 0.14, d + 0.1), 0xf2f6fb);
+      woodpile(PB, p.x, p.z, p.w!, p.d!, p.h!, Math.sign(houseOf(p.x, p.z).cz - p.z) || 1, R);
     } else if (p.kind === 'porch') {
-      const w = p.w!, d = p.d!, h = p.h!;
-      const fz = Math.sign(p.z - (t.houses.find((hh) => Math.abs(hh.cx - p.x) < hh.w && Math.abs(hh.cz - p.z) < hh.d)?.cz ?? p.z));
-      for (const sx of [-1, 1]) put(solid, BOX, mat(p.x + sx * (w / 2 - 0.15), h / 2, p.z + fz * (d / 2 - 0.15), 0, 0, 0, 0.16, h, 0.16), 0xf4efe6);
-      put(solid, BOX, mat(p.x, h - 0.12, p.z, 0, 0, 0, w, 0.18, d), 0xf4efe6);
-      put(snow, BOX, mat(p.x, h + 0.02, p.z, 0, 0, 0, w + 0.12, 0.16, d + 0.12), 0xf2f6fb);
+      porch(PB, p.x, p.z, p.w!, p.d!, p.h!, Math.sign(p.z - houseOf(p.x, p.z).cz) || 1, R);
     } else if (p.kind === 'snowman') {
-      const s = p.s;
-      put(snow, SPH, mat(p.x, 0.45 * s, p.z, 0, 0, 0, 0.5 * s, 0.46 * s, 0.5 * s), 0xf6f8fb);
-      put(snow, SPH, mat(p.x, 1.0 * s, p.z, 0, 0, 0, 0.36 * s, 0.34 * s, 0.36 * s), 0xf6f8fb);
-      put(snow, SPH, mat(p.x, 1.45 * s, p.z, 0, 0, 0, 0.25 * s, 0.25 * s, 0.25 * s), 0xf6f8fb);
-      const fx = Math.sin(p.r), fz = Math.cos(p.r);
-      put(solid, new THREE.ConeGeometry(0.05, 0.3, 8).rotateX(Math.PI / 2), mat(p.x + fx * 0.32 * s, 1.45 * s, p.z + fz * 0.32 * s, 0, p.r, 0, s, s, s), 0xe8742a);
-      put(solid, CYL, mat(p.x, 1.72 * s, p.z, 0, 0, 0, 0.17 * s, 0.26 * s, 0.17 * s), 0x1a1a1e);
-      put(solid, CYL, mat(p.x, 1.6 * s, p.z, 0, 0, 0, 0.26 * s, 0.03 * s, 0.26 * s), 0x1a1a1e);
-      put(solid, new THREE.TorusGeometry(0.3, 0.06, 6, 16).rotateX(Math.PI / 2), mat(p.x, 1.25 * s, p.z, 0, 0, 0, s, s, s), [0xc8312b, 0x2f6b3a, 0x2a5aa8][Math.floor(R() * 3)]);
+      snowman(PB, p.x, p.z, p.r, p.s, R);
     }
   }
 
@@ -178,26 +200,40 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
     const g = mergeGeometries(b, false)!; g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, m); mesh.castShadow = shadow; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; root.add(mesh); return mesh;
   };
-  mk(solid, solidMat, true); mk(snow, snowMat, true); mk(glow, glowMat, false);
+  mk(solid, solidMat, true); mk(snow, snowMat, true); mk(glow, glowMat, false); mk(wood, woodMaterial(), true);
   // soft additive light pools on the snow under windows and lamps
   const poolTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!; const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const tx = new THREE.CanvasTexture(c); return tx; })();
   const poolGeo = mergeGeometries(pool.map((g) => { const uv = g.attributes.uv; void uv; return g; }), false)!;
   const pools = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({ map: poolTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, toneMapped: false }));
   pools.renderOrder = 2; pools.matrixAutoUpdate = false; root.add(pools);
+  // tyre ruts: soft, wobbly, mottled strips (not hard bars), faded out near the crossings
+  if (ruts.length) {
+    const W = 0.62, REP = 7, pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (const r of ruts) {
+      const h = r.L / 2, n = pos.length / 3, v1 = r.v0 + r.L / REP;
+      // corners: across (-W/2..W/2) x along (-h..h); u runs across the rut, v along it
+      for (const [a, b, u, v] of [[-W / 2, -h, 0, r.v0], [W / 2, -h, 1, r.v0], [W / 2, h, 1, v1], [-W / 2, h, 0, v1]] as const) {
+        if (r.along) pos.push(r.x + b, 0.024, r.z + a); else pos.push(r.x + a, 0.024, r.z + b);
+        uv.push(u, v);
+      }
+      // swapping the axes mirrors the quad, so the cross-street strips wind the other way to keep facing up
+      if (r.along) idx.push(n, n + 1, n + 2, n, n + 2, n + 3); else idx.push(n, n + 2, n + 1, n, n + 3, n + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setIndex(idx); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: rutTexture(), color: 0x66748a, roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.receiveShadow = true; m.renderOrder = 1; m.matrixAutoUpdate = false; root.add(m);
+  }
 
   // ---------------------------------------------------------------- pines (instanced)
   {
-    const tiers = 4;
     const n = pines.length;
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.2, 1.2, 7).translate(0, 0.6, 0), new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 1 }), n);
-    const geoN: THREE.BufferGeometry[] = [], geoS: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < tiers; k++) {
-      const r = 1.5 - k * 0.32, h = 1.5 - k * 0.15, y = 0.8 + k * 0.95;
-      geoN.push(new THREE.ConeGeometry(r, h, 9, 1, true).translate(0, y + h / 2, 0));
-      geoS.push(new THREE.ConeGeometry(r * 0.78, h * 0.42, 9, 1).translate(0, y + h * 0.82, 0));
-    }
-    const needles = new THREE.InstancedMesh(mergeGeometries(geoN)!, new THREE.MeshStandardMaterial({ color: 0x1f4a33, roughness: 0.95, side: THREE.DoubleSide }), n);
-    const caps = new THREE.InstancedMesh(mergeGeometries(geoS)!, snowMat.clone(), n);
+    const pg = pineGeometry();
+    const needles = new THREE.InstancedMesh(pg.needles, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }), n);
+    const caps = new THREE.InstancedMesh(pg.snow, snowMat.clone(), n);
     (caps.material as THREE.MeshStandardMaterial).vertexColors = false; (caps.material as THREE.MeshStandardMaterial).color.set(0xeef3fa);
     pines.forEach((p, i) => { mat(p.x, 0, p.z, 0, p.r, 0, p.s, p.s * (0.9 + (i % 5) * 0.06), p.s); trunk.setMatrixAt(i, M); needles.setMatrixAt(i, M); caps.setMatrixAt(i, M); });
     for (const m of [trunk, needles, caps]) { m.castShadow = true; m.receiveShadow = true; root.add(m); }

@@ -1,0 +1,151 @@
+// Words on screen for Real Santa Hunt, in Korean, English and Japanese. The language comes from ?lang=ko|en|ja,
+// else the browser's languages, else English. <html lang> is set from it so CSS can pick the right line breaking
+// (Korean keeps words whole, Japanese breaks by phrase, English by word). Keys in key() are shown as key caps;
+// particles that follow a key (Korean 를/로, Japanese で/を) live in the sentence, never glued on in code.
+export type Lang = 'ko' | 'en' | 'ja';
+export type MissionKey = 'list' | 'wrap' | 'stocking' | 'chimney' | 'sleigh' | 'reindeer' | 'tree';
+
+function pick(): Lang {
+  const q = new URLSearchParams(location.search).get('lang');
+  if (q === 'ko' || q === 'en' || q === 'ja') return q;
+  for (const l of navigator.languages ?? [navigator.language]) {
+    const p = l.slice(0, 2).toLowerCase();
+    if (p === 'ko' || p === 'en' || p === 'ja') return p;
+  }
+  return 'en';
+}
+export const LANG: Lang = pick();
+/** the game's hand-lettered faces (self-hosted, /fonts/game.css): crayon Gaegu for Korean, Chewy for English, Yusei Magic
+ *  for Japanese. The page's language goes first (English letters in a Korean line stay in the Korean face); the system
+ *  faces only catch what none of them has */
+const FACE: Record<Lang, string> = { ko: '"Gaegu"', en: '"Chewy"', ja: '"Yusei Magic"' };
+const SYS = '"Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
+export const FONT = [FACE[LANG], ...Object.values(FACE).filter((f) => f !== FACE[LANG]), SYS].join(', ');
+/** the reading face for sentences (the coach tag, the end card's line): rounder and heavier, easy to read small, still
+ *  soft (/fonts/read.css). The crayon faces above stay for titles, numbers and buttons */
+const READ: Record<Lang, string> = { ko: '"Jua"', en: '"Fredoka"', ja: '"Kiwi Maru"' };
+export const FONT_READ = [READ[LANG], ...Object.values(READ).filter((f) => f !== READ[LANG]), SYS].join(', ');
+
+type K = (k: string) => string;
+interface Words {
+  title: string;
+  mission: Record<MissionKey, string>;
+  loud: [string, string, string];
+  hud: (min: number, sec: string, meter: number) => string;
+  btn: { jump: string; act: string; again: string };
+  /** the kid's speech bubble as it blows the freeze whistle */
+  whistleSay: string; missed: string; found: string; wasBot: string;
+  doing: (name: string, loud: string) => string;
+  star: string;
+  meterFull: (act: string) => string;
+  near: (act: string, name: string) => string;
+  meta: (loud: string, pts: number) => string;
+  act: (touch: boolean, key: K) => string;
+  tip: { freeze: string; goal: string; move: (touch: boolean, key: K) => string; find: string; loud: string; kid: string; run: (touch: boolean, key: K) => string; jump: (touch: boolean, key: K) => string };
+  /** the end card: [banner title, line under the picture] */
+  end: { win: [string, string]; caught: (sec: number) => [string, string]; timeout: [string, string] };
+  againKey: (key: K) => string;
+  click: string;
+  /** the mission window's close button, read aloud only */
+  close: string;
+}
+
+const ko: Words = {
+  title: 'Too Many Santas: 진짜 산타를 찾아라',
+  mission: { list: '착한 아이 명단 확인', wrap: '선물 포장', stocking: '양말 채우기', chimney: '굴뚝 점검', sleigh: '썰매 정비', reindeer: '순록 돌보기', tree: '트리 장식' },
+  loud: ['작음', '중간', '큼'],
+  hud: (m, s, g) => `남은 시간 ${m}:${s}\n선물 게이지 ${g}/100`,
+  btn: { jump: '점프', act: '임무', again: '다시' },
+  whistleSay: '얼음!', missed: '빗나갔다!', found: '찾았다!', wasBot: '앗, 봇이었네…',
+  doing: (n, l) => `<b>${n}</b> 하는 중… 소리 ${l}`,
+  star: '별을 다는 중… 끝까지 버텨요!',
+  meterFull: (a) => `선물 게이지 가득! <b>광장 트리</b>에서 ${a} 눌러 별을 달아요.`,
+  near: (a, n) => `${a} 눌러 <b>${n}</b>`,
+  meta: (l, p) => `소리 ${l} · +${p}`,
+  act: (t, k) => t ? '<b class="tk">임무</b> 버튼을' : `${k('E')}를`,
+  tip: {
+    freeze: '얼음! 땡 소리가 날 때까지 가만히 있어요.',
+    goal: '나는 <b>진짜 산타</b>! 봇 산타들 틈에 섞여서 선물 임무를 하세요. 꼬마에게 들키면 끝이에요.',
+    move: (t, k) => t ? '화면 왼쪽을 끌어서 걸어요. 오른쪽을 끌면 둘러봐요.' : `${k('W')}${k('A')}${k('S')}${k('D')}로 걸어요. 화면을 ${k('클릭')}하면 마우스로 둘러봐요.`,
+    find: '땅에 빛나는 <b>노란 고리</b>가 임무 자리예요. 다른 산타들처럼 천천히 가 보세요.',
+    loud: '임무마다 소리가 나요. <b>큰 소리</b>는 멀리 들리니 봇 산타가 많은 곳에서 하세요.',
+    kid: '<b>꼬마</b>가 가까이 있어요! 꼬마는 소리를 듣고 진짜 산타를 찾아요. 잠깐 봇처럼 걸어요.',
+    run: (t, k) => (t ? '스틱을 끝까지 밀면 뛰어요.' : `${k('Shift')}를 누르면 뛰어요.`) + ' 빠르지만 <b>봇은 뛰지 않아서</b> 눈에 띄어요.',
+    jump: (t, k) => (t ? '<b class="tk">점프</b> 버튼으로' : `${k('Space')}로`) + ' 점프해서 지붕 위 굴뚝 임무도 할 수 있어요.',
+  },
+  end: { win: ['산타 승리!', '별을 달았어요. 아무도 진짜 산타를 몰랐어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타가 들켰어요.`], timeout: ['꼬마 승리!', '시간이 다 됐어요. 선물을 다 못 돌렸어요.'] },
+  againKey: (k) => `${k('R')} 다시 하기`,
+  click: '클릭',
+  close: '닫기',
+};
+
+const en: Words = {
+  title: 'Too Many Santas: Find the Real Santa',
+  mission: { list: 'Check the Nice List', wrap: 'Wrap a Gift', stocking: 'Fill a Stocking', chimney: 'Check the Chimney', sleigh: 'Fix the Sleigh', reindeer: 'Tend the Reindeer', tree: 'Trim the Tree' },
+  loud: ['quiet', 'medium', 'loud'],
+  hud: (m, s, g) => `Time left ${m}:${s}\nGift meter ${g}/100`,
+  btn: { jump: 'Jump', act: 'Do it', again: 'Again' },
+  whistleSay: 'Freeze!', missed: 'Missed!', found: 'Got you!', wasBot: 'Oops, just a bot…',
+  doing: (n, l) => `<b>${n}</b>… sound: ${l}`,
+  star: 'Hanging the star… hold on!',
+  meterFull: (a) => `Gift meter full! Press ${a} at the <b>town tree</b> to hang the star.`,
+  near: (a, n) => `Press ${a}: <b>${n}</b>`,
+  meta: (l, p) => `sound: ${l} · +${p}`,
+  act: (t, k) => t ? 'the <b class="tk">Do it</b> button' : k('E'),
+  tip: {
+    freeze: 'Freeze! Stay still until the double whistle.',
+    goal: 'You are the <b>real Santa</b>! Blend in with the bot Santas and do gift jobs. If a kid spots you, it’s over.',
+    move: (t, k) => t ? 'Drag the left side of the screen to walk. Drag the right side to look around.' : `Walk with ${k('W')}${k('A')}${k('S')}${k('D')}. ${k('Click')} the screen to look around with the mouse.`,
+    find: 'The glowing <b>yellow rings</b> on the ground are gift jobs. Stroll over like the other Santas.',
+    loud: 'Every job makes a sound. <b>Loud</b> ones carry far, so do them where lots of bot Santas are.',
+    kid: 'A <b>kid</b> is close! Kids listen for the real Santa. Walk like a bot for a bit.',
+    run: (t, k) => (t ? 'Push the stick all the way to run.' : `Hold ${k('Shift')} to run.`) + ' It’s fast, but <b>bots never run</b>, so you stand out.',
+    jump: (t, k) => (t ? 'Tap <b class="tk">Jump</b>' : `Press ${k('Space')}`) + ' to jump up onto roofs for the chimney jobs.',
+  },
+  end: { win: ['Santa Wins!', 'The star is up. Nobody spotted the real Santa.'], caught: (s) => ['Kids Win!', `The real Santa was spotted after ${s} s.`], timeout: ['Kids Win!', "Time's up. Not every present went out."] },
+  againKey: (k) => `${k('R')} Play again`,
+  click: 'Click',
+  close: 'Close',
+};
+
+const ja: Words = {
+  title: 'Too Many Santas: 本物のサンタをさがせ',
+  mission: { list: 'よい子リストの確認', wrap: 'プレゼント包み', stocking: '靴下につめる', chimney: 'えんとつ点検', sleigh: 'ソリの整備', reindeer: 'トナカイのお世話', tree: 'ツリーの飾りつけ' },
+  loud: ['小', '中', '大'],
+  hud: (m, s, g) => `残り時間 ${m}:${s}\nプレゼントゲージ ${g}/100`,
+  btn: { jump: 'ジャンプ', act: 'お仕事', again: 'もう一度' },
+  whistleSay: 'こおり！', missed: 'はずれた！', found: 'みつけた！', wasBot: 'あっ、ボットだった…',
+  doing: (n, l) => `<b>${n}</b>中… 音：${l}`,
+  star: '星をかざっています… がんばって！',
+  meterFull: (a) => `ゲージ満タン！<b>広場のツリー</b>で${a}押して星をかざろう。`,
+  near: (a, n) => `${a}押して<b>${n}</b>`,
+  meta: (l, p) => `音：${l} · +${p}`,
+  act: (t, k) => t ? '<b class="tk">お仕事</b>ボタンを' : `${k('E')}を`,
+  tip: {
+    freeze: 'こおり！ピピッと鳴るまで動かないで。',
+    goal: 'あなたは<b>本物のサンタ</b>！ボットのサンタにまぎれてプレゼントのお仕事をしよう。子どもに見つかったらおしまい。',
+    move: (t, k) => t ? '画面の左側をドラッグして歩こう。右側をドラッグすると見回せるよ。' : `${k('W')}${k('A')}${k('S')}${k('D')}で歩こう。画面を${k('クリック')}するとマウスで見回せるよ。`,
+    find: '地面に光る<b>黄色い輪</b>がお仕事の場所。ほかのサンタのようにゆっくり行ってみよう。',
+    loud: 'お仕事には音がするよ。<b>大きな音</b>は遠くまで聞こえるので、ボットのサンタが多い場所でやろう。',
+    kid: '<b>子ども</b>が近くにいるよ！子どもは音を聞いて本物のサンタを探すよ。しばらくボットのふりをして歩こう。',
+    run: (t, k) => (t ? 'スティックを端まで倒すと走れるよ。' : `${k('Shift')}を押すと走れるよ。`) + '速いけど、<b>ボットは走らない</b>ので目立つよ。',
+    jump: (t, k) => (t ? '<b class="tk">ジャンプ</b>ボタンで' : `${k('Space')}で`) + 'ジャンプして、屋根の上のえんとつのお仕事もできるよ。',
+  },
+  end: { win: ['サンタの勝ち！', '星をかざったよ。だれも本物のサンタに気づかなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタが見つかった。`], timeout: ['子どもの勝ち！', '時間切れ。プレゼントを配りきれなかった。'] },
+  againKey: (k) => `${k('R')} もう一度`,
+  click: 'クリック',
+  close: '閉じる',
+};
+
+export const T: Words = { ko, en, ja }[LANG];
+/** how loud, in words */
+export const loudWord = (l: number) => T.loud[l < 0.3 ? 0 : l < 0.6 ? 1 : 2];
+/** set <html lang> and the title so CSS line breaking and the tab match the language */
+export function applyLang() {
+  document.documentElement.lang = LANG; document.title = T.title; document.documentElement.style.setProperty('--font', FONT); document.documentElement.style.setProperty('--font-read', FONT_READ);
+  // fetch the face's pieces now (it is split by unicode range): a canvas that draws before they arrive, or a line shown
+  // the moment a round ends, would otherwise come out blank or in the system face
+  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.againKey((k) => k)].join('');
+  document.fonts?.load(`700 20px ${FACE[LANG]}`, words).catch(() => {});
+  document.fonts?.load(`16px ${READ[LANG]}`, words).catch(() => {});
+}

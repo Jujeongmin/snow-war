@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build --base ./",
     "preview": "vite preview",
-    "test": "node test/sim.test.ts && node test/online.test.ts && cd server && bun run test",
+    "test": "node test/hunt.test.ts && node test/sim.test.ts && node test/online.test.ts && cd server && bun run test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

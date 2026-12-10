@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>글꼴 고르기 — 진짜 산타를 찾아라</title>
+  <!-- specimen only: the chosen set is self-hosted in the game (no CDN at play time) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Kiwi+Maru:wght@500&family=Fredoka:wght@600&family=Gowun+Batang:wght@700&family=Klee+One:wght@600&family=Mountains+of+Christmas:wght@700&family=Gaegu:wght@700&family=Yusei+Magic&family=Chewy&family=Dongle:wght@700&family=Mochiy+Pop+One&family=Baloo+2:wght@700&display=swap" rel="stylesheet" />
+  <style>
+    body { margin: 0; background: #0f1a2b; color: #f4ead2; font: 15px system-ui, sans-serif; }
+    header { padding: 20px 24px 4px; } h1 { margin: 0 0 6px; font-size: 20px; } header p { margin: 0; opacity: .8; }
+    .set { margin: 18px 24px; padding: 18px; border-radius: 14px; background: radial-gradient(ellipse at 50% 0%, #2a3d5c, #121c2e 80%); }
+    .set h2 { margin: 0 0 12px; font: 700 16px system-ui; color: #e0b245; } .set h2 small { color: #c9bfa8; font-weight: 400; }
+    .row { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+    .clock { width: 120px; height: 120px; background: url(/docs/hunt-ui/out/hud-clock-a.png) center / contain no-repeat; display: flex; align-items: center; justify-content: center; padding-top: 14px; box-sizing: border-box; color: #6b3a1f; font-size: 30px; }
+    .banner { width: 360px; height: 150px; background: url(/docs/hunt-ui/out/end-banner-a.png) center / 100% 100% no-repeat; display: flex; align-items: center; justify-content: center; color: #fff4d8; font-size: 34px; text-shadow: 0 2px 0 #7a1c16; padding-bottom: 8px; box-sizing: border-box; }
+    .coach { max-width: 420px; padding: 12px 16px; border-radius: 10px; background: #f4ead2 url(/ui/town/felt-cream.webp) center / cover; color: #3a2616; font-size: 17px; line-height: 1.45; box-shadow: 0 3px 0 #8a6a45; }
+    .coach b { color: #b8322a; }
+    .bubble { background: #fff; color: #2b2016; border-radius: 16px; padding: 8px 16px; font-size: 24px; position: relative; }
+    .bubble::after { content: ''; position: absolute; left: 22px; bottom: -10px; border: 10px solid transparent; border-top-color: #fff; border-bottom: 0; }
+    .title { font-size: 40px; color: #fff4d8; text-shadow: 0 3px 0 #7a1c16, 0 6px 14px rgba(0,0,0,.5); width: 100%; }
+    .langs { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>글꼴 고르기</h1>
+    <p>네 가지 묶음을 같은 화면(제목, 시계, 결과 리본, 안내 쪽지, 꼬마 말풍선)에 넣어 봤어요. 한국어 · 영어 · 일본어 각각 이 글꼴로 나와요. 마음에 드는 번호를 알려 주세요.</p>
+  </header>
+  <main id="sets"></main>
+  <script>
+    const SETS = [
+      { n: 1, name: '말랑 펠트', why: '둥글고 통통한 손글씨. 인형·펠트 그림과 가장 잘 붙어요.', ko: 'Jua', en: 'Fredoka', ja: 'Kiwi Maru', w: { ko: 400, en: 600, ja: 500 } },
+      { n: 2, name: '크리스마스 동화책', why: '그림책 제목 같은 글씨. 제목은 크리스마스 장식체, 안내는 붓펜 느낌.', ko: 'Gowun Batang', en: 'Mountains of Christmas', ja: 'Klee One', w: { ko: 700, en: 700, ja: 600 } },
+      { n: 3, name: '크레용 낙서', why: '아이가 크레용으로 쓴 듯한 글씨. 꼬마 쪽 분위기가 살아요.', ko: 'Gaegu', en: 'Chewy', ja: 'Yusei Magic', w: { ko: 700, en: 400, ja: 400 } },
+      { n: 4, name: '통통 팝', why: '굵고 짧은 팝 글씨. 장난감 상자 같은 밝은 느낌.', ko: 'Dongle', en: 'Baloo 2', ja: 'Mochiy Pop One', w: { ko: 700, en: 700, ja: 400 } },
+    ];
+    const TXT = {
+      ko: { title: '진짜 산타를 찾아라', win: '산타 승리!', tip: '땅에 빛나는 <b>노란 고리</b>가 임무 자리예요. 다른 산타들처럼 천천히 가 보세요.', say: '얼음!' },
+      en: { title: 'Find the Real Santa', win: 'Santa Wins!', tip: 'A glowing <b>yellow ring</b> on the ground is a job spot. Walk there slowly, like the other santas.', say: 'Freeze!' },
+      ja: { title: '本物のサンタをさがせ', win: 'サンタの勝ち！', tip: '地面に光る<b>黄色い輪</b>がお仕事の場所。ほかのサンタみたいにゆっくり行こう。', say: 'こおり！' },
+    };
+    const root = document.getElementById('sets');
+    for (const s of SETS) {
+      const el = document.createElement('section'); el.className = 'set';
+      el.innerHTML = `<h2>${s.n}. ${s.name} <small>— ${s.why} (${s.ko} · ${s.en} · ${s.ja})</small></h2><div class="langs">` +
+        ['ko', 'en', 'ja'].map((l) => { const f = `font-family: '${s[l]}'; font-weight: ${s.w[l]};`, t = TXT[l];
+          return `<div class="row" lang="${l}" style="${f}"><div class="title">${t.title}</div><div class="clock">4:41</div><div class="banner">${t.win}</div><div class="coach">${t.tip}</div><div class="bubble">${t.say}</div></div>`; }).join('') + '</div>';
+      root.append(el);
+    }
+  </script>
+</body>
+</html>

@@ -205,7 +205,8 @@ export function surf(kind: Surf, shell = 0, glow = 0): THREE.Material {
  diffuseColor.rgb*=.8+.32*vL;
 #endif`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
- {float t0=tex(vO);const float e=.006;vec3 gg=vec3(tex(vO+vec3(e,0,0))-t0,tex(vO+vec3(0,e,0))-t0,tex(vO+vec3(0,0,e))-t0)/e;vec3 nn=normalize(vON);gg-=dot(gg,nn)*nn;normal=normalize(normal-normalMatrix*gg*${amt.toFixed(4)});diffuseColor.rgb*=1.+(t0-.6)*${(amt * 14).toFixed(3)};}`)
+ {float aa=1.-smoothstep(.0025,.011,length(fwidth(vO))); // the weave fades out once it is finer than a pixel (no shimmer at game distance)
+ float t0=tex(vO);const float e=.006;vec3 gg=vec3(tex(vO+vec3(e,0,0))-t0,tex(vO+vec3(0,e,0))-t0,tex(vO+vec3(0,0,e))-t0)/e;vec3 nn=normalize(vON);gg-=dot(gg,nn)*nn;normal=normalize(normal-normalMatrix*gg*${amt.toFixed(4)}*aa);diffuseColor.rgb*=1.+(t0-.6)*${(amt * 14).toFixed(3)}*aa;}`)
       .replace("#include <opaque_fragment>", `{float fr=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.6);outgoingLight+=diffuseColor.rgb*${((kind === "skin" ? 0.3 : 0.14) + glow).toFixed(3)};outgoingLight+=(diffuseColor.rgb*.85+vec3(.06,.05,.04))*fr*${rim.toFixed(2)}*1.6;}\n#include <opaque_fragment>`);
   };
   mats.set(key, m);
