@@ -808,6 +808,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && !e.repeat && !outcome && myRole === 'santa') openMission();
   if ((e.code === 'KeyF') && !e.repeat) kidThrow();
   if (e.code === 'KeyQ' && !e.repeat) kidWhistle();
+  if (e.code === 'KeyC' && !e.repeat && myRole === 'kid') aimNext();
   if (e.code === 'KeyG' && !net) dbg = !dbg;
   if (e.code === 'BracketLeft') TH = Math.max(0.5, TH - 0.2);
   if (e.code === 'BracketRight') TH += 0.2;
@@ -818,8 +819,9 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 // the mouse is never locked by a click (only Tab); without the lock, dragging looks around
 input.dragLook = true;
 canvas.addEventListener('click', (e) => { audio(); if (phase !== 'play' || mg.isOpen || myRole !== 'kid' || input.dragged > 6) return;
-  if (document.pointerLockElement) { kidThrow(); return; }
-  const p = pickAt(e.clientX, e.clientY); if (p >= 0) aimSlot = p; kidThrow(); }); // a click on a santa throws at it; elsewhere at the red ring
+  if (document.pointerLockElement || !tapAt(e.clientX, e.clientY)) kidThrow(); }); // on a santa: pick it (see tapAt); elsewhere: throw at the ring
+// the wheel (or C) moves the ring to the next santa in reach
+addEventListener('wheel', (e) => { if (phase === 'play' && !mg.isOpen && myRole === 'kid' && Math.abs(e.deltaY) > 1) aimNext(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 // phones: the canvas takes the touches (no click event), so a short tap that hardly moved is the click: on a santa, throw at it
 const taps = new Map<number, [number, number, number]>();
 canvas.addEventListener('touchstart', (e) => { for (const t of Array.from(e.changedTouches)) taps.set(t.identifier, [t.clientX, t.clientY, performance.now()]); }, { passive: true });
@@ -828,7 +830,7 @@ canvas.addEventListener('touchend', (e) => {
     const d = taps.get(t.identifier); taps.delete(t.identifier);
     if (!d || Math.hypot(t.clientX - d[0], t.clientY - d[1]) > 12 || performance.now() - d[2] > 350) continue;
     if (phase !== 'play' || mg.isOpen || myRole !== 'kid') continue;
-    const p = pickAt(t.clientX, t.clientY); if (p >= 0) { aimSlot = p; kidThrow(); }
+    tapAt(t.clientX, t.clientY);
   }
 });
 
@@ -846,25 +848,61 @@ function aimScore(k: Kid, b: Body) {
   if (off > AIM_CONE || !los(k.x, k.z, b.x, b.z)) return Infinity;
   return off + (d / THROW_RANGE) * 0.35;
 }
+/** a santa the player chose by hand (wheel, C, a tap): it keeps the ring while the view stays near it */
+let aimHold = -1;
+const aimEl = $('aim');
+/** the santas a throw can reach now, best first */
+function aimList() {
+  const k = kids[myKid]; if (!k) return [] as number[];
+  return bodies.map((b) => [b.slot, aimScore(k, b)] as const).filter((e) => e[1] < Infinity).sort((a, b) => a[1] - b[1]).map((e) => e[0]);
+}
+/** the ring to the next santa in reach (wheel or C): the way to get at one standing behind another */
+function aimNext(dir = 1) {
+  const l = aimList(); if (l.length < 2) return;
+  const i = l.indexOf(aimSlot); aimSlot = aimHold = l[(i + dir + l.length) % l.length];
+}
 function aim(now: number) {
-  const k = kids[myKid]; if (!k || outcome) { aimSlot = -1; aimRing.visible = false; return; }
-  let best = -1, bs = Infinity;
-  for (const b of bodies) { const sc = aimScore(k, b); if (sc < bs) { bs = sc; best = b.slot; } }
-  const cur = aimSlot >= 0 && bodies[aimSlot] ? aimScore(k, bodies[aimSlot]) : Infinity;
-  aimSlot = cur < Infinity && cur <= bs + 0.12 ? aimSlot : best;
+  const k = kids[myKid]; if (!k || outcome) { aimSlot = aimHold = -1; aimRing.visible = false; aimEl.style.display = 'none'; return; }
+  const l = aimList(), best = l.length ? l[0] : -1, bs = best >= 0 ? aimScore(k, bodies[best]) : Infinity;
+  const hs = aimHold >= 0 && bodies[aimHold] ? aimScore(k, bodies[aimHold]) : Infinity;
+  if (hs < Infinity) aimSlot = aimHold; // a hand pick holds while it is in reach, in sight and in front (it may walk)
+  else {
+    aimHold = -1;
+    const cur = aimSlot >= 0 && bodies[aimSlot] ? aimScore(k, bodies[aimSlot]) : Infinity;
+    aimSlot = cur < Infinity && cur <= bs + 0.12 ? aimSlot : best;
+  }
   const t = bodies[aimSlot]; aimRing.visible = !!t;
   if (t) { aimRing.position.set(t.x, t.y + 0.06, t.z); const sc = 1 + Math.sin(now / 160) * 0.08; aimRing.scale.set(sc, 1, sc); }
+  // 1/2 over its head when there are more to choose from
+  const i = l.indexOf(aimSlot);
+  if (t && l.length > 1 && i >= 0) {
+    AV.set(t.x, t.y + t.hop + 2.25, t.z).project(cam);
+    if (AV.z < 1) {
+      const r = canvas.getBoundingClientRect(), txt = `${i + 1}/${l.length}`;
+      if (aimEl.textContent !== txt) aimEl.textContent = txt;
+      aimEl.style.left = (r.left + (AV.x + 1) / 2 * r.width).toFixed(0) + 'px'; aimEl.style.top = (r.top + (1 - AV.y) / 2 * r.height).toFixed(0) + 'px';
+      aimEl.style.display = 'block'; return;
+    }
+  }
+  aimEl.style.display = 'none';
 }
 /** a tap on the screen: the santa drawn nearest the finger (in range, in sight) is the one to hit */
 function pickAt(cx: number, cy: number) {
-  const k = kids[myKid]; if (!k) return -1; const r = canvas.getBoundingClientRect(); let best = -1, bd = 70;
+  const k = kids[myKid]; if (!k) return [] as number[]; const r = canvas.getBoundingClientRect(); const out: [number, number][] = [];
   for (const b of bodies) {
-    if (b.jailed || Math.hypot(b.x - k.x, b.z - k.z) > THROW_RANGE) continue;
+    const kd = Math.hypot(b.x - k.x, b.z - k.z); if (b.jailed || kd > THROW_RANGE) continue;
     AV.set(b.x, b.y + b.hop + 0.8, b.z).project(cam); if (AV.z > 1) continue;
     const d = Math.hypot(r.left + (AV.x + 1) / 2 * r.width - cx, r.top + (1 - AV.y) / 2 * r.height - cy);
-    if (d < bd && los(k.x, k.z, b.x, b.z)) { bd = d; best = b.slot; }
+    if (d < 70 && los(k.x, k.z, b.x, b.z)) out.push([b.slot, kd]);
   }
-  return best;
+  return out.sort((a, b) => a[1] - b[1]).map((e) => e[0]); // the santas under the finger, nearest first
+}
+/** a tap or click on a santa only picks it: the ring moves there and stays on it while it walks (the throw button,
+ * F or a click off the santas throws). Tapping the ringed one again, with others standing there too, picks the next */
+function tapAt(cx: number, cy: number) {
+  const l = pickAt(cx, cy); if (!l.length) return false;
+  const i = l.indexOf(aimSlot);
+  aimSlot = aimHold = i < 0 ? l[0] : l[(i + 1) % l.length]; return true;
 }
 function kidThrow() {
   const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || aimSlot < 0 || k.balls <= 0 || k.cd > 0 || k.stun > 0) return;
@@ -1166,7 +1204,7 @@ function goRole(r: MyRole) {
 
 // ------------------------------------------------------------------ loop
 toMenu();
-(window as any).__h = { bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
+(window as any).__h = { cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
   startSolo, startOnline, hostAct, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();

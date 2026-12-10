@@ -155,7 +155,7 @@
     #role img { width: 96px; height: 96px; filter: drop-shadow(0 4px 4px rgba(0,0,0,.3)); }
     #role .l2:empty { display: none; } #role .l2 { color: #2f6b3a; font-weight: 700; }
     /* a kid's aim: a ring in the middle of the screen, red when a santa is in it */
-    #aim { position: fixed; left: 50%; top: 46%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid rgba(255,255,255,.75); box-shadow: 0 0 0 1px rgba(0,0,0,.35); pointer-events: none; display: none; transition: transform .12s, border-color .12s; }
+    #aim { position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); padding: 2px 8px; border-radius: 10px; background: #e8402f; color: #fff; font-size: 13px; font-weight: 800; line-height: 18px; box-shadow: 0 2px 0 rgba(0,0,0,.35); pointer-events: none; display: none; white-space: nowrap; } /* which of the santas in reach the red ring is on: 1/2 */
     body.menu #hud, body.menu #tasks, body.menu #arrows, body.menu #coach, body.menu #tb, body.menu #stick { display: none; }
     #tWhistle { width: 76px; height: 76px; right: 6px; bottom: 98px; background-image: url(ui/town/felt-green.webp); color: #fff; display: none; }
     body.kid #tWhistle { display: flex; }
