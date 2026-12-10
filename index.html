@@ -66,7 +66,8 @@
       #tasks { top: calc(max(8px, env(safe-area-inset-top)) + 92px); min-width: 0; padding: 5px 8px; }
       #tasks b, #tasks li span { display: none; } #tasks ul { flex-direction: row; gap: 6px; } #tasks li { position: relative; }
       #tasks li img { width: 30px; height: 30px; } #tasks li.done img { opacity: .4; }
-      #tasks li.done::after { position: absolute; left: 7px; top: 6px; margin: 0; } }
+      #tasks li.done::after { position: absolute; left: 7px; top: 6px; margin: 0; }
+      body.kid #tasks { display: flex; align-items: center; gap: 8px; } body.kid #tasks li span { display: inline; font: 13px var(--font, system-ui); } }
     #stick { position: fixed; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.06); pointer-events: none; }
     #stick.home { left: calc(max(20px, env(safe-area-inset-left)) + 85px); top: calc(100% - max(20px, env(safe-area-inset-bottom)) - 85px); opacity: 0.6; }
     #stick i { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,0.75); }
@@ -125,6 +126,7 @@
     #lobby { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%; z-index: 30; display: none; align-items: center; gap: 10px; transform: translateX(-50%) rotate(-.6deg);
       padding: 8px 10px 8px 12px; border-radius: 18px; background: #f4e8cf; color: #2b1a0e; white-space: nowrap;
       box-shadow: 0 0 0 3px #b8864f, inset 0 0 0 5px #f4e8cf, inset 0 0 0 7px rgba(184,134,79,.45), 0 8px 18px rgba(0,0,0,.45); }
+    @media (min-width: 641px) { #lobby { top: calc(max(10px, env(safe-area-inset-top)) + 78px); } } /* under the tip tag */
     #lobby.show { display: flex; animation: cardIn .45s cubic-bezier(.3,1.5,.5,1); }
     #lobby > img { width: 40px; height: 40px; animation: tBob 1.4s ease-in-out infinite; }
     #lobby .txt { display: flex; flex-direction: column; line-height: 1.25; }
@@ -137,7 +139,6 @@
     #role .l2:empty { display: none; } #role .l2 { color: #2f6b3a; font-weight: 700; }
     /* a kid's aim: a ring in the middle of the screen, red when a santa is in it */
     #aim { position: fixed; left: 50%; top: 46%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid rgba(255,255,255,.75); box-shadow: 0 0 0 1px rgba(0,0,0,.35); pointer-events: none; display: none; transition: transform .12s, border-color .12s; }
-    body.kid:not(.ended):not(.menu) #aim { display: block; } #aim.on { border-color: #ff5a4a; transform: scale(1.25); }
     body.menu #hud, body.menu #tasks, body.menu #arrows, body.menu #coach, body.menu #tb, body.menu #stick { display: none; }
     #tWhistle { width: 76px; height: 76px; right: 6px; bottom: 98px; background-image: url(ui/town/felt-green.webp); color: #fff; display: none; }
     body.kid #tWhistle { display: flex; }
