@@ -63,11 +63,15 @@ const baseOf = (body: THREE.Object3D) => {
 // built once only to get its geometry (shared by every far santa, never disposed); the rest of this body is dropped
 const loGeo = santaLo ? baseOf(buildPlushSanta(LO_STEP, env, 'rest', santaLo)).geometry : null;
 /** the real plush Santa, the same for every body (bots and you), built once per body and reused across rounds */
+const SANTA_LIFT = 1.6;
 function plushSanta() {
   const body = buildPlushSanta(STEP, env, 'rest', santaData); optimizeSanta(body);
   const bb = new THREE.Box3().setFromObject(body); SCALE = 1.5 / Math.max(0.5, bb.max.y - bb.min.y);
   body.scale.setScalar(SCALE); body.position.y = -GROUND_Y * SCALE;
   body.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = false; });
+  // the felt suit is painted deep (made for a lit studio); out in the night town it read far darker than the kids, who
+  // carry their own glow. Lift the painted colours (set, not multiplied: some materials are shared between bodies)
+  body.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined; if (m && !Array.isArray(m) && m.vertexColors && m.color) m.color.setScalar(SANTA_LIFT); });
   const root = new THREE.Group(); root.add(body); scene.add(root);
   const base = baseOf(body);
   return { root, body, anim: createAnimator(body), base, hiGeo: base.geometry };
