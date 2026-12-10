@@ -26,6 +26,7 @@ import '../src/hunt/minigame/stocking.ts';
 import '../src/hunt/minigame/sleigh.ts';
 import '../src/hunt/minigame/reindeer.ts';
 import '../src/hunt/minigame/chimney.ts';
+import '../src/hunt/minigame/star.ts';
 applyLang();
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -264,6 +265,8 @@ function play(kind: string, x: number, y: number, z: number, loud: number, own =
     case 'hay-reindeer': for (let i = 0; i < 6; i++) noise(p, 2200 + Math.random() * 1800, 1.5, 0.12 * v, 0.07, i * 0.07); break; // hay sliding out of the pail
     case 'reindeer': for (let i = 0; i < 2; i++) noise(p, 2400, 1, 0.26 * v, 0.2, i * 0.22); noise(p, 260, 0.8, 0.22 * v, 0.35, 0.42); break; // swish swish, then a pleased huff
     case 'slip-reindeer': { const c = ac!, n = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain(), lfo = c.createOscillator(), lg = c.createGain(), t = c.currentTime; n.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = 520; gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.7 * v, t + 0.05); gn.gain.linearRampToValueAtTime(0.0001, t + 0.55); lfo.frequency.value = 28; lg.gain.value = 0.35 * v; lfo.connect(lg); lg.connect(gn.gain); n.connect(f); f.connect(gn); gn.connect(p); n.start(t); n.stop(t + 0.6); lfo.start(t); lfo.stop(t + 0.6); for (const at of [0.5, 0.78]) { tone(p, 85, 'sine', 0.5 * v, 0.18, at, 55); noise(p, 500, 0.9, 0.35 * v, 0.1, at); } break; } // a fluttering snort, then two hoof stamps
+    case 'seat-star': noise(p, 700, 1.2, 0.22 * v, 0.07); tone(p, 260, 'sine', 0.16 * v, 0.12, 0, 180); break; // the felt cone pushed home on the tip
+    case 'plug-star': tone(p, 2300, 'square', 0.04 * v, 0.02); noise(p, 3800, 6, 0.2 * v, 0.03); tone(p, 1400, 'square', 0.03 * v, 0.02, 0.05); noise(p, 2600, 6, 0.16 * v, 0.03, 0.05); break; // the plug clicks in
     case 'tree': for (let i = 0; i < 3; i++) tone(p, 1700 + Math.random() * 700, 'sine', 0.12 * v, 0.7, i * 0.15); break;
     case 'star': [523, 659, 784, 1047].forEach((f, i) => tone(p, f, 'sine', 0.2, 1.2, i * 0.08)); break;
     case 'grumble': tone(p, 220, 'sawtooth', 0.15, 0.4, 0, 120); break;
@@ -663,6 +666,7 @@ function frame(now: number) {
   // the window: frosted at the edges when a kid is within 6 m (a freeze keeps it open and working: a step is heard)
   const kidD = Math.min(...kids.map((k) => Math.hypot(k.x - me.x, k.z - me.z)));
   mg.frost = Math.max(0, Math.min(1, (6 - kidD) / 3)); mg.update(dt);
+  if (outcome === 'win' && mg.isOpen) { mg.close(); showEnd(); } // the star went up inside the window this frame: the round is over
   kidSteps(dt);
   for (const s of spots) s.mark.visible = s.cool <= 0 && (s.kind !== 'tree' || meter >= 100);
   const left = Math.max(0, 300 - T);

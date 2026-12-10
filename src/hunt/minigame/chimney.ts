@@ -8,7 +8,7 @@ import { scrubSlip } from './judge.ts';
 import { Closeup } from './closeup.ts';
 import { MAKERS, type MgCtx, type Minigame } from './host.ts';
 import { firstTime, mitten } from './paper.ts';
-import { canvas, dentNormal, feltMat, feltNormal, lantern, rbox, rng, rust, tex } from './props.ts';
+import { BACK, HORIZON, canvas, dentNormal, feltMat, feltNormal, lantern, rbox, rng, rust, tex, village } from './props.ts';
 
 const TAU = Math.PI * 2, TOP = 1.0, R_OUT = 0.46, R_IN = 0.3, LIFT_PX = 90, SCRUB_WIDTHS = 3;
 const RIDGE = 0.95, TILT = 0.28, roofY = (z: number) => 0.05 - z * Math.tan(TILT); // the roof falls towards the viewer
@@ -54,40 +54,6 @@ function roofTiles(rx: number, ry: number) {
   }
   for (let i = 0; i < 2000; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,220,200' : '30,10,5'},${0.04 + r() * 0.07})`; g.fillRect(r() * 512, r() * 512, 1 + r() * 2, 1); }
   return tex(c, true, rx, ry);
-}
-
-/** the view past the ridge: night sky with a moon, then the village down the hill (snowy hills, pines, cottages with
- *  warm windows, a church and the lit town tree). A tall picture laid behind the scene; aim() slides it so the
- *  village sits just over the ridge whatever the window's shape */
-const BACK = 2048, HORIZON = 1700;
-function backdrop() {
-  const w = BACK, h = BACK, [c, g] = canvas(w, h), r = rng(31), y0 = HORIZON - 260; // y0: the far hills
-  const sky = g.createLinearGradient(0, 0, 0, HORIZON); sky.addColorStop(0, '#08102a'); sky.addColorStop(0.6, '#162a58'); sky.addColorStop(1, '#4d67a0');
-  g.fillStyle = sky; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(255,250,235,${0.3 + r() * 0.6})`; g.beginPath(); g.arc(r() * w, r() * (HORIZON - 200), 0.8 + r() * 2.2, 0, TAU); g.fill(); }
-  const mx = w * 0.66, my = HORIZON - 330, halo = g.createRadialGradient(mx, my, 30, mx, my, 330); halo.addColorStop(0, 'rgba(220,232,255,.55)'); halo.addColorStop(1, 'rgba(220,232,255,0)');
-  g.fillStyle = halo; g.fillRect(mx - 330, my - 330, 660, 660);
-  const moon = g.createRadialGradient(mx - 20, my - 20, 6, mx, my, 86); moon.addColorStop(0, '#fffdf2'); moon.addColorStop(1, '#e6e3d2'); g.fillStyle = moon; g.beginPath(); g.arc(mx, my, 84, 0, TAU); g.fill();
-  g.fillStyle = 'rgba(170,170,160,.25)'; for (const [dx, dy, rr] of [[-26, -12, 18], [22, 18, 13], [8, -32, 9]]) { g.beginPath(); g.arc(mx + dx, my + dy, rr, 0, TAU); g.fill(); }
-  const hill = (yy: number, amp: number, col: string, ph: number) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 8) g.lineTo(x, yy + Math.sin(x / 260 + ph) * amp + Math.sin(x / 70 + ph * 2) * amp * 0.25); g.lineTo(w, h); g.fill(); };
-  const tree = (x: number, y: number, s: number, col: string, snow = true) => { for (let k = 0; k < 3; k++) { const ty = y - k * s * 0.5, tw = s * (0.55 - k * 0.13); g.fillStyle = col; g.beginPath(); g.moveTo(x, ty - s * 0.7); g.lineTo(x - tw, ty); g.lineTo(x + tw, ty); g.fill(); if (snow) { g.fillStyle = 'rgba(225,235,250,.75)'; g.beginPath(); g.moveTo(x, ty - s * 0.7); g.lineTo(x - tw * 0.45, ty - s * 0.32); g.lineTo(x + tw * 0.3, ty - s * 0.4); g.fill(); } } };
-  const glow = (x: number, y: number, rr: number, a: number) => { const gr = g.createRadialGradient(x, y, 1, x, y, rr); gr.addColorStop(0, `rgba(255,196,110,${a})`); gr.addColorStop(1, 'rgba(255,196,110,0)'); g.fillStyle = gr; g.fillRect(x - rr, y - rr, rr * 2, rr * 2); };
-  hill(y0, 40, '#2e4472', 0.4); for (let i = 0; i < 40; i++) tree(r() * w, y0 + 10 + r() * 30, 34 + r() * 26, '#1c3044');
-  hill(y0 + 90, 26, '#6c84b4', 1.9);
-  const house = (x: number, y: number, s: number) => {
-    g.fillStyle = '#3c2f36'; g.fillRect(x - s, y - s * 0.9, s * 2, s * 0.9);
-    g.fillStyle = '#dfe7f6'; g.beginPath(); g.moveTo(x - s * 1.25, y - s * 0.85); g.lineTo(x, y - s * 1.75); g.lineTo(x + s * 1.25, y - s * 0.85); g.fill();
-    g.fillStyle = '#4a3a3a'; g.fillRect(x + s * 0.45, y - s * 1.75, s * 0.28, s * 0.6); // a chimney
-    for (const dx of [-0.55, 0.3]) { glow(x + dx * s + s * 0.12, y - s * 0.45, s * 1.1, 0.4); g.fillStyle = '#ffcf86'; g.fillRect(x + dx * s, y - s * 0.6, s * 0.25, s * 0.28); }
-  };
-  for (let i = 0; i < 22; i++) house(50 + i * 92 + r() * 40, y0 + 160 + r() * 70, 20 + r() * 12);
-  const cx = w * 0.3; g.fillStyle = '#3a2e38'; g.fillRect(cx, y0 + 40, 60, 120); g.beginPath(); g.moveTo(cx - 10, y0 + 44); g.lineTo(cx + 30, y0 - 80); g.lineTo(cx + 70, y0 + 44); g.fill(); glow(cx + 30, y0 + 80, 46, 0.5); g.fillStyle = '#ffd896'; g.fillRect(cx + 22, y0 + 66, 16, 28);
-  const tx = w * 0.5, ty = y0 + 230; tree(tx, ty, 110, '#1f4a35', false);
-  for (let i = 0; i < 40; i++) { const t = r(), y = ty - t * 95, x = tx + (r() - 0.5) * (1 - t) * 100; glow(x, y, 12, 0.9); g.fillStyle = ['#ffe28a', '#ff8a7a', '#9ee6ff'][i % 3]; g.fillRect(x - 2.5, y - 2.5, 5, 5); }
-  g.fillStyle = '#ffe9a0'; g.beginPath(); g.arc(tx, ty - 104, 7, 0, TAU); g.fill(); glow(tx, ty - 104, 34, 0.8);
-  hill(HORIZON + 30, 18, '#55699a', 3.2); for (let i = 0; i < 30; i++) tree(r() * w, HORIZON + 70 + r() * 60, 40 + r() * 30, '#1a2c3e'); // the near hillside, mostly hidden by the ridge
-  for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(255,255,255,${0.3 + r() * 0.5})`; g.beginPath(); g.arc(r() * w, r() * HORIZON, 1 + r() * 2.4, 0, TAU); g.fill(); } // falling snow
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
 /** see-through diamond mesh for the hood's sides */
@@ -192,7 +158,7 @@ class Chimney implements Minigame {
     this.stage = new Closeup(this.ctx.renderer); this.stage.fit(el.parentElement ?? el);
     const sc = this.stage.scene;
     // a moonlit night: cool light from behind and above, the lantern warm in front
-    sc.background = backdrop();
+    sc.background = village();
     for (const o of sc.children) { const l = o as THREE.HemisphereLight; if (l.isHemisphereLight) { l.intensity = 0.5; l.color.set(0xb9ccff); l.groundColor.set(0x3a2a26); } }
     sc.environmentIntensity = 0.3; this.stage.key.intensity = 1.1; this.stage.key.color.set(0xdfe8ff); this.stage.key.position.set(-1.5, 5, -2.5);
 

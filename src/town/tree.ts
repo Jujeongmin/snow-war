@@ -30,6 +30,17 @@ function tier(k: number): D {
   };
 }
 
+/** the tree's fat five-point star, outer radius 0.75, centred on its thickness. puff rounds it up like a stuffed felt
+ *  star (the close-up's); 0 is the town's crisp one */
+export function starGeometry(puff = 0) {
+  const sh = new THREE.Shape();
+  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.32 : 0.75; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+  const sg = puff
+    ? new THREE.ExtrudeGeometry(sh, { depth: 0.18 * puff, bevelEnabled: true, bevelSize: 0.1 * puff, bevelThickness: 0.16 * puff, bevelSegments: 8, bevelOffset: -0.1 * puff })
+    : new THREE.ExtrudeGeometry(sh, { depth: 0.18, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 2 });
+  return sg.translate(0, 0, -(puff ? 0.18 * puff : 0.18) / 2);
+}
+
 export class TownTree {
   root = new THREE.Group();
   private lights: THREE.InstancedMesh;
@@ -104,10 +115,7 @@ export class TownTree {
     this.root.add(this.gifts);
 
     // the star: a fat five-point star, gold; it glows brighter with every level
-    const sh = new THREE.Shape();
-    for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.32 : 0.75; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-    const sg = new THREE.ExtrudeGeometry(sh, { depth: 0.18, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 2 });
-    sg.translate(0, 0, -0.09);
+    const sg = starGeometry();
     this.starM = new THREE.MeshBasicMaterial({ color: 0xc8a040, toneMapped: false });
     this.star = new THREE.Mesh(sg, this.starM);
     this.star.position.y = tierY(TIERS - 1) + tierH(TIERS - 1) + 0.55;
