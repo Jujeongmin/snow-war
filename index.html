@@ -173,7 +173,7 @@
     #role img { width: 96px; height: 96px; filter: drop-shadow(0 4px 4px rgba(0,0,0,.3)); }
     #role .l2:empty { display: none; } #role .l2 { color: #2f6b3a; font-weight: 700; }
     /* a kid's aim: a ring in the middle of the screen, red when a santa is in it */
-    #aim { position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); padding: 2px 8px; border-radius: 10px; background: #e8402f; color: #fff; font-size: 13px; font-weight: 800; line-height: 18px; box-shadow: 0 2px 0 rgba(0,0,0,.35); pointer-events: none; display: none; white-space: nowrap; } /* which of the santas in reach the red ring is on: 1/2 */
+ /* which of the santas in reach the red ring is on: 1/2 */
     body.menu #hud, body.menu #tasks, body.menu #arrows, body.menu #coach, body.menu #tb, body.menu #stick { display: none; }
     #tWhistle { width: 76px; height: 76px; right: 6px; bottom: 98px; background-image: url(ui/town/felt-green.webp); color: #fff; display: none; }
     body.kid #tWhistle { display: flex; }
@@ -184,6 +184,13 @@
     body.mg #stick, body.mg #tJump, body.mg #coach, body.mg #hud .meter { display: none; }
     /* in a mission the clock stays (time still runs), tucked inside the window's frame, left of the close button */
     body.mg #hud { z-index: 21; left: calc(max(12px, env(safe-area-inset-left)) + 16px); top: calc(max(12px, env(safe-area-inset-top)) + 12px); transform: scale(.78); transform-origin: 0 0; }
+    #count { position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 15; display: flex; align-items: center; gap: 6px; padding: 4px 14px 4px 6px; border-radius: 999px; pointer-events: none; white-space: nowrap;
+      background: rgba(255, 246, 226, .94); color: #5a3f24; font: 700 15px/1.2 var(--font, sans-serif); box-shadow: 0 3px 0 #b8864f, 0 6px 10px rgba(0,0,0,.35); }
+    #count img { width: 26px; height: 26px; object-fit: contain; } #count .sep { width: 1px; height: 18px; background: #c9ab7f; margin: 0 4px; }
+    #count .santa b { color: #b3261e; } #count .kid b { color: #2f6b3a; }
+    body.menu #count, body.lobby #count { display: none; }
+    @media (min-width: 1201px) { body:not(.lobby) #coach { top: calc(max(10px, env(safe-area-inset-top)) + 46px); } }
+    @media (max-width: 640px) { #count { top: calc(max(8px, env(safe-area-inset-top)) + 138px); font-size: 13px; } #count img { width: 22px; height: 22px; } #coach { top: 188px; } } /* under the clock, the meter and the list */
     body.ended #tb, body.ended #stick, body.ended #coach { display: none; } /* the end card has its own button */
     body.mg #tb { z-index: 30; } body.mg #tAct { display: none; }
   </style>
@@ -205,10 +212,10 @@
     <label class="row"><span class="lSfx"></span><span class="vol"><input type="range" id="vSfx" min="0" max="100" step="5" /><b></b></span></label>
     <button type="button" class="ok"></button></div></div>
   <div id="start" class="card-wrap"><div class="felt"><h1></h1><div class="load"><i></i></div><button type="button" id="bPlay"><img src="ui/hunt/role-santa.webp" alt="" /><span><b></b><small></small></span></button><button type="button" id="bFriend"><img src="ui/hunt/human-badge.webp" alt="" /><span><b></b><small></small></span></button><div class="friend"><button type="button" class="make"></button><div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" /><button type="button" class="go"></button></div><p class="msg"></p><button type="button" class="plain back"></button></div></div></div>
+  <div id="count"><img src="ui/hunt/role-santa.webp" alt="" /><span class="santa"></span><i class="sep"></i><img src="ui/hunt/role-kid.webp" alt="" /><span class="kid"></span></div>
   <div id="lobby"><img src="ui/hunt/human-badge.webp" alt="" /><div class="txt"><b class="t1"></b><span><span class="n"></span> · <span class="t"></span></span><small class="alone"></small></div><button type="button" class="now"></button><button type="button" class="leave"></button></div>
   <div id="lockTip"></div>
   <div id="role" class="card-wrap"><div class="felt"><img alt="" /><h2></h2><p class="l1"></p><p class="l2"></p></div></div>
-  <div id="aim"></div>
   <script type="module" src="./preview/hunt-spike.ts"></script>
 </body>
 </html>

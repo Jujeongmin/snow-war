@@ -883,7 +883,6 @@ function aimScore(k: Kid, b: Body) {
 }
 /** a santa the player chose by hand (wheel, C, a tap): it keeps the ring while the view stays near it */
 let aimHold = -1;
-const aimEl = $('aim');
 /** the santas a throw can reach now, best first */
 function aimList() {
   const k = kids[myKid]; if (!k) return [] as number[];
@@ -895,7 +894,7 @@ function aimNext(dir = 1) {
   const i = l.indexOf(aimSlot); aimSlot = aimHold = l[(i + dir + l.length) % l.length];
 }
 function aim(now: number) {
-  const k = kids[myKid]; if (!k || outcome) { aimSlot = aimHold = -1; aimRing.visible = false; aimEl.style.display = 'none'; return; }
+  const k = kids[myKid]; if (!k || outcome) { aimSlot = aimHold = -1; aimRing.visible = false; return; }
   const l = aimList(), best = l.length ? l[0] : -1, bs = best >= 0 ? aimScore(k, bodies[best]) : Infinity;
   const hs = aimHold >= 0 && bodies[aimHold] ? aimScore(k, bodies[aimHold]) : Infinity;
   if (hs < Infinity) aimSlot = aimHold; // a hand pick holds while it is in reach, in sight and in front (it may walk)
@@ -906,18 +905,6 @@ function aim(now: number) {
   }
   const t = bodies[aimSlot]; aimRing.visible = !!t;
   if (t) { aimRing.position.set(t.x, t.y + 0.06, t.z); const sc = 1 + Math.sin(now / 160) * 0.08; aimRing.scale.set(sc, 1, sc); }
-  // 1/2 over its head when there are more to choose from
-  const i = l.indexOf(aimSlot);
-  if (t && l.length > 1 && i >= 0) {
-    AV.set(t.x, t.y + t.hop + 2.25, t.z).project(cam);
-    if (AV.z < 1) {
-      const r = canvas.getBoundingClientRect(), txt = `${i + 1}/${l.length}`;
-      if (aimEl.textContent !== txt) aimEl.textContent = txt;
-      aimEl.style.left = (r.left + (AV.x + 1) / 2 * r.width).toFixed(0) + 'px'; aimEl.style.top = (r.top + (1 - AV.y) / 2 * r.height).toFixed(0) + 'px';
-      aimEl.style.display = 'block'; return;
-    }
-  }
-  aimEl.style.display = 'none';
 }
 /** a tap on the screen: the santa drawn nearest the finger (in range, in sight) is the one to hit */
 function pickAt(cx: number, cy: number) {
@@ -1057,7 +1044,17 @@ let hudSec = -1, hudMeter = -1;
 // the face arrives after the first draw (and the phone layout changes the size): measure again then
 const reInk = () => { hudSec = hudMeter = -1; if (endEl.classList.contains('show')) centreInk(endEl.querySelector('.banner span') as HTMLElement); };
 document.fonts?.ready.then(reInk); document.fonts?.addEventListener('loadingdone', reInk); addEventListener('resize', reInk);
+let countKey = '';
+const countSanta = $('count').querySelector('.santa') as HTMLElement, countKid = $('count').querySelector('.kid') as HTMLElement;
+/** the head count at the top centre, for everyone: the real santas (bodies past the bots; a guest is not told who)
+ *  still free and how many sit in the jail, and the kids */
+function countShow() {
+  const total = Math.max(1, nBodies - BOTS), caught = bodies.filter((b) => b.jailed).length, key = `${LANG}|${total}|${caught}|${nKids}`;
+  if (key === countKey) return; countKey = key;
+  countSanta.innerHTML = W.count.santa(total - caught, caught).replace(/(\d+)/, '<b>$1</b>'); countKid.innerHTML = W.count.kid(nKids).replace(/(\d+)/, '<b>$1</b>');
+}
 function hudShow(left: number) {
+  countShow();
   const sec = Math.min(300, Math.ceil(left)); // T starts a hair below 0 while the round settles
   if (sec !== hudSec) { hudSec = sec; clockTxt.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; centreInk(clockTxt); clockEl.classList.toggle('low', sec <= 30 && sec > 0); }
   if (myRole === 'kid') { const k = kids[myKid]; if (k) {
@@ -1245,14 +1242,14 @@ function lobbyTick() {
   if (isHost && net && !starting && (startNow || (!code && (left <= 0 || lobbyNames >= LOBBY_MAX)))) {
     if (lobbyNames <= 1) { startSolo(); return; }
     starting = true; const n = net;
-    n.start().then((all) => { if (net !== n) return; const me = n.account; goRole({ role: me in all.santa ? 'santa' : 'kid', slot: me in all.santa ? all.santa[me] : all.kid[me] ?? 0, mates: Object.values(all.santa).filter((v) => v !== all.santa[me]), bodies: all.bodies, kids: all.kids, all }); })
+    n.start().then((all) => { if (net !== n) return; const me = n.account; goRole({ role: me in all.santa ? 'santa' : 'kid', slot: me in all.santa ? all.santa[me] : all.kid[me] ?? 0, mates: me in all.santa ? Object.values(all.santa).filter((v) => v !== all.santa[me]) : [], bodies: all.bodies, kids: all.kids, all }); })
       .catch(() => { starting = false; });
   }
 }
 /** my role from the server: set up the round and show the role card */
 function goRole(r: MyRole) {
   if (!net || r.role === 'none') { leaveNet(); toMenu(); return; }
-  myRole = r.role; nBodies = r.bodies; nKids = r.kids; mates = r.mates;
+  myRole = r.role; nBodies = r.bodies; nKids = r.kids; mates = r.role === 'santa' ? r.mates : [];
   realSlot = r.role === 'santa' ? r.slot : -1; myKid = r.role === 'kid' ? r.slot : -1;
   if (r.all) applyAll(r.all); else { roles = null; accOfSlot.clear(); accOfKid.clear(); }
   begin();
@@ -1284,7 +1281,7 @@ async function preload() {
   for (const n of [...SAMPLES, 'town-amb', 'fire']) { const u = `sfx/hunt/${n}.ogg`; fetched.set(u, fetch(u).then((r) => r.arrayBuffer())); }
   const pics = Promise.all(PICS.map((n) => { const im = new Image(); im.src = `ui/hunt/${n}.webp`; return im.decode().catch(() => {}); }));
   for (let s = 0; s < MAX_BODIES; s++) { const pl = plushPool[s] ?? (plushPool[s] = plushSanta()); pl.root.visible = false; await tick(); }
-  for (let i = 0; i < MAX_KIDS; i++) { const k = kidMesh(i); k.root.visible = false; scene.remove(k.root); await tick(); }
+  for (let i = 0; i < MAX_KIDS; i++) { const k = kidMesh(i); scene.remove(k.root); await tick(); }
   // shaders: show every body (and a far santa's coarse body) far out of sight for one compile, then hide them again
   const shown: THREE.Object3D[] = [];
   for (const pl of plushPool) { pl.root.visible = true; pl.root.position.set(0, -200, 0); shown.push(pl.root); }
@@ -1294,7 +1291,8 @@ async function preload() {
   renderer.render(scene, cam); keepPrograms(); // and upload: textures and buffers go to the GPU on a draw
   drawMenu(performance.now(), 0);
   if (loGeo && plushPool[0]) plushPool[0].base.geometry = plushPool[0].hiGeo;
-  for (const o of shown) o.visible = false; for (const k of kidPool) scene.remove(k.root);
+  for (const o of shown) o.visible = false;
+  for (const k of kidPool) { scene.remove(k.root); k.root.visible = true; } // out of the scene is out of sight; a round adds them back as they are
   await tick();
   // each mission window once, unseen (it draws with the game's renderer, so it compiles and uploads here)
   document.body.classList.add('warm');

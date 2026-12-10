@@ -68,6 +68,8 @@ interface Words {
   endKid: { win: [string, string]; caught: (sec: number) => [string, string]; timeout: [string, string] }; fled: [string, string];
   /** over the real santas when the round ends, and over a fellow santa during it */
   reveal: string; mate: string;
+  /** the head count at the top centre: real santas still free (and how many are caught) and kids */
+  count: { santa: (n: number, caught: number) => string; kid: (n: number) => string };
   /** the mouse lock hint (desktop): K is a key cap */
   lockOn: (k: K) => string; lockOff: (k: K) => string;
 }
@@ -110,7 +112,7 @@ const ko: Words = {
   jail: { in: '잡혔어요! 눈사람 감옥에서 동료를 기다려요.', free: (a) => `감옥 옆에서 ${a} 꾹 눌러 동료를 꺼내요.`, freeing: '동료를 꺼내는 중…' },
   endKid: { win: ['산타 승리!', '별이 달렸어요. 진짜 산타를 끝내 못 찾았어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타를 찾았어요!`], timeout: ['꼬마 승리!', '시간 끝! 산타가 선물을 다 못 돌렸어요.'] },
   fled: ['꼬마 승리!', '진짜 산타가 모두 떠났어요.'],
-  reveal: '진짜 산타', mate: '동료', lockOn: (k) => `드래그로 둘러보기 · ${k('Tab')} 마우스 잠그기`, lockOff: (k) => `${k('Tab')} 마우스 풀기`,
+  reveal: '진짜 산타', mate: '동료', count: { santa: (n, c) => `진짜 산타 ${n}명${c ? ` (${c}명 갇힘)` : ''}`, kid: (n) => `꼬마 ${n}명` }, lockOn: (k) => `드래그로 둘러보기 · ${k('Tab')} 마우스 잠그기`, lockOff: (k) => `${k('Tab')} 마우스 풀기`,
 };
 
 const en: Words = {
@@ -151,7 +153,7 @@ const en: Words = {
   jail: { in: 'Caught! Wait in the snowman jail for a teammate.', free: (a) => `Hold ${a} by the jail to free your teammates.`, freeing: 'Freeing your teammates…' },
   endKid: { win: ['Santa Wins!', 'The star went up. You never found the real Santa.'], caught: (s) => ['Kids Win!', `You found the real Santa in ${s} s!`], timeout: ['Kids Win!', "Time's up! Santa didn't get the presents out."] },
   fled: ['Kids Win!', 'Every real Santa left.'],
-  reveal: 'Real Santa', mate: 'Teammate', lockOn: (k) => `Drag to look · ${k('Tab')} lock mouse`, lockOff: (k) => `${k('Tab')} free mouse`,
+  reveal: 'Real Santa', mate: 'Teammate', count: { santa: (n, c) => `${n} real Santa${n === 1 ? '' : 's'}${c ? ` (${c} caught)` : ''}`, kid: (n) => `${n} kid${n === 1 ? '' : 's'}` }, lockOn: (k) => `Drag to look · ${k('Tab')} lock mouse`, lockOff: (k) => `${k('Tab')} free mouse`,
 };
 
 const ja: Words = {
@@ -192,7 +194,7 @@ const ja: Words = {
   jail: { in: 'つかまった！雪だるまの牢屋で仲間を待とう。', free: (a) => `牢屋のそばで${a}長押しして仲間を出そう。`, freeing: '仲間を出しています…' },
   endKid: { win: ['サンタの勝ち！', '星がかざられた。本物のサンタは見つからなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタを見つけた！`], timeout: ['子どもの勝ち！', '時間切れ！サンタはプレゼントを配りきれなかった。'] },
   fled: ['子どもの勝ち！', '本物のサンタがみんな帰っちゃった。'],
-  reveal: '本物のサンタ', mate: '仲間', lockOn: (k) => `ドラッグで見回す · ${k('Tab')} マウスを固定`, lockOff: (k) => `${k('Tab')} マウスを解除`,
+  reveal: '本物のサンタ', mate: '仲間', count: { santa: (n, c) => `本物のサンタ ${n}人${c ? `（${c}人つかまった）` : ''}`, kid: (n) => `子ども ${n}人` }, lockOn: (k) => `ドラッグで見回す · ${k('Tab')} マウスを固定`, lockOff: (k) => `${k('Tab')} マウスを解除`,
 };
 
 export let T: Words = { ko, en, ja }[LANG];
@@ -209,7 +211,7 @@ export function applyLang() {
   document.documentElement.lang = LANG; document.title = T.title; document.documentElement.style.setProperty('--font', FONT); document.documentElement.style.setProperty('--font-read', FONT_READ);
   // fetch the face's pieces now (it is split by unicode range): a canvas that draws before they arrive, or a line shown
   // the moment a round ends, would otherwise come out blank or in the system face
-  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.tasks, T.starTask, ...Object.values(T.mission), T.menu.play, T.menu.playSub, T.menu.friend, T.menu.friendSub, T.menu.make, T.menu.join, T.menu.codeHint, T.menu.back, T.lobby.title, T.lobby.leave, T.lockOn((x) => x), T.lockOff((x) => x), T.lobby.now, T.lobby.alone, T.lobby.friendTitle, T.lobby.code('ABCDEFGHJKMNPQRSTUVWXYZ'), T.lobby.tell, T.lobby.waitHost, T.lobby.start, T.lobby.count(8), T.lobby.sec(20), T.kid.throw, T.kid.whistle, T.reveal, T.mate, '0123456789'].join('');
+  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.tasks, T.starTask, ...Object.values(T.mission), T.menu.play, T.menu.playSub, T.menu.friend, T.menu.friendSub, T.menu.make, T.menu.join, T.menu.codeHint, T.menu.back, T.lobby.title, T.lobby.leave, T.lockOn((x) => x), T.lockOff((x) => x), T.lobby.now, T.lobby.alone, T.lobby.friendTitle, T.lobby.code('ABCDEFGHJKMNPQRSTUVWXYZ'), T.lobby.tell, T.lobby.waitHost, T.lobby.start, T.count.santa(8, 8), T.count.kid(8), T.lobby.count(8), T.lobby.sec(20), T.kid.throw, T.kid.whistle, T.reveal, T.mate, '0123456789'].join('');
   document.fonts?.load(`700 20px ${FACE[LANG]}`, words).catch(() => {});
   document.fonts?.load(`16px ${READ[LANG]}`, words).catch(() => {});
 }
