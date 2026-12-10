@@ -61,7 +61,7 @@
     #coach { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; top: 12px; display: none; align-items: center; gap: 10px; max-width: min(600px, calc(100vw - 24px)); min-height: 52px; box-sizing: border-box; padding: 6px 12px 6px 2px;
       border-style: solid; border-width: 10px 16px 10px 74px; border-image: url(ui/town/tag.webp) 22 26 22 160 fill stretch; /* widths follow border-width (smaller on phones) */
       background: linear-gradient(#c18a4f, #c18a4f) 74px 10px / calc(100% - 90px) calc(100% - 20px) no-repeat border-box;
-      color: #2b1a0e; font: 16px/1.42 var(--font-read, system-ui); filter: drop-shadow(0 4px 4px rgba(0,0,0,.45)); pointer-events: none; transform-origin: 30px 50%; }
+      color: #2b1a0e; font: 16px/1.95 var(--font-read, system-ui); filter: drop-shadow(0 4px 4px rgba(0,0,0,.45)); pointer-events: none; /* tall lines: key caps on one line must not touch the next */ transform-origin: 30px 50%; }
     #coach.show { display: flex; } #coach.pop { animation: tagIn .35s cubic-bezier(.3,1.6,.5,1); }
     @keyframes tagIn { from { transform: rotate(-6deg) scale(.92); opacity: 0; } }
     #coach img { width: 40px; height: 40px; flex: none; margin-left: -6px; }
