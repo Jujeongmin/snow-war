@@ -183,7 +183,9 @@
     /* the mission window (#mg, built by src/hunt/minigame/host.ts) covers the town; the walk stick and jump hide */
     body.mg #stick, body.mg #tJump, body.mg #coach, body.mg #hud .meter { display: none; }
     /* in a mission the clock stays (time still runs), tucked inside the window's frame, left of the close button */
-    body.mg #hud { z-index: 21; left: calc(max(12px, env(safe-area-inset-left)) + 16px); top: calc(max(12px, env(safe-area-inset-top)) + 12px); transform: scale(.78); transform-origin: 0 0; }
+    /* inside the mission window's frame (12 px out, an 11 px kraft border): clock top left, head count top centre */
+    body.mg #hud { z-index: 21; left: calc(max(12px, env(safe-area-inset-left)) + 20px); top: calc(max(12px, env(safe-area-inset-top)) + 22px); transform: scale(.78); transform-origin: 0 0; }
+    body.mg #count { z-index: 21; top: calc(max(12px, env(safe-area-inset-top)) + 19px); transform: translateX(-50%) scale(.86); transform-origin: 50% 0; }
     #count { position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 15; display: flex; align-items: center; gap: 6px; padding: 4px 14px 4px 6px; border-radius: 999px; pointer-events: none; white-space: nowrap;
       background: rgba(255, 246, 226, .94); color: #5a3f24; font: 700 15px/1.2 var(--font, sans-serif); box-shadow: 0 3px 0 #b8864f, 0 6px 10px rgba(0,0,0,.35); }
     #count img { width: 26px; height: 26px; object-fit: contain; } #count .sep { width: 1px; height: 18px; background: #c9ab7f; margin: 0 4px; }

@@ -26,7 +26,7 @@ const CSS = `
 #mg.three { background: transparent; }
 #mg.three .board { background: transparent; box-shadow: inset 0 0 0 9px #b8864f, inset 0 0 0 11px rgba(70,40,15,.55), inset 0 0 26px 12px rgba(20,14,8,.45), 0 0 0 100vmax #101a15; }
 #mg.paused .stage { pointer-events: none; filter: saturate(.6) brightness(.85); }
-#mg .close { position: absolute; right: 10px; top: 10px; width: 52px; height: 52px; border: 0; padding: 0; cursor: pointer; z-index: 2;
+#mg .close { position: absolute; right: 20px; top: 20px; width: 52px; height: 52px; border: 0; padding: 0; cursor: pointer; z-index: 2;
   background: url(ui/town/felt-red.webp) center / contain no-repeat; filter: drop-shadow(0 3px 2px rgba(0,0,0,.4)); }
 #mg .close::before, #mg .close::after { content: ''; position: absolute; left: 50%; top: 50%; width: 20px; height: 4px; margin: -2px 0 0 -10px; border-radius: 2px; background: #fff4e6; transform: rotate(45deg); }
 #mg .close::after { transform: rotate(-45deg); }
