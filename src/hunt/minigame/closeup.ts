@@ -7,23 +7,27 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 const SZ = new THREE.Vector2();
+/** the room reflections, baked once per renderer and shared by every close-up (kept for the page's life: baking them
+ *  on each mission window cost a frame) */
+const ENVS = new WeakMap<THREE.WebGLRenderer, THREE.WebGLRenderTarget>();
+function roomEnv(renderer: THREE.WebGLRenderer) {
+  let e = ENVS.get(renderer);
+  if (!e) { const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment(); e = pm.fromScene(room, 0.04); pm.dispose(); room.dispose(); ENVS.set(renderer, e); }
+  return e;
+}
 
 export class Closeup {
   readonly scene = new THREE.Scene();
   readonly cam = new THREE.PerspectiveCamera(32, 1, 0.05, 40);
   readonly key: THREE.DirectionalLight;
   private readonly renderer: THREE.WebGLRenderer;
-  /** the room reflections: a render target, freed whole (its texture alone would leave the target behind) */
-  private readonly env: THREE.WebGLRenderTarget;
   private el: HTMLElement | null = null;
   private readonly ray = new THREE.Raycaster(); private readonly ndc = new THREE.Vector2();
 
   constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
     this.scene.background = new THREE.Color(0x1c2735);
-    const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
-    this.env = pm.fromScene(room, 0.04); pm.dispose(); room.dispose();
-    this.scene.environment = this.env.texture; this.scene.environmentIntensity = 0.45;
+    this.scene.environment = roomEnv(renderer).texture; this.scene.environmentIntensity = 0.45;
     this.scene.add(new THREE.HemisphereLight(0xffe7c4, 0x3b2c22, 1.3));
     this.key = new THREE.DirectionalLight(0xffd7a3, 1.6); this.key.position.set(3, 5, 3);
     this.key.castShadow = true; this.key.shadow.mapSize.set(1024, 1024); this.key.shadow.normalBias = 0.02; this.key.shadow.bias = -0.0005;
@@ -94,6 +98,6 @@ export class Closeup {
     }
     this.scene.traverse((o) => { if ((o as THREE.Light).isLight) (o as THREE.Light).dispose(); });
     if ((this.scene.background as THREE.Texture | null)?.isTexture) (this.scene.background as THREE.Texture).dispose();
-    this.env.dispose(); this.scene.clear(); this.el = null;
+    this.scene.clear(); this.el = null;
   }
 }

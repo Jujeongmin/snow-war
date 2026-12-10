@@ -50,7 +50,7 @@ function lum(c: HTMLCanvasElement) {
 }
 
 /** pressed felt: soft lumps and a mat of short fibres */
-export function feltNormal(rx = 1, ry = rx, k = 2.2, seed = 3) {
+function feltNormal_(rx = 1, ry = rx, k = 2.2, seed = 3) {
   const n = 256, r = rng(seed), h = new Float32Array(n * n);
   for (const [p, w] of [[8, 0.5], [24, 0.3], [64, 0.2]] as const) { const v = vnoise(n, p, r); for (let i = 0; i < h.length; i++) h[i] += v[i] * w; }
   for (let f = 0; f < 2200; f++) {
@@ -60,7 +60,7 @@ export function feltNormal(rx = 1, ry = rx, k = 2.2, seed = 3) {
   return normalMap(h, n, k, rx, ry);
 }
 /** stocking stitch: rows of little Vs */
-export function knitNormal(rx = 1, ry = rx, k = 3) {
+function knitNormal_(rx = 1, ry = rx, k = 3) {
   const n = 256, cw = 16, ch = 12, h = new Float32Array(n * n), r = rng(9), nz = vnoise(n, 32, r);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const u = (x % cw) / cw, v = (y % ch) / ch; let m = 0;
@@ -73,19 +73,19 @@ export function knitNormal(rx = 1, ry = rx, k = 3) {
   return normalMap(h, n, k, rx, ry);
 }
 /** a spiral wrap of yarn round a rope or runner: diagonal ridges */
-export function wrapNormal(rx = 1, ry = rx, k = 2.5) {
+function wrapNormal_(rx = 1, ry = rx, k = 2.5) {
   const n = 128, h = new Float32Array(n * n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) h[y * n + x] = Math.sin(((x + y) / n) * TAU * 8) * 0.5 + Math.sin(((x * 3 - y) / n) * TAU * 6) * 0.06;
   return normalMap(h, n, k, rx, ry);
 }
 /** hammered tin / worn iron */
-export function dentNormal(rx = 1, ry = rx, k = 1.2) {
+function dentNormal_(rx = 1, ry = rx, k = 1.2) {
   const n = 128, r = rng(5), a = vnoise(n, 12, r), b = vnoise(n, 32, r), h = a.map((v, i) => v * 0.7 + b[i] * 0.3);
   return normalMap(h, n, k, rx, ry);
 }
 
 /** planks: a colour map and its normal map. Planks run across u (horizontal boards) */
-export function planks(opts: { boards: number; hue: number; sat: number; light: number; nails?: boolean; seed?: number; rx?: number; ry?: number }) {
+function planks_(opts: { boards: number; hue: number; sat: number; light: number; nails?: boolean; seed?: number; rx?: number; ry?: number }) {
   const n = 512, [c, g] = canvas(n), r = rng(opts.seed ?? 1), bh = n / opts.boards;
   for (let b = 0; b < opts.boards; b++) {
     const j = r() - 0.5, y0 = b * bh;
@@ -104,7 +104,7 @@ export function planks(opts: { boards: number; hue: number; sat: number; light: 
   return { map, normal };
 }
 /** loose golden straw, strands mostly along u */
-export function straw(rx = 1, ry = rx, seed = 2, spread = 0.35) {
+function straw_(rx = 1, ry = rx, seed = 2, spread = 0.35) {
   const n = 512, [c, g] = canvas(n), r = rng(seed);
   g.fillStyle = '#a77a32'; g.fillRect(0, 0, n, n);
   for (let i = 0; i < 2600; i++) {
@@ -115,7 +115,7 @@ export function straw(rx = 1, ry = rx, seed = 2, spread = 0.35) {
   return { map: tex(c, true, rx, ry), normal: normalMap(lum(c), n, 7, rx, ry) };
 }
 /** red tartan for a blanket, with a cream fringe stripe pattern */
-export function plaid(rx = 1, ry = rx) {
+function plaid_(rx = 1, ry = rx) {
   const n = 256, [c, g] = canvas(n);
   g.fillStyle = '#b3262a'; g.fillRect(0, 0, n, n);
   const band = (p: number, w: number, col: string) => { g.fillStyle = col; g.fillRect(p, 0, w, n); g.fillRect(0, p, n, w); };
@@ -123,7 +123,7 @@ export function plaid(rx = 1, ry = rx) {
   return tex(c, true, rx, ry);
 }
 /** a knitted blanket: red with a cream border and snowflakes, for a saddle cloth */
-export function snowflakeKnit() {
+function snowflakeKnit_() {
   const n = 512, [c, g] = canvas(n);
   g.fillStyle = '#b8282b'; g.fillRect(0, 0, n, n);
   g.fillStyle = '#f2e6cc'; g.fillRect(0, 0, n, 34); g.fillRect(0, n - 34, n, 34); // the border at both long hems
@@ -141,7 +141,7 @@ export function snowflakeKnit() {
   return tex(c, true);
 }
 /** rusty iron: dark grey with orange-brown blotches */
-export function rust(rx = 1, ry = rx) {
+function rust_(rx = 1, ry = rx) {
   const n = 256, [c, g] = canvas(n), r = rng(11), a = vnoise(n, 8, r), b = vnoise(n, 40, r), img = g.createImageData(n, n);
   for (let i = 0; i < n * n; i++) {
     const t = Math.max(0, Math.min(1, (a[i] * 0.75 + b[i] * 0.35 - 0.45) * 2.4)), q = b[i];
@@ -151,7 +151,7 @@ export function rust(rx = 1, ry = rx) {
 }
 
 /** the night sky behind a scene: deep blue to a pale horizon, stars, a big soft moon at (mx, my) of the frame */
-export function nightSky(mx = 0.7, my = 0.18) {
+function nightSky_(mx = 0.7, my = 0.18) {
   const w = 1024, h = 1024, [c, g] = canvas(w, h), r = rng(21);
   const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0b1430'); gr.addColorStop(0.55, '#1d3260'); gr.addColorStop(1, '#5a74a8');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
@@ -168,7 +168,7 @@ export function nightSky(mx = 0.7, my = 0.18) {
  *  close-up slides it (repeat / offset) so row HORIZON lands where it wants the land to start. moon: x as a fraction of
  *  the width, y in rows above HORIZON */
 export const BACK = 2048, HORIZON = 1700;
-export function village(opts: { moon?: [number, number]; townTree?: boolean } = {}) {
+function village_(opts: { moon?: [number, number]; townTree?: boolean } = {}) {
   const w = BACK, h = BACK, [c, g] = canvas(w, h), r = rng(31), y0 = HORIZON - 260; // y0: the far hills
   const sky = g.createLinearGradient(0, 0, 0, HORIZON); sky.addColorStop(0, '#08102a'); sky.addColorStop(0.6, '#162a58'); sky.addColorStop(1, '#4d67a0');
   g.fillStyle = sky; g.fillRect(0, 0, w, h);
@@ -206,7 +206,7 @@ export function coverBackground(t: THREE.Texture, aspect: number, fx = 0.5) {
 }
 /** the view out of a stable window at night: sky and moon, snowy hills, pines, a lit cottage and a fence, frost
  *  creeping in from the corners */
-export function windowView() {
+function windowView_() {
   const w = 512, h = 448, [c, g] = canvas(w, h), r = rng(33);
   const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0e1a3c'); gr.addColorStop(0.7, '#2f4a84'); gr.addColorStop(1, '#6d86bb');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
@@ -345,3 +345,27 @@ export function ropeCoil(r: number, mat: THREE.Material) {
 export function rbox(w: number, h: number, d: number, r: number, m: THREE.Material) {
   return new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), m);
 }
+
+/** the painted textures are pure functions of their arguments and slow to paint (a fifth of a second for some): each is
+ *  painted once per page and handed out as a fresh Texture on the same picture, so a window may still free its own */
+const painted = new Map<string, unknown>();
+function fresh<R>(v: R): R {
+  if (v instanceof THREE.Texture) { const t = v.clone(); t.needsUpdate = true; return t as R; }
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fresh(x)])) as R;
+  return v;
+}
+function memo<A extends unknown[], R>(name: string, f: (...a: A) => R): (...a: A) => R {
+  return (...a: A) => { const key = name + JSON.stringify(a); if (!painted.has(key)) painted.set(key, f(...a)); return fresh(painted.get(key) as R); };
+}
+export const feltNormal = memo('feltNormal', feltNormal_);
+export const knitNormal = memo('knitNormal', knitNormal_);
+export const wrapNormal = memo('wrapNormal', wrapNormal_);
+export const dentNormal = memo('dentNormal', dentNormal_);
+export const planks = memo('planks', planks_);
+export const straw = memo('straw', straw_);
+export const plaid = memo('plaid', plaid_);
+export const snowflakeKnit = memo('snowflakeKnit', snowflakeKnit_);
+export const rust = memo('rust', rust_);
+export const nightSky = memo('nightSky', nightSky_);
+export const village = memo('village', village_);
+export const windowView = memo('windowView', windowView_);

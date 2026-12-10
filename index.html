@@ -20,6 +20,10 @@
     #hud .meter i { position: absolute; left: 19.8%; top: 31.2%; height: 40.1%; width: 0; max-width: 68.5%; border-radius: 999px; background: url(ui/hunt/hud-meter-fill.webp) left center / auto 100% repeat-x; transition: width .6s cubic-bezier(.3,1.4,.5,1); box-shadow: inset 0 -2px 3px rgba(60,20,10,.35); }
     #hud .meter span { position: absolute; left: 54%; top: 51.2%; z-index: 1; color: #fffaf0; font-size: 17px; line-height: 1; white-space: nowrap; letter-spacing: .5px;
       text-shadow: 0 0 2px #4a1a0c, 1px 1px 0 #4a1a0c, -1px 1px 0 #4a1a0c, 1px -1px 0 #4a1a0c, -1px -1px 0 #4a1a0c, 0 2px 2px rgba(0,0,0,.4); } /* the share done, in the middle of the bar */
+    #start .load { height: 8px; margin: -6px 18px 6px; border-radius: 99px; background: #e3d3b0; overflow: hidden; box-shadow: inset 0 1px 2px rgba(90,60,30,.35); transition: opacity .4s; }
+    #start .load i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #c8382a, #e8664f); transition: width .2s; }
+    #start.ready .load { opacity: 0; height: 0; margin: 0; } #start button:disabled { filter: saturate(.4) brightness(.92); cursor: wait; }
+    body.warm #mg { opacity: 0; pointer-events: none; }
     #gear { position: fixed; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); z-index: 60; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
       background: #f4e8cf; box-shadow: 0 3px 0 #b8864f, 0 5px 10px rgba(0,0,0,.4); display: grid; place-items: center; touch-action: manipulation; }
     #gear svg { width: 30px; height: 30px; fill: #7a1f16; transition: transform .3s; } @media (hover: hover) { #gear:hover svg { transform: rotate(40deg); } }
@@ -200,7 +204,7 @@
     <label class="row"><span class="lMusic"></span><span class="vol"><input type="range" id="vMusic" min="0" max="100" step="5" /><b></b></span></label>
     <label class="row"><span class="lSfx"></span><span class="vol"><input type="range" id="vSfx" min="0" max="100" step="5" /><b></b></span></label>
     <button type="button" class="ok"></button></div></div>
-  <div id="start" class="card-wrap show"><div class="felt"><h1></h1><button type="button" id="bPlay"><img src="ui/hunt/role-santa.webp" alt="" /><span><b></b><small></small></span></button><button type="button" id="bFriend"><img src="ui/hunt/human-badge.webp" alt="" /><span><b></b><small></small></span></button><div class="friend"><button type="button" class="make"></button><div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" /><button type="button" class="go"></button></div><p class="msg"></p><button type="button" class="plain back"></button></div></div></div>
+  <div id="start" class="card-wrap show"><div class="felt"><h1></h1><div class="load"><i></i></div><button type="button" id="bPlay"><img src="ui/hunt/role-santa.webp" alt="" /><span><b></b><small></small></span></button><button type="button" id="bFriend"><img src="ui/hunt/human-badge.webp" alt="" /><span><b></b><small></small></span></button><div class="friend"><button type="button" class="make"></button><div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" /><button type="button" class="go"></button></div><p class="msg"></p><button type="button" class="plain back"></button></div></div></div>
   <div id="lobby"><img src="ui/hunt/human-badge.webp" alt="" /><div class="txt"><b class="t1"></b><span><span class="n"></span> · <span class="t"></span></span><small class="alone"></small></div><button type="button" class="copy"></button><button type="button" class="now"></button><button type="button" class="leave"></button></div>
   <div id="lockTip"></div>
   <div id="role" class="card-wrap"><div class="felt"><img alt="" /><h2></h2><p class="l1"></p><p class="l2"></p></div></div>

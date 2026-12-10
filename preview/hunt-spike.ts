@@ -38,8 +38,12 @@ const R = (a: number, b: number) => a + (b - a) * rand();
 
 // ------------------------------------------------------------------ renderer
 const canvas = $('c') as HTMLCanvasElement;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+/** phones and tablets (or ?mobile): no MSAA, fewer pixels, less snow, the coarse santa body sooner, and the pixel
+ *  ratio steps down further while the frame rate stays low */
+const MOBILE = new URLSearchParams(location.search).has('mobile') || matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, powerPreference: 'high-performance' });
+const PR_MAX = Math.min(devicePixelRatio, MOBILE ? 1.25 : 1.5), PR_MIN = Math.min(PR_MAX, MOBILE ? 0.75 : 1);
+let pixelRatio = PR_MAX; renderer.setPixelRatio(pixelRatio);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
@@ -50,12 +54,12 @@ function resize() { renderer.setSize(innerWidth, innerHeight, false); cam.aspect
 addEventListener('resize', resize); resize();
 scene.add(new THREE.HemisphereLight(0x7f95cc, 0x2a2a3a, 1.6));
 const moon = new THREE.DirectionalLight(0xbcd0ff, 1.5); moon.position.set(-30, 50, 30); scene.add(moon);
-const sky = buildSky(scene, { snow: 3000 });
+const sky = buildSky(scene, { snow: MOBILE ? 1200 : 3000 }); sky.setPixelRatio(pixelRatio);
 const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const STEP = 0.02; let SCALE = 0.55;
 // a coarse copy of the body for santas further than LOD_FAR: same bones and attributes, about a fifth of the
 // triangles. At that distance a santa is a few dozen pixels tall and the two look the same.
-const LO_STEP = 0.045, LOD_FAR = 12;
+const LO_STEP = 0.045, LOD_FAR = MOBILE ? 8 : 12;
 const [santaData, santaLo] = await Promise.all([loadSantaData(STEP), loadSantaData(LO_STEP)]);
 /** the body's base (non-shell) skinned mesh */
 const baseOf = (body: THREE.Object3D) => {
@@ -84,7 +88,7 @@ preloadKids();
 
 // ------------------------------------------------------------------ town and roads
 const town = makeTown();
-const view = buildTown(town, { mobile: false });
+const view = buildTown(town, { mobile: MOBILE });
 scene.add(view.root);
 const LINES = [-69, -23, 23], N = LINES.length, LO = -69, HI = 23; // the north-west 2x2 blocks: denser crowd
 const nodes: { x: number; z: number }[] = [];
@@ -291,6 +295,12 @@ const sampleBuf: Record<string, AudioBuffer> = {};
 /** made and woken on any gesture (iOS: touchend and click count, touchstart may not; after a call or alarm the
  *  context is 'interrupted', not 'suspended', so anything but running is resumed) */
 const bgm = new Audio(); let bgmGain: GainNode; const BGM_VOL = 0.32;
+// the music starts buffering with the page (crossOrigin before src), not at the first tap
+bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = 'music/hunt-bgm.ogg';
+/** sound files fetched while the first card shows: decoding needs the AudioContext (a tap), the download does not.
+ *  Each file's bytes are handed out once (decodeAudioData detaches them) */
+const fetched = new Map<string, Promise<ArrayBuffer>>();
+const bytes = (url: string) => { const p = fetched.get(url) ?? fetch(url).then((r) => r.arrayBuffer()); fetched.delete(url); return p; };
 /** the settings card's two sliders, 0..1, kept in this browser. Music has its own bus straight to the speakers, so the
  *  effects slider (master) never touches it; a freeze ducks both */
 const volOf = (k: string) => { try { const v = localStorage.getItem(k); return v === null ? 1 : Math.min(1, Math.max(0, +v || 0)); } catch { return 1; } };
@@ -307,12 +317,12 @@ function audio() {
   if (ac) { if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); if (bgm.paused && !document.hidden) bgm.play().catch(() => {}); return; }
   try { (navigator as unknown as { audioSession?: { type: string } }).audioSession!.type = 'playback'; } catch { /* not Safari 16.4+ */ }
   ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.9 * vol.sfx; master.connect(ac.destination); townBus = ac.createGain(); townBus.connect(master);
-  for (const n of SAMPLES) fetch(`sfx/hunt/${n}.ogg`).then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => { sampleBuf[n] = b; }).catch(() => {});
+  for (const n of SAMPLES) bytes(`sfx/hunt/${n}.ogg`).then((a) => ac!.decodeAudioData(a)).then((b) => { sampleBuf[n] = b; }).catch(() => {});
   // town wind: a short VARCO loop held in memory, straight to master (it is what is left in a freeze)
-  fetch('sfx/hunt/town-amb.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
+  bytes('sfx/hunt/town-amb.ogg').then((a) => ac!.decodeAudioData(a)).then((b) => {
     const s = ac!.createBufferSource(), g = ac!.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0.55; s.connect(g); g.connect(master); s.start(); }).catch(() => {});
   // fires: one short crackle loop, each hearth at its own speed and start so they never tick together
-  fetch('sfx/hunt/fire.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
+  bytes('sfx/hunt/fire.ogg').then((a) => ac!.decodeAudioData(a)).then((b) => {
     for (const h of hearths) {
       const c = ac!, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createPanner();
       s.buffer = b; s.loop = true; s.playbackRate.value = 0.9 + Math.random() * 0.2; f.type = 'lowpass'; f.frequency.value = 2400; g.gain.value = 0.7;
@@ -322,7 +332,6 @@ function audio() {
   }).catch(() => {});
   // music: a two-minute VARCO track streamed (decoded it would be ~45 MB), through town so a freeze ducks it too.
   // Its level is a GainNode: iOS ignores <audio>.volume
-  bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = 'music/hunt-bgm.ogg';
   bgmGain = ac.createGain(); bgmGain.gain.value = BGM_VOL; musicDuck = ac.createGain(); musicBus = ac.createGain(); musicBus.gain.value = vol.music; musicBus.connect(ac.destination);
   ac.createMediaElementSource(bgm).connect(bgmGain).connect(musicDuck).connect(musicBus);
   bgm.play().catch(() => {});
@@ -1123,7 +1132,8 @@ function begin() {
   $('tAct').textContent = myRole === 'kid' ? W.kid.throw : W.btn.act; $('tWhistle').textContent = W.kid.whistle;
   coachHtml = ''; tipOn = null; reset();
 }
-function setStartBusy(on: boolean) { for (const b of startEl.querySelectorAll('button')) (b as HTMLButtonElement).disabled = on; }
+function setStartBusy(on: boolean) { startBusy = on; for (const b of startEl.querySelectorAll('button')) (b as HTMLButtonElement).disabled = on || !loaded; }
+let startBusy = false, loaded = false;
 /** start: into a gathering room, walking the town while others join; quick play with no server: a round alone.
  * A friends' room: make one (its code to share) or join one by code */
 async function startOnline(how: Join = { quick: true }) {
@@ -1249,7 +1259,46 @@ function roleWords() {
 }
 
 // ------------------------------------------------------------------ loop
+// ------------------------------------------------------------------ loading, behind the first card
+// Everything a round needs is made before the buttons wake: every santa and kid body, their shaders, each mission
+// window once (its scene, textures and shaders), the pictures of every card, and the sound files. Nothing is built or
+// compiled for the first time in a round
+const PICS = ['ai-badge', 'end-banner', 'end-card', 'end-kid', 'end-santa', 'end-time', 'hud-clock', 'hud-meter-fill', 'hud-meter', 'human-badge', 'jail', 'mg-kraft', 'role-kid', 'role-santa', 't-snowball', 't-whistle', ...KINDS.map((k) => 'm-' + k)];
+const MAX_BODIES = BOTS + 2, MAX_KIDS = 6; // the server's most: 20 bots + 2 santas (8 people), 6 kids
+/** a window frees its materials on close, and three drops a shader program once no material uses it: the next open
+ *  would compile it all again (13 to 17 programs, a fifth of a second). Every program alive now is held for the page's
+ *  life instead (three's own use count: one more user that never leaves) */
+const kept = new Set<object>();
+function keepPrograms() { for (const p of renderer.info.programs ?? []) if (!kept.has(p)) { kept.add(p); (p as unknown as { usedTimes: number }).usedTimes++; } }
+async function preload() {
+  const bar = startEl.querySelector('.load i') as HTMLElement, steps = MAX_BODIES + MAX_KIDS + KINDS.length + 2; let done = 0;
+  const tick = async () => { done++; bar.style.width = `${Math.round(done / steps * 100)}%`; await new Promise((r) => requestAnimationFrame(() => r(null))); };
+  for (const n of [...SAMPLES, 'town-amb', 'fire']) { const u = `sfx/hunt/${n}.ogg`; fetched.set(u, fetch(u).then((r) => r.arrayBuffer())); }
+  const pics = Promise.all(PICS.map((n) => { const im = new Image(); im.src = `ui/hunt/${n}.webp`; return im.decode().catch(() => {}); }));
+  for (let s = 0; s < MAX_BODIES; s++) { const pl = plushPool[s] ?? (plushPool[s] = plushSanta()); pl.root.visible = false; await tick(); }
+  for (let i = 0; i < MAX_KIDS; i++) { const k = kidMesh(i); k.root.visible = false; scene.remove(k.root); await tick(); }
+  // shaders: show every body (and a far santa's coarse body) far out of sight for one compile, then hide them again
+  const shown: THREE.Object3D[] = [];
+  for (const pl of plushPool) { pl.root.visible = true; pl.root.position.set(0, -200, 0); shown.push(pl.root); }
+  for (const k of kidPool) { k.root.visible = true; k.root.position.set(0, -200, 0); scene.add(k.root); shown.push(k.root); }
+  if (loGeo && plushPool[0]) plushPool[0].base.geometry = loGeo;
+  try { await renderer.compileAsync(scene, cam); } catch { renderer.compile(scene, cam); }
+  renderer.render(scene, cam); keepPrograms(); // and upload: textures and buffers go to the GPU on a draw
+  if (loGeo && plushPool[0]) plushPool[0].base.geometry = plushPool[0].hiGeo;
+  for (const o of shown) o.visible = false; for (const k of kidPool) scene.remove(k.root);
+  await tick();
+  // each mission window once, unseen (it draws with the game's renderer, so it compiles and uploads here)
+  document.body.classList.add('warm');
+  for (const [i, k] of KINDS.entries()) {
+    try { mg.open(k, -100 - i, { renderer, step: () => {}, cue: () => {} }); for (let f = 0; f < 2; f++) { mg.update(1 / 60); await new Promise((r) => requestAnimationFrame(() => r(null))); } } catch { /* a window that fails here fails in the round too: not this loader's job */ }
+    keepPrograms(); mg.close(); await tick();
+  }
+  mg.clear(); document.body.classList.remove('warm');
+  await pics; await tick();
+  loaded = true; startEl.classList.add('ready'); setStartBusy(startBusy);
+}
 toMenu();
+preload();
 /** every word written once into the page (buttons, cards, the gear, the mission tags) in the current language */
 function relabel() {
   $('tJump').textContent = W.btn.jump; $('tAct').textContent = myRole === 'kid' ? W.kid.throw : W.btn.act; $('tWhistle').textContent = W.kid.whistle;
@@ -1281,11 +1330,23 @@ relabel();
 (window as any).__h = { get tasks() { return tasks; }, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
   startSolo, startOnline, hostAct, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
+/** a slow device: below 42 fps for 2 s steps the pixel ratio down (to PR_MIN), above 57 for 6 s steps it back up.
+ *  Only in a round with the page in front (a hidden page or the menu says nothing about the game's frame rate) */
+let resAt = 0;
+function scaleRes(now: number) {
+  if (phase !== 'play' || document.hidden || mg.isOpen) { resAt = now; return; }
+  const low = fps < 42, high = fps > 57 && pixelRatio < PR_MAX;
+  if (!low && !high) { resAt = now; return; }
+  if (now - resAt < (low ? 2000 : 6000)) return; resAt = now;
+  const next = Math.round(Math.min(PR_MAX, Math.max(PR_MIN, pixelRatio + (low ? -0.15 : 0.15))) * 100) / 100;
+  if (next !== pixelRatio) { pixelRatio = next; renderer.setPixelRatio(next); sky.setPixelRatio(next); resize(); }
+}
 const camPos = new THREE.Vector3();
 let stAt = 0, snapAt = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now; fps = fps * 0.95 + (1 / Math.max(0.001, dt)) * 0.05;
+  scaleRes(now);
   if (setEl.classList.contains('show')) { input.keys.clear(); input.take(); input.mx = input.my = 0; } else input.poll();
   const pr = input.take();
   if (phase === 'menu') { // the town turning slowly behind the first card
@@ -1347,7 +1408,7 @@ function frame(now: number) {
     if (!b.mine && !hold) { const air = b.hop > 0 || (b.remote && b.air > 0); b.anim.setSpeed(air ? 0 : b.speed / SCALE * 0.42); b.anim.setAir(air, b.remote ? 1 : b.vy); }
     // fur: full on my own santa (always close to the camera), lighter on the others and off once they are far
     if (!hold) b.anim.update(dt);
-    furLod(b.body, b.mine ? d : Math.max(d, 4.5), !b.mine || input.touch);
+    furLod(b.body, b.mine ? d : Math.max(d, 4.5), !b.mine || input.touch || MOBILE);
     if (loGeo) { const pl = plushPool[b.slot], far = d > LOD_FAR, g = far ? loGeo : pl.hiGeo; if (pl.base.geometry !== g) pl.base.geometry = g; if (far) pl.body.userData.rig.shells.visible = false; }
   }
   if (meter !== treeAt) treeShow(Math.floor(meter / 20) > Math.floor(Math.max(0, treeAt) / 20));
