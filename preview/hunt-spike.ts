@@ -185,15 +185,17 @@ function kidMesh(i: number) {
 let ac: AudioContext | null = null; let master: GainNode;
 /** everything but the freeze sounds and my own goes through town: ducked to 25% while I am frozen (only the wind is left) */
 let townBus: GainNode;
-let noiseBuf: AudioBuffer;
 /** VARCO samples: the whistle, the release peeps, a boot in snow, and each mission's work and slip sound.
  *  A sound is played by its kind: 'wrap' plays wrap-work, 'slip-wrap' plays wrap-slip. Until a file is in (or if it
  *  fails to load) the synth below plays instead */
 const KINDS = ['list', 'wrap', 'stocking', 'chimney', 'sleigh', 'reindeer', 'tree'] as const;
-const SAMPLES = ['whistle', 'whistle-end', 'crunch', 'bells-far', 'bells-near', ...KINDS.flatMap((k) => [`${k}-work`, `${k}-slip`])];
+/** every sound in the game is a VARCO clip (V8 sfx_generate, cut by tools/sfx-trim.py): no synth */
+const CUES = ['step', 'kstep', 'throw', 'grumble', 'caught', 'star', 'scrub-chimney', 'cap-chimney', 'brush-reindeer', 'hay-reindeer', 'tick-sleigh', 'seat-star', 'plug-star'];
+const SAMPLES = ['whistle', 'whistle-end', 'crunch', 'bells-far', 'bells-near', ...CUES, ...KINDS.flatMap((k) => [`${k}-work`, `${k}-slip`])];
 const sampleOf = (kind: string) => kind.startsWith('slip-') ? kind.slice(5) + '-slip' : (KINDS as readonly string[]).includes(kind) ? kind + '-work' : kind;
 /** the files are all cut to the same peak: a work sound sits well under a slip */
-const sampleGain = (name: string) => name.endsWith('-work') ? 0.45 : 1;
+const GAIN: Record<string, number> = { step: 0.3, kstep: 0.3, throw: 0.6, grumble: 0.8, 'scrub-chimney': 0.5, 'brush-reindeer': 0.6, 'hay-reindeer': 0.6, 'tick-sleigh': 0.5, 'seat-star': 0.7, 'plug-star': 0.6 };
+const sampleGain = (name: string) => GAIN[name] ?? (name.endsWith('-work') ? 0.45 : 1);
 const sampleBuf: Record<string, AudioBuffer> = {};
 /** made and woken on any gesture (iOS: touchend and click count, touchstart may not; after a call or alarm the
  *  context is 'interrupted', not 'suspended', so anything but running is resumed) */
@@ -222,7 +224,6 @@ function audio() {
   bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = '/music/hunt-bgm.ogg';
   bgmGain = ac.createGain(); bgmGain.gain.value = BGM_VOL; ac.createMediaElementSource(bgm).connect(bgmGain).connect(townBus);
   bgm.play().catch(() => {});
-  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
 for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, audio, { passive: true });
 document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) { bgm.pause(); ac.suspend().catch(() => {}); } else { ac.resume().catch(() => {}); bgm.play().catch(() => {}); } });
@@ -236,44 +237,17 @@ function townBells() {
   s.buffer = b; g.gain.value = far ? 0.5 : 0.3; s.connect(g); g.connect(p); p.connect(townBus); s.onended = () => { s.disconnect(); g.disconnect(); p.disconnect(); }; s.start();
 }
 function panner(x: number, y: number, z: number, out: AudioNode) { const p = ac!.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 3; p.rolloffFactor = 1.2; p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; p.connect(out); return p; }
-function noise(dest: AudioNode, f: number, q: number, vol: number, dur: number, at = 0) { const c = ac!, s = c.createBufferSource(); s.buffer = noiseBuf; const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); s.connect(fl); fl.connect(g); g.connect(dest); const t = c.currentTime + at; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05); }
-function tone(dest: AudioNode, f: number, type: OscillatorType, vol: number, dur: number, at = 0, f2?: number) { const c = ac!, o = c.createOscillator(); o.type = type; const t = c.currentTime + at; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur); const g = c.createGain(); o.connect(g); g.connect(dest); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.05); }
 /** own: my santa's sound (not ducked in a freeze: it is the one I must hear) */
 /** how many times each sound was asked for (read by tests through __h) */
 const sfxCount: Record<string, number> = {};
 function play(kind: string, x: number, y: number, z: number, loud: number, own = false) {
   sfxCount[kind] = (sfxCount[kind] ?? 0) + 1;
   if (!ac) return; const name = sampleOf(kind), sample = sampleBuf[name], freeze = name === 'whistle' || name === 'whistle-end' || name === 'crunch';
-  const p = panner(x, y + 1, z, own || freeze ? master : townBus), v = 0.25 + loud * 0.75;
-  if (sample) { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = sample; g.gain.value = v * sampleGain(name); s.connect(g); g.connect(p); s.onended = () => { s.disconnect(); g.disconnect(); p.disconnect(); }; s.start(); return; }
-  switch (kind) {
-    case 'step': noise(p, 900, 1.2, 0.12 * v, 0.08); break;
-    case 'list': noise(p, 4200, 4, 0.16 * v, 0.05); noise(p, 2600, 3, 0.14 * v, 0.09, 0.07); break; // a pen tick
-    case 'slip-list': for (let i = 0; i < 9; i++) noise(p, 900 + i * 260, 1.4, 0.32 * v * (1 - i / 12), 0.12, i * 0.05); tone(p, 140, 'triangle', 0.25 * v, 0.25, 0.48, 90); break; // the scroll unrolls and the roll thumps down
-    case 'kstep': noise(p, 700, 1.1, 0.16 * v, 0.07); noise(p, 2200, 2, 0.05 * v, 0.05, 0.01); break; // a kid's boots on snow
-    case 'wrap': for (let i = 0; i < 2; i++) { noise(p, 5200, 6, 0.2 * v, 0.04, i * 0.16); tone(p, 3400, 'sine', 0.05 * v, 0.05, i * 0.16); noise(p, 1800, 2, 0.12 * v, 0.07, i * 0.16 + 0.02); } break; // scissors: snip snip
-    case 'slip-wrap': { const c = ac!, s = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain(), t = c.currentTime; s.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(4200, t + 0.45); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.55 * v, t + 0.03); for (let i = 1; i < 10; i++) gn.gain.setValueAtTime((0.25 + Math.random() * 0.4) * v, t + i * 0.045); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.55); s.connect(f); f.connect(gn); gn.connect(p); s.start(t); s.stop(t + 0.6); break; } // paper ripping
-    case 'stocking': noise(p, 260, 0.9, 0.34 * v, 0.16); tone(p, 120, 'sine', 0.12 * v, 0.14, 0, 80); break; // a soft thump into felt
-    case 'slip-stocking': tone(p, 1700, 'sine', 0.22 * v, 0.16, 0, 2700); tone(p, 2400, 'sine', 0.12 * v, 0.1, 0.12, 1500); tone(p, 95, 'sine', 0.4 * v, 0.25, 0.32, 60); noise(p, 400, 0.8, 0.4 * v, 0.18, 0.32); noise(p, 300, 0.8, 0.2 * v, 0.12, 0.52); break; // a toy squeaks, then clunks on the hearth (and bounces)
-    case 'chimney': for (let i = 0; i < 3; i++) noise(p, 450, 1, 0.35 * v, 0.18, i * 0.2); break;
-    case 'scrub-chimney': noise(p, 3800, 1.4, 0.16 * v, 0.09); noise(p, 1600, 1.2, 0.1 * v, 0.07, 0.02); break; // wire bristles on brick
-    case 'cap-chimney': tone(p, 640, 'triangle', 0.16 * v, 0.25, 0, 600); tone(p, 1520, 'sine', 0.06 * v, 0.35); noise(p, 900, 2, 0.18 * v, 0.08); break; // the tin hood set down
-    case 'tick-sleigh': noise(p, 4200, 9, 0.16 * v, 0.02); tone(p, 2100, 'square', 0.025 * v, 0.015); break; // one ratchet click under my hand
-    case 'sleigh': for (let i = 0; i < 4; i++) { noise(p, 4000, 9, 0.2 * v, 0.02, i * 0.06); tone(p, 2000, 'square', 0.03 * v, 0.015, i * 0.06); } tone(p, 210, 'triangle', 0.32 * v, 0.14, 0.26, 150); noise(p, 1400, 3, 0.2 * v, 0.06, 0.26); tone(p, 2900, 'sine', 0.05 * v, 0.35, 0.27); break; // ratchet, then the bolt seats with a clunk
-    case 'slip-sleigh': tone(p, 2650, 'sine', 0.24 * v, 0.7, 0, 2600); tone(p, 4100, 'sine', 0.1 * v, 0.4); tone(p, 6300, 'sine', 0.05 * v, 0.2); for (const [k, at] of [[1, 0.42], [0.6, 0.58], [0.4, 0.68], [0.25, 0.74]] as const) { tone(p, 1700 + Math.random() * 1400, 'sine', 0.14 * v * k, 0.12, at); noise(p, 3000, 2.5, 0.22 * v * k, 0.05, at); } break; // ping off the runner, then a clatter in the snow
-    case 'brush-reindeer': { const c = ac!, n = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain(), t = c.currentTime; n.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = 0.9; f.frequency.setValueAtTime(1800, t); f.frequency.linearRampToValueAtTime(3400, t + 0.22); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.22 * v, t + 0.06); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.3); n.connect(f); f.connect(gn); gn.connect(p); n.start(t); n.stop(t + 0.32); break; } // one brush stroke through fur
-    case 'hay-reindeer': for (let i = 0; i < 6; i++) noise(p, 2200 + Math.random() * 1800, 1.5, 0.12 * v, 0.07, i * 0.07); break; // hay sliding out of the pail
-    case 'reindeer': for (let i = 0; i < 2; i++) noise(p, 2400, 1, 0.26 * v, 0.2, i * 0.22); noise(p, 260, 0.8, 0.22 * v, 0.35, 0.42); break; // swish swish, then a pleased huff
-    case 'slip-reindeer': { const c = ac!, n = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain(), lfo = c.createOscillator(), lg = c.createGain(), t = c.currentTime; n.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = 520; gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.7 * v, t + 0.05); gn.gain.linearRampToValueAtTime(0.0001, t + 0.55); lfo.frequency.value = 28; lg.gain.value = 0.35 * v; lfo.connect(lg); lg.connect(gn.gain); n.connect(f); f.connect(gn); gn.connect(p); n.start(t); n.stop(t + 0.6); lfo.start(t); lfo.stop(t + 0.6); for (const at of [0.5, 0.78]) { tone(p, 85, 'sine', 0.5 * v, 0.18, at, 55); noise(p, 500, 0.9, 0.35 * v, 0.1, at); } break; } // a fluttering snort, then two hoof stamps
-    case 'seat-star': noise(p, 700, 1.2, 0.22 * v, 0.07); tone(p, 260, 'sine', 0.16 * v, 0.12, 0, 180); break; // the felt cone pushed home on the tip
-    case 'plug-star': tone(p, 2300, 'square', 0.04 * v, 0.02); noise(p, 3800, 6, 0.2 * v, 0.03); tone(p, 1400, 'square', 0.03 * v, 0.02, 0.05); noise(p, 2600, 6, 0.16 * v, 0.03, 0.05); break; // the plug clicks in
-    case 'tree': for (let i = 0; i < 3; i++) tone(p, 1700 + Math.random() * 700, 'sine', 0.12 * v, 0.7, i * 0.15); break;
-    case 'star': [523, 659, 784, 1047].forEach((f, i) => tone(p, f, 'sine', 0.2, 1.2, i * 0.08)); break;
-    case 'grumble': tone(p, 220, 'sawtooth', 0.15, 0.4, 0, 120); break;
-    case 'throw': noise(p, 1200, 2, 0.15, 0.25); break;
-    default: if (kind.startsWith('slip-')) { for (let i = 0; i < 4; i++) noise(p, 500 + Math.random() * 1500, 1, 0.35 * v, 0.2, i * 0.07); tone(p, 220, 'square', 0.12 * v, 0.3, 0.1, 110); } break; // stand-in until each mission's slip sound
-    case 'caught': [392, 330, 262].forEach((f, i) => tone(master, f, 'triangle', 0.25, 0.5, i * 0.18)); break;
-  }
+  if (!sample) return; // still loading (or failed): silence, never a made-up sound
+  const v = 0.25 + loud * 0.75, s = ac.createBufferSource(), g = ac.createGain(); s.buffer = sample; g.gain.value = v * sampleGain(name); s.connect(g);
+  // caught: the round's end, heard flat, not from a place
+  const p = name === 'caught' ? null : panner(x, y + 1, z, own || freeze ? master : townBus); g.connect(p ?? master);
+  s.onended = () => { s.disconnect(); g.disconnect(); p?.disconnect(); }; s.start();
 }
 
 // ------------------------------------------------------------------ bodies

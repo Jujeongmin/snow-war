@@ -56,6 +56,14 @@
       ['tree', '별 달기', '별이 딸깍 꽂히고 반짝', '별이 미끄러져 장식이 와장창', [0, 0.6], [1.91, 3.99]]];
     const SOUNDS = M.flatMap(([k, n, w, sl, aw, as]) => [
       { id: `${k}-work`, name: `${n} · 작업`, use: w, auto: aw }, { id: `${k}-slip`, name: `${n} · 실수`, use: sl, auto: as }]);
+    // the rest (V8 2026-12-10, were synth): [id, name, what it is for, auto cut]
+    SOUNDS.push(...[['step', '산타 발소리', '눈 밟는 발걸음 하나', [0, 0.35]], ['kstep', '아이 발소리', '아이가 눈 밟는 가벼운 발걸음', [3.15, 3.48]],
+      ['throw', '눈덩이 던지기', '휙 날아가는 소리', [0.2, 0.7]], ['grumble', '아이 투덜', '못 찾아서 흥 하는 소리', [0.1, 1.32]],
+      ['caught', '잡혔다', '판이 끝나는 짧은 징글', [0, 1.42]], ['star', '별 반짝 (승리)', '별에 불이 들어오며 반짝', [0, 2.8]],
+      ['scrub-chimney', '굴뚝 솔질 (손끝)', '철솔로 벽돌 한 번 문지름', [2.6, 3.35]], ['cap-chimney', '굴뚝 뚜껑', '양철 뚜껑 내려놓는 땡', [6.97, 7.6]],
+      ['brush-reindeer', '순록 빗질 (손끝)', '털 한 번 쓱', [2.78, 3.22]], ['hay-reindeer', '건초 쏟기', '양동이에서 건초 사르륵', [0.1, 1.15]],
+      ['tick-sleigh', '라쳇 딸깍 (손끝)', '렌치 한 번 딸깍', [0.02, 0.22]], ['seat-star', '별 끼우기', '펠트 별을 꾹 눌러 끼움', [0.06, 0.4]],
+      ['plug-star', '플러그 꽂기', '전구 플러그 딸깍', [2.15, 2.45]]].map(([id, name, use, auto]) => ({ id, name, use, auto })));
     const ac = new AudioContext();
     // every sound is played at the same peak level, so a quiet generation is not judged by its volume
     const peak = (id, a, b) => { const d = buf[id].getChannelData(0), r = buf[id].sampleRate; let m = 1e-4; for (let i = Math.floor(a * r); i < Math.min(d.length, b * r); i++) m = Math.max(m, Math.abs(d[i])); return m; };

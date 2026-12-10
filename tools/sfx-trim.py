@@ -13,6 +13,10 @@ CUTS = {
     'reindeer-work': (0.30, 2.45), 'reindeer-slip': (0.00, 3.00),
     'tree-work': (0.00, 0.60), 'tree-slip': (1.91, 3.99),
     'bells-far': (0.20, 7.50), 'bells-near': (0.10, 4.30),  # town: now and then, far off
+    # the rest of the game's sounds (2026-12-10, V8 instead of synth), windows picked by measurement (tools/sfx-check.py)
+    'step': (0.00, 0.35), 'kstep': (3.15, 3.48), 'throw': (0.20, 0.70), 'grumble': (0.10, 1.32), 'caught': (0.00, 1.42),
+    'star': (0.00, 2.80), 'scrub-chimney': (2.60, 3.35), 'cap-chimney': (6.97, 7.60), 'brush-reindeer': (2.78, 3.22),
+    'hay-reindeer': (0.10, 1.15), 'tick-sleigh': (0.02, 0.22), 'seat-star': (0.06, 0.40), 'plug-star': (2.15, 2.45),
 }
 SR = 44100
 
