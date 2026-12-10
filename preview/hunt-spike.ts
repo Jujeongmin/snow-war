@@ -1134,6 +1134,7 @@ function begin() {
 }
 function setStartBusy(on: boolean) { startBusy = on; for (const b of startEl.querySelectorAll('button')) (b as HTMLButtonElement).disabled = on || !loaded; }
 let startBusy = false, loaded = false;
+let menuA = 0, menuT = 0, loadedAt = 0; // the first card's turning town (drawMenu)
 /** start: into a gathering room, walking the town while others join; quick play with no server: a round alone.
  * A friends' room: make one (its code to share) or join one by code */
 async function startOnline(how: Join = { quick: true }) {
@@ -1284,13 +1285,14 @@ async function preload() {
   if (loGeo && plushPool[0]) plushPool[0].base.geometry = loGeo;
   try { await renderer.compileAsync(scene, cam); } catch { renderer.compile(scene, cam); }
   renderer.render(scene, cam); keepPrograms(); // and upload: textures and buffers go to the GPU on a draw
+  drawMenu(performance.now(), 0);
   if (loGeo && plushPool[0]) plushPool[0].base.geometry = plushPool[0].hiGeo;
   for (const o of shown) o.visible = false; for (const k of kidPool) scene.remove(k.root);
   await tick();
   // each mission window once, unseen (it draws with the game's renderer, so it compiles and uploads here)
   document.body.classList.add('warm');
   for (const [i, k] of KINDS.entries()) {
-    try { mg.open(k, -100 - i, { renderer, step: () => {}, cue: () => {} }); for (let f = 0; f < 2; f++) { mg.update(1 / 60); await new Promise((r) => requestAnimationFrame(() => r(null))); } } catch { /* a window that fails here fails in the round too: not this loader's job */ }
+    try { mg.open(k, -100 - i, { renderer, step: () => {}, cue: () => {} }); for (let f = 0; f < 2; f++) { mg.update(1 / 60); drawMenu(performance.now(), 0); await new Promise((r) => requestAnimationFrame(() => r(null))); } } catch { /* a window that fails here fails in the round too: not this loader's job */ }
     keepPrograms(); mg.close(); await tick();
   }
   mg.clear(); document.body.classList.remove('warm');
@@ -1330,6 +1332,14 @@ relabel();
 (window as any).__h = { get tasks() { return tasks; }, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
   startSolo, startOnline, hostAct, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
+/** the town behind the first card. While loading it holds still (the loader's heavy steps would make a turning
+ *  camera and falling snow jump); once loaded it starts turning, easing in over 1.5 s */
+function drawMenu(now: number, dt: number) {
+  if (loaded) { if (!loadedAt) loadedAt = now; const ease = Math.min(1, (now - loadedAt) / 1500); menuA += dt / 14 * ease * ease; menuT += dt; }
+  const p = town.plaza;
+  cam.position.set(p.x + Math.cos(menuA) * 34, 15, p.z + Math.sin(menuA) * 34); cam.lookAt(p.x, 2, p.z);
+  tree.update(loaded ? dt : 0, menuT, cam); sky.update(menuT, cam); view.update(menuT, cam); renderer.render(scene, cam);
+}
 /** a slow device: below 42 fps for 2 s steps the pixel ratio down (to PR_MIN), above 57 for 6 s steps it back up.
  *  Only in a round with the page in front (a hidden page or the menu says nothing about the game's frame rate) */
 let resAt = 0;
@@ -1349,11 +1359,7 @@ function frame(now: number) {
   scaleRes(now);
   if (setEl.classList.contains('show')) { input.keys.clear(); input.take(); input.mx = input.my = 0; } else input.poll();
   const pr = input.take();
-  if (phase === 'menu') { // the town turning slowly behind the first card
-    const p = town.plaza, a = now / 14000;
-    cam.position.set(p.x + Math.cos(a) * 34, 15, p.z + Math.sin(a) * 34); cam.lookAt(p.x, 2, p.z);
-    tree.update(dt, now / 1000, cam); sky.update(now / 1000, cam); view.update(now / 1000, cam); renderer.render(scene, cam); return;
-  }
+  if (phase === 'menu') { drawMenu(now, dt); return; }
   if (roleT > 0 && (roleT -= dt) <= 0) roleEl.classList.remove('show');
   lockHint();
   const me = bodies[realSlot] ?? null, myK = kids[myKid] ?? null;
