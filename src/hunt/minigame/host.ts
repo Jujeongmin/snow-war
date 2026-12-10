@@ -30,7 +30,16 @@ const CSS = `
   background: url(ui/town/felt-red.webp) center / contain no-repeat; filter: drop-shadow(0 3px 2px rgba(0,0,0,.4)); }
 #mg .close::before, #mg .close::after { content: ''; position: absolute; left: 50%; top: 50%; width: 20px; height: 4px; margin: -2px 0 0 -10px; border-radius: 2px; background: #fff4e6; transform: rotate(45deg); }
 #mg .close::after { transform: rotate(-45deg); }
-#mg .close:active { transform: translateY(2px) scale(.96); }
+#mg .close { transition: transform .16s cubic-bezier(.3,1.6,.5,1), filter .16s; }
+#mg .close:active { transform: translateY(2px) scale(.96); transition-duration: .05s; }
+#mg .stepbtn { width: 88px; height: 88px; cursor: pointer; background: center / contain no-repeat; filter: drop-shadow(0 4px 3px rgba(0,0,0,.4)); transition: transform .16s cubic-bezier(.3,1.6,.5,1), filter .16s; }
+#mg .stepbtn:active { transform: translateY(3px) scale(.95); transition-duration: .05s; }
+@media (hover: hover) {
+  #mg .close:hover { transform: scale(1.1) rotate(8deg); filter: drop-shadow(0 5px 4px rgba(0,0,0,.45)) brightness(1.1); }
+  #mg .close:hover:active { transform: translateY(2px) scale(.96); }
+  #mg .stepbtn:hover { transform: translateY(-3px) scale(1.06); filter: drop-shadow(0 7px 5px rgba(0,0,0,.45)) brightness(1.08); }
+  #mg .stepbtn:hover:active { transform: translateY(3px) scale(.95); }
+}
 #mg .frost { position: absolute; inset: 0; pointer-events: none; opacity: 0; border-radius: 18px;
   background: radial-gradient(ellipse at center, transparent 52%, rgba(214,236,255,.55) 80%, rgba(240,250,255,.92) 100%);
   box-shadow: inset 0 0 40px 12px rgba(235,248,255,.7); transition: opacity .3s; }
@@ -118,7 +127,7 @@ function placeholder(kind: MissionKind) {
         done = d; if (!el) return; el.replaceChildren();
         for (let i = 0; i < STEPS[kind].steps; i++) {
           const b = document.createElement('div');
-          b.style.cssText = `width:88px;height:88px;cursor:pointer;background:url(ui/town/felt-${i < done ? 'green' : 'cream'}.webp) center/contain no-repeat;filter:drop-shadow(0 4px 3px rgba(0,0,0,.4))`;
+          b.className = 'stepbtn'; b.style.backgroundImage = `url(ui/town/felt-${i < done ? 'green' : 'cream'}.webp)`;
           b.addEventListener('pointerdown', () => { if (i !== done) return; ctx.step(true); this.resume(done + 1); });
           el.append(b);
         }

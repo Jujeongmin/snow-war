@@ -33,7 +33,16 @@
     /* (z-index: the filtered picture above paints as its own layer and, as one line, the sentence came out hidden under it) */
     #end .again { margin-top: auto; margin-bottom: 7%; display: flex; flex-direction: column; align-items: center; gap: 4px; }
     #end button { width: 88px; height: 88px; border: 0; padding: 0 14px; cursor: pointer; background: url(ui/town/felt-red.webp) center / contain no-repeat; color: #fff; font: 19px/1.05 var(--font, system-ui); word-break: keep-all; filter: drop-shadow(0 4px 3px rgba(0,0,0,.4)); }
-    #end button:active { transform: translateY(3px) scale(.96); }
+    #end button { position: relative; transition: transform .16s cubic-bezier(.3,1.6,.5,1), filter .16s; }
+    #end button:active { transform: translateY(3px) scale(.96); transition-duration: .05s; }
+    /* the R key works too: a small keycap on the button's shoulder (keyboard players only) */
+    #end button kbd { position: absolute; right: -4px; top: -2px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; background: #f4ead2; color: #2b2016; font: 14px/1 var(--font, system-ui); box-shadow: 0 2px 0 #7d5a34; }
+    body.touch #end button kbd { display: none; }
+    .tbtn { transition: transform .12s; } .tbtn:active, .tbtn.on { transform: scale(.93); }
+    @media (hover: hover) {
+      #end button:hover { transform: translateY(-3px) scale(1.07) rotate(-2deg); filter: drop-shadow(0 8px 6px rgba(0,0,0,.45)) brightness(1.08); }
+      #end button:hover:active { transform: translateY(3px) scale(.96); }
+    }
     #dbg:empty, #hud:empty { display: none; }
     #stick { position: fixed; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.06); pointer-events: none; }
     #stick.home { left: calc(max(20px, env(safe-area-inset-left)) + 85px); top: calc(100% - max(20px, env(safe-area-inset-bottom)) - 85px); opacity: 0.6; }
