@@ -1,7 +1,7 @@
 # Cut the chosen window out of a raw VARCO clip: mono, short fade in/out so a cut never clicks, peak -1 dB.
 #   python tools/sfx-trim.py              (every clip in CUTS: public/sfx/hunt/raw/<id>.ogg -> public/sfx/hunt/<id>.ogg)
 #   python tools/sfx-trim.py <id> a b     (one clip, a window in seconds)
-# CUTS is the window each clip ships with (picked by ear 2026-12-10; stocking-work not judged yet); change it after a listen in preview/sound-check.html and run again.
+# CUTS is the window each clip ships with (all picked by ear 2026-12-10); change it after a listen in preview/sound-check.html and run again.
 import sys, subprocess, numpy as np
 
 CUTS = {

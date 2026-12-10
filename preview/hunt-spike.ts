@@ -25,6 +25,7 @@ import '../src/hunt/minigame/wrap.ts';
 import '../src/hunt/minigame/stocking.ts';
 import '../src/hunt/minigame/sleigh.ts';
 import '../src/hunt/minigame/reindeer.ts';
+import '../src/hunt/minigame/chimney.ts';
 applyLang();
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -254,6 +255,8 @@ function play(kind: string, x: number, y: number, z: number, loud: number, own =
     case 'stocking': noise(p, 260, 0.9, 0.34 * v, 0.16); tone(p, 120, 'sine', 0.12 * v, 0.14, 0, 80); break; // a soft thump into felt
     case 'slip-stocking': tone(p, 1700, 'sine', 0.22 * v, 0.16, 0, 2700); tone(p, 2400, 'sine', 0.12 * v, 0.1, 0.12, 1500); tone(p, 95, 'sine', 0.4 * v, 0.25, 0.32, 60); noise(p, 400, 0.8, 0.4 * v, 0.18, 0.32); noise(p, 300, 0.8, 0.2 * v, 0.12, 0.52); break; // a toy squeaks, then clunks on the hearth (and bounces)
     case 'chimney': for (let i = 0; i < 3; i++) noise(p, 450, 1, 0.35 * v, 0.18, i * 0.2); break;
+    case 'scrub-chimney': noise(p, 3800, 1.4, 0.16 * v, 0.09); noise(p, 1600, 1.2, 0.1 * v, 0.07, 0.02); break; // wire bristles on brick
+    case 'cap-chimney': tone(p, 640, 'triangle', 0.16 * v, 0.25, 0, 600); tone(p, 1520, 'sine', 0.06 * v, 0.35); noise(p, 900, 2, 0.18 * v, 0.08); break; // the tin hood set down
     case 'tick-sleigh': noise(p, 4200, 9, 0.16 * v, 0.02); tone(p, 2100, 'square', 0.025 * v, 0.015); break; // one ratchet click under my hand
     case 'sleigh': for (let i = 0; i < 4; i++) { noise(p, 4000, 9, 0.2 * v, 0.02, i * 0.06); tone(p, 2000, 'square', 0.03 * v, 0.015, i * 0.06); } tone(p, 210, 'triangle', 0.32 * v, 0.14, 0.26, 150); noise(p, 1400, 3, 0.2 * v, 0.06, 0.26); tone(p, 2900, 'sine', 0.05 * v, 0.35, 0.27); break; // ratchet, then the bolt seats with a clunk
     case 'slip-sleigh': tone(p, 2650, 'sine', 0.24 * v, 0.7, 0, 2600); tone(p, 4100, 'sine', 0.1 * v, 0.4); tone(p, 6300, 'sine', 0.05 * v, 0.2); for (const [k, at] of [[1, 0.42], [0.6, 0.58], [0.4, 0.68], [0.25, 0.74]] as const) { tone(p, 1700 + Math.random() * 1400, 'sine', 0.14 * v * k, 0.12, at); noise(p, 3000, 2.5, 0.22 * v * k, 0.05, at); } break; // ping off the runner, then a clatter in the snow
