@@ -191,6 +191,25 @@
     body.menu #count, body.lobby #count { display: none; }
     @media (min-width: 1201px) { body:not(.lobby) #coach { top: calc(max(10px, env(safe-area-inset-top)) + 46px); } }
     @media (max-width: 640px) { #count { top: calc(max(8px, env(safe-area-inset-top)) + 138px); font-size: 13px; } #count img { width: 22px; height: 22px; } #coach { top: 188px; } } /* under the clock, the meter and the list */
+    /* the kid's two skills: a bar at the bottom (mouse and keyboard), cooldowns over the round buttons (touch) */
+    #skills { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 15; display: none; gap: 10px; pointer-events: none; }
+    body.kid:not(.touch):not(.menu):not(.lobby):not(.ended):not(.mg) #skills { display: flex; }
+    #skills .sk { position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; width: 262px; padding: 8px 12px 8px 8px; box-sizing: border-box; border-radius: 16px;
+      background: rgba(255, 246, 226, .95); color: #5a3f24; box-shadow: 0 3px 0 #b8864f, 0 8px 14px rgba(0,0,0,.35); font: 13px/1.25 var(--font, sans-serif); }
+    #skills .sk > img { width: 46px; height: 46px; object-fit: contain; flex: none; }
+    #skills .sk b { display: block; font-size: 16px; color: #3d2a17; } #skills .sk b kbd { margin-left: 6px; font: 700 12px/1 system-ui, sans-serif; padding: 3px 6px; border-radius: 6px; background: #5a3f24; color: #fff6e2; vertical-align: 2px; }
+    #skills .sk small { display: block; font-size: 12.5px; color: #7a5a3a; } #skills .sk small.warn { color: #b3261e; font-weight: 700; }
+    #skills .pips { display: flex; gap: 3px; margin-top: 3px; } #skills .pips img { width: 18px; height: 18px; } #skills .pips img.off { opacity: .22; filter: grayscale(1); }
+    #skills .cd { position: absolute; inset: 0 0 0 auto; width: 0; background: rgba(40, 26, 14, .5); }
+    #skills .cdt { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font: 900 24px/1 var(--font, sans-serif); color: #fff; text-shadow: 0 2px 3px rgba(0,0,0,.6); display: none; }
+    #skills .sk.wait .cdt { display: block; } #skills .sk.wait > img { filter: grayscale(.8) brightness(.8); }
+    #skills.stun .sk { filter: grayscale(.7); }
+    .tbtn .cd { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(rgba(30,20,10,.62) calc(var(--cd, 0) * 360deg), transparent 0); pointer-events: none; }
+    .tbtn .cdt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #fff; text-shadow: 0 2px 3px rgba(0,0,0,.7); pointer-events: none; }
+    .tbtn .cnt { position: absolute; right: -4px; top: -4px; min-width: 24px; height: 24px; border-radius: 12px; background: #fff6e2; color: #5a3f24; font-size: 14px; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 0 #b8864f; pointer-events: none; }
+    .tbtn .cnt.zero { background: #b3261e; color: #fff; }
+    body.kid:not(.touch) #hud ~ #tasks, html body.kid:not(.touch) #tasks { display: none; } /* the skill bar says it all */
+    #role .skl { display: flex; align-items: center; gap: 6px; margin-top: 6px; text-align: left; } #role .skl img { width: 30px; height: 30px; object-fit: contain; flex: none; } #role .skl b { white-space: nowrap; }
     body.ended #tb, body.ended #stick, body.ended #coach { display: none; } /* the end card has its own button */
     body.mg #tb { z-index: 30; } body.mg #tAct { display: none; }
   </style>
@@ -212,6 +231,7 @@
     <label class="row"><span class="lSfx"></span><span class="vol"><input type="range" id="vSfx" min="0" max="100" step="5" /><b></b></span></label>
     <button type="button" class="ok"></button></div></div>
   <div id="start" class="card-wrap"><div class="felt"><h1></h1><div class="load"><i></i></div><button type="button" id="bPlay"><img src="ui/hunt/role-santa.webp" alt="" /><span><b></b><small></small></span></button><button type="button" id="bFriend"><img src="ui/hunt/human-badge.webp" alt="" /><span><b></b><small></small></span></button><div class="friend"><button type="button" class="make"></button><div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" /><button type="button" class="go"></button></div><p class="msg"></p><button type="button" class="plain back"></button></div></div></div>
+  <div id="skills"><div class="sk throw"><img src="ui/hunt/t-snowball.webp" alt="" /><div><b></b><small></small><div class="pips"></div></div><i class="cd"></i><span class="cdt"></span></div><div class="sk whistle"><img src="ui/hunt/t-whistle.webp" alt="" /><div><b></b><small></small></div><i class="cd"></i><span class="cdt"></span></div></div>
   <div id="count"><img src="ui/hunt/role-santa.webp" alt="" /><span class="santa"></span><i class="sep"></i><img src="ui/hunt/role-kid.webp" alt="" /><span class="kid"></span></div>
   <div id="lobby"><img src="ui/hunt/human-badge.webp" alt="" /><div class="txt"><b class="t1"></b><span><span class="n"></span> · <span class="t"></span></span><small class="alone"></small></div><button type="button" class="now"></button><button type="button" class="leave"></button></div>
   <div id="lockTip"></div>

@@ -625,7 +625,7 @@ function stepKid(k: Kid, dt: number) {
 }
 
 function throwBall(k: Kid, b: Body) {
-  k.cd = 2.2; k.balls--;
+  k.cd = THROW_CD; k.balls--;
   const x1 = b.x + Math.sin(b.yaw) * b.speed * 0.5, z1 = b.z + Math.cos(b.yaw) * b.speed * 0.5;
   ballFly(k, k.x, k.z, x1, z1, false); noise('throw', k.x, k.y, k.z, 0.5);
   if (net && isHost) netEv.push(['b', k.i, r2(k.x), r2(k.z), r2(x1), r2(z1)]);
@@ -1044,6 +1044,38 @@ let hudSec = -1, hudMeter = -1;
 // the face arrives after the first draw (and the phone layout changes the size): measure again then
 const reInk = () => { hudSec = hudMeter = -1; if (endEl.classList.contains('show')) centreInk(endEl.querySelector('.banner span') as HTMLElement); };
 document.fonts?.ready.then(reInk); document.fonts?.addEventListener('loadingdone', reInk); addEventListener('resize', reInk);
+const THROW_CD = 2.2; // seconds between a kid's throws
+// the kid's skills, always on screen: a bar at the bottom (mouse and keyboard), cooldowns on the round buttons (touch)
+const skEl = $('skills'), skThrow = skEl.querySelector('.throw') as HTMLElement, skWhistle = skEl.querySelector('.whistle') as HTMLElement;
+let skKey = '';
+function tbtnLayer(b: HTMLElement) { // the cooldown sweep and the counter on a round button (its words are reset on a language change)
+  if (!b.querySelector('.cd')) b.insertAdjacentHTML('beforeend', '<i class="cd"></i><span class="cdt"></span><span class="cnt"></span>');
+  return { cd: b.querySelector('.cd') as HTMLElement, t: b.querySelector('.cdt') as HTMLElement, n: b.querySelector('.cnt') as HTMLElement };
+}
+function skillsShow(k: Kid) {
+  const stun = Math.max(0, k.stun), tcd = Math.max(0, k.cd), wcd = Math.max(0, k.freezeCd);
+  const tWait = stun > 0 ? stun : tcd, wWait = Math.max(stun, wcd);
+  const key = `${LANG}|${k.balls}|${Math.ceil(stun)}|${tWait.toFixed(1)}|${wWait.toFixed(1)}|${input.touch}`;
+  if (key === skKey) return; skKey = key;
+  const tFrac = stun > 0 ? Math.min(1, stun / WRONG_HIT_COOLDOWN) : Math.min(1, tcd / THROW_CD), wFrac = stun > 0 ? Math.min(1, stun / WRONG_HIT_COOLDOWN) : Math.min(1, wcd / FREEZE_COOLDOWN);
+  const out = k.balls <= 0;
+  if (!input.touch) {
+    skEl.classList.toggle('stun', stun > 0);
+    skThrow.querySelector('b')!.innerHTML = `${W.sk.throw}<kbd>F</kbd>`;
+    const ts = skThrow.querySelector('small')!; ts.textContent = stun > 0 ? W.sk.stun(Math.ceil(stun)) : out ? W.sk.refill : W.sk.throwDesc; ts.classList.toggle('warn', stun > 0 || out);
+    skThrow.querySelector('.pips')!.innerHTML = Array.from({ length: SNOWBALLS }, (_, i) => `<img src="ui/hunt/t-snowball.webp" alt="" class="${i < k.balls ? '' : 'off'}">`).join('');
+    skThrow.classList.toggle('wait', tWait > 0.05 || out); (skThrow.querySelector('.cd') as HTMLElement).style.width = `${(out && !stun ? 1 : tFrac) * 100}%`;
+    (skThrow.querySelector('.cdt') as HTMLElement).textContent = out && !stun ? '' : tWait > 0.05 ? String(Math.ceil(tWait)) : '';
+    skWhistle.querySelector('b')!.innerHTML = `${W.sk.whistle}<kbd>Q</kbd>`;
+    const ws = skWhistle.querySelector('small')!; ws.textContent = stun > 0 ? W.sk.stun(Math.ceil(stun)) : W.sk.whistleDesc; ws.classList.toggle('warn', stun > 0);
+    skWhistle.classList.toggle('wait', wWait > 0.05); (skWhistle.querySelector('.cd') as HTMLElement).style.width = `${wFrac * 100}%`;
+    (skWhistle.querySelector('.cdt') as HTMLElement).textContent = wWait > 0.05 ? String(Math.ceil(wWait)) : '';
+    return;
+  }
+  const a = tbtnLayer($('tAct')), w = tbtnLayer($('tWhistle'));
+  a.cd.style.setProperty('--cd', String(out && !stun ? 1 : tFrac)); a.t.textContent = !out && tWait > 0.05 ? String(Math.ceil(tWait)) : ''; a.n.textContent = String(k.balls); a.n.classList.toggle('zero', out);
+  w.cd.style.setProperty('--cd', String(wFrac)); w.t.textContent = wWait > 0.05 ? String(Math.ceil(wWait)) : ''; w.n.style.display = 'none';
+}
 let countKey = '';
 const countSanta = $('count').querySelector('.santa') as HTMLElement, countKid = $('count').querySelector('.kid') as HTMLElement;
 /** the head count at the top centre, for everyone: the real santas (bodies past the bots; a guest is not told who)
@@ -1058,6 +1090,7 @@ function hudShow(left: number) {
   const sec = Math.min(300, Math.ceil(left)); // T starts a hair below 0 while the round settles
   if (sec !== hudSec) { hudSec = sec; clockTxt.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; centreInk(clockTxt); clockEl.classList.toggle('low', sec <= 30 && sec > 0); }
   if (myRole === 'kid') { const k = kids[myKid]; if (k) {
+    skillsShow(k);
     const key = `${k.balls}|${Math.ceil(Math.max(0, k.freezeCd))}`;
     if (key !== kidPanel) { kidPanel = key; const wait = Math.ceil(Math.max(0, k.freezeCd));
       $('tasks').innerHTML = `<b>${W.kid.balls}</b><div class="balls">${[0, 1, 2].map((i) => `<img src="ui/hunt/t-snowball.webp" alt="" class="${i < k.balls ? '' : 'off'}">`).join('')}</div><ul><li class="${wait ? 'wait' : 'ready'}"><img src="ui/hunt/t-whistle.webp" alt=""><span>${wait ? W.kid.wait(wait) : W.kid.ready}</span></li></ul>`; } } }
@@ -1254,13 +1287,15 @@ function goRole(r: MyRole) {
   if (r.all) applyAll(r.all); else { roles = null; accOfSlot.clear(); accOfKid.clear(); }
   begin();
   (roleEl.querySelector('img') as HTMLImageElement).src = `ui/hunt/${r.role === 'kid' ? 'role-kid' : 'role-santa'}.webp`;
-  roleWords(); roleEl.classList.add('show'); roleT = 4;
+  roleWords(); roleEl.classList.add('show'); roleT = r.role === 'kid' ? 6 : 4; // a kid reads its two skills
 }
 /** the role card's words (again when the language changes while it shows) */
 function roleWords() {
   const [title, line] = myRole === 'kid' ? W.role.kid : W.role.santa;
   roleEl.querySelector('h2')!.textContent = title; (roleEl.querySelector('.l1') as HTMLElement).textContent = line;
-  (roleEl.querySelector('.l2') as HTMLElement).textContent = myRole === 'santa' && mates.length ? W.role.santaTeam(mates.length + 1) : '';
+  const l2 = roleEl.querySelector('.l2') as HTMLElement;
+  if (myRole === 'kid') l2.innerHTML = `<span class="skl"><img src="ui/hunt/t-snowball.webp" alt="" /><b>${W.sk.throw}</b> ${W.sk.throwDesc.split(' · ')[0]}</span><span class="skl"><img src="ui/hunt/t-whistle.webp" alt="" /><b>${W.sk.whistle}</b> ${W.sk.whistleDesc}</span>`;
+  else l2.textContent = mates.length ? W.role.santaTeam(mates.length + 1) : '';
 }
 
 // ------------------------------------------------------------------ loop
