@@ -1,17 +1,17 @@
 # Cut the chosen window out of a raw VARCO clip: mono, short fade in/out so a cut never clicks, peak -1 dB.
 #   python tools/sfx-trim.py              (every clip in CUTS: public/sfx/hunt/raw/<id>.ogg -> public/sfx/hunt/<id>.ogg)
 #   python tools/sfx-trim.py <id> a b     (one clip, a window in seconds)
-# CUTS is the window each clip ships with; change it after a listen in preview/sound-check.html and run again.
+# CUTS is the window each clip ships with (picked by ear 2026-12-10; stocking-work not judged yet); change it after a listen in preview/sound-check.html and run again.
 import sys, subprocess, numpy as np
 
 CUTS = {
-    'list-work': (0.00, 0.35), 'list-slip': (0.10, 2.85),
-    'wrap-work': (0.00, 1.05), 'wrap-slip': (0.00, 1.50),
-    'stocking-work': (0.00, 0.50), 'stocking-slip': (0.05, 1.90),
-    'chimney-work': (0.00, 1.05), 'chimney-slip': (0.05, 3.40),
-    'sleigh-work': (0.00, 1.25), 'sleigh-slip': (1.35, 4.60),
+    'list-work': (0.00, 0.35), 'list-slip': (0.09, 0.78),
+    'wrap-work': (0.00, 0.37), 'wrap-slip': (1.13, 1.48),
+    'stocking-work': (0.00, 0.50), 'stocking-slip': (1.26, 1.83),
+    'chimney-work': (0.00, 1.05), 'chimney-slip': (0.04, 1.75),
+    'sleigh-work': (0.00, 1.25), 'sleigh-slip': (4.12, 4.71),
     'reindeer-work': (0.30, 2.45), 'reindeer-slip': (0.00, 3.00),
-    'tree-work': (0.00, 0.60), 'tree-slip': (0.05, 3.70),
+    'tree-work': (0.00, 0.60), 'tree-slip': (1.91, 3.99),
 }
 SR = 44100
 

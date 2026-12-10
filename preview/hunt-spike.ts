@@ -192,15 +192,26 @@ const sampleGain = (name: string) => name.endsWith('-work') ? 0.45 : 1;
 const sampleBuf: Record<string, AudioBuffer> = {};
 /** made and woken on any gesture (iOS: touchend and click count, touchstart may not; after a call or alarm the
  *  context is 'interrupted', not 'suspended', so anything but running is resumed) */
+const bgm = new Audio(); let bgmGain: GainNode; const BGM_VOL = 0.32;
+/** the music under the end card: softer */
+function bgmLevel(v: number) { if (!ac) return; const t = ac.currentTime, g = bgmGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(v, t + 1); }
 function audio() {
-  if (ac) { if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); return; }
+  if (ac) { if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); if (bgm.paused && !document.hidden) bgm.play().catch(() => {}); return; }
   try { (navigator as unknown as { audioSession?: { type: string } }).audioSession!.type = 'playback'; } catch { /* not Safari 16.4+ */ }
   ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination); townBus = ac.createGain(); townBus.connect(master);
   for (const n of SAMPLES) fetch(`/sfx/hunt/${n}.ogg`).then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => { sampleBuf[n] = b; }).catch(() => {});
+  // town wind: a short VARCO loop held in memory, straight to master (it is what is left in a freeze)
+  fetch('/sfx/hunt/town-amb.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
+    const s = ac!.createBufferSource(), g = ac!.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0.55; s.connect(g); g.connect(master); s.start(); }).catch(() => {});
+  // music: a two-minute VARCO track streamed (decoded it would be ~45 MB), through town so a freeze ducks it too.
+  // Its level is a GainNode: iOS ignores <audio>.volume
+  bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = '/music/hunt-bgm.ogg';
+  bgmGain = ac.createGain(); bgmGain.gain.value = BGM_VOL; ac.createMediaElementSource(bgm).connect(bgmGain).connect(townBus);
+  bgm.play().catch(() => {});
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
 for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, audio, { passive: true });
-document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend().catch(() => {}); else ac.resume().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) { bgm.pause(); ac.suspend().catch(() => {}); } else { ac.resume().catch(() => {}); bgm.play().catch(() => {}); } });
 function panner(x: number, y: number, z: number, out: AudioNode) { const p = ac!.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 3; p.rolloffFactor = 1.2; p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; p.connect(out); return p; }
 function noise(dest: AudioNode, f: number, q: number, vol: number, dur: number, at = 0) { const c = ac!, s = c.createBufferSource(); s.buffer = noiseBuf; const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); s.connect(fl); fl.connect(g); g.connect(dest); const t = c.currentTime + at; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05); }
 function tone(dest: AudioNode, f: number, type: OscillatorType, vol: number, dur: number, at = 0, f2?: number) { const c = ac!, o = c.createOscillator(); o.type = type; const t = c.currentTime + at; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur); const g = c.createGain(); o.connect(g); g.connect(dest); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.start(t); o.stop(t + dur + 0.05); }
@@ -309,7 +320,7 @@ function reset() {
   for (const k of kids) { scene.remove(k.mesh); scene.remove(k.ring); if (k.bubble) scene.remove(k.bubble); }
   for (const b of balls) scene.remove(b.m);
   bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; freezes.length = 0; myTold = -99; freezeScreen();
-  T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0; $('end').classList.remove('show'); document.body.classList.remove('ended');
+  bgmLevel(BGM_VOL); T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0; $('end').classList.remove('show'); document.body.classList.remove('ended');
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
     const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe'); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);
@@ -462,7 +473,7 @@ function showEnd() {
   const [title, sub] = outcome === 'caught' ? W.end.caught(Math.floor(T)) : outcome === 'win' ? W.end.win : W.end.timeout;
   const ban = endEl.querySelector('.banner span') as HTMLElement; ban.textContent = title; centreInk(ban); (endEl.querySelector('.sub') as HTMLElement).textContent = sub;
   (endEl.querySelector('.pic') as HTMLImageElement).src = `/ui/hunt/${outcome === 'win' ? 'end-santa' : outcome === 'caught' ? 'end-kid' : 'end-time'}.webp`;
-  endEl.classList.add('show'); document.body.classList.add('ended'); if (document.pointerLockElement) document.exitPointerLock();
+  bgmLevel(BGM_VOL * 0.4); endEl.classList.add('show'); document.body.classList.add('ended'); if (document.pointerLockElement) document.exitPointerLock();
 }
 input.button($('tJump'), 'jump', 'jumpHeld');
 {
@@ -572,7 +583,7 @@ function hudShow(left: number) {
 
 // ------------------------------------------------------------------ loop
 reset();
-(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort() }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
+(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value } }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
 function frame(now: number) {
