@@ -1,248 +1,341 @@
-// Wrap a gift, three steps on the work table:
-//   1. cut the paper along the dashed curve with the scissors (drag). Straying off the line tears the paper (a slip,
-//      once per stray); the cut carries on when you come back to it.
-//   2. fold the three flaps over the box, in the order the pulsing crease shows (tap each).
-//   3. draw a loop round the knot to tie the bow (one stroke that goes all the way round).
-// Drawn on a 2D canvas, no words. The first time, a felt mitten shows the move for the step on screen.
+// Wrap a gift, three steps at the wrapping table (a 3D close-up on the Closeup stage, seen from above the table):
+//   1. cut the red dotted paper along the dashed line with the scissors (drag them along it). Straying off the line
+//      tears the paper (a slip, once per stray); the cut carries on when you come back to it. The cut-off strip slides
+//      away and the box drops onto the sheet.
+//   2. fold the three flaps up and over the box, in the order the pulsing outline shows (tap each). Tapping another
+//      flap makes it twitch and lie back down.
+//   3. draw a loop round the knot of the gold ribbon to tie the bow (one stroke all the way round).
+// Only the guides (dashed line, outlines, rings) and the first-time felt mitten are drawn over it. No words.
+import * as THREE from 'three';
 import { cutOff } from './judge.ts';
+import { Closeup } from './closeup.ts';
 import { MAKERS, type MgCtx, type Minigame } from './host.ts';
 import { firstTime, mitten } from './paper.ts';
+import { canvas, feltMat, feltNormal, planks, rbox, tex } from './props.ts';
 
-const N = 64; // samples along the cut line
-const RED = '#b8322b', DOT = '#f3e3c8', KRAFT = '#c18a4f', GOLD = '#e0b245', GOLD_D = '#a87a22';
-type Flap = { k: number /* 0 open .. 1 folded */ };
+const TAU = Math.PI * 2, N = 64; // samples along the cut line
+const PW = 1.6, PD = 1.2; // the paper sheet (x by z)
+const B = 0.5, H = 0.34, FL = H + B / 2 + 0.02; // the box: side, height; a flap: up the side and half over the top
+const lineZ = (u: number) => 0.36 + Math.sin(u * TAU) * 0.05; // the cut line, u 0..1 across the sheet
+type P2 = { x: number; y: number };
 
-class Wrap implements Minigame {
+/** wrapping paper: red with cream polka dots */
+function paperTex(rx: number, ry: number) {
+  const n = 256, [c, g] = canvas(n); g.fillStyle = '#b8322b'; g.fillRect(0, 0, n, n);
+  g.fillStyle = '#f3e3c8'; for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { g.beginPath(); g.arc(i * 32 + (j % 2 ? 16 : 0) + 8, j * 32 + 16, 4.5, 0, TAU); g.fill(); }
+  return tex(c, true, rx, ry);
+}
+
+class WrapGift implements Minigame {
   readonly kind = 'wrap' as const;
   private readonly ctx: MgCtx;
-  private cv!: HTMLCanvasElement; private g!: CanvasRenderingContext2D;
+  private stage3!: Closeup;
+  private root: HTMLElement | null = null; private cv!: HTMLCanvasElement; private g!: CanvasRenderingContext2D;
   private w = 0; private h = 0; private dpr = 1; private t = 0;
   private stage = 0; private wait = 0; // seconds before the next step shows (a finished step is seen first)
-  // layout
-  private S = 400; private cx = 0; private cy = 0;
   // step 1: cut
-  private line: { x: number; y: number }[] = []; private prog = 0; private armed = true; private cutting = false;
-  private tears: { x: number; y: number; a: number }[] = []; private shake = 0;
-  // step 2: folds (left, right, top)
-  private flaps: Flap[] = [{ k: 0 }, { k: 0 }, { k: 0 }]; private nextFlap = 0; private wobble = 0;
-  // step 3: bow
-  private path: { x: number; y: number }[] = []; private loop: { x: number; y: number }[] | null = null; private ghost: { x: number; y: number }[] = []; private fade = 0;
-  private hint = firstTime('wrap'); private pointer: { x: number; y: number } | null = null;
+  private line: THREE.Vector3[] = []; private prog = 0; private armed = true; private cutting = false;
+  private tears: THREE.Vector3[] = []; private shake = 0; private snip = 0;
+  private sheet!: THREE.Mesh; private strip!: THREE.Mesh; private stripT = -1;
+  private scissors!: THREE.Group; private blades: THREE.Object3D[] = [];
+  // step 2: the box and its flaps (left, right, back), each a side piece and a top piece on hinges
+  private box!: THREE.Mesh; private boxT = -1; private cardM!: THREE.Material; private wrapM!: THREE.Material;
+  private flaps: { a: THREE.Group; b: THREE.Group; k: number; mid: THREE.Vector3; corners: THREE.Vector3[] }[] = [];
+  private flapRoot!: THREE.Group; private nextFlap = 0; private wobble = 0; private wobbleI = -1;
+  // step 3: ribbon and bow
+  private ribbon!: THREE.Group; private bow!: THREE.Group; private bowT = -1;
+  private path: P2[] = []; private ghost: P2[] = []; private fade = 0;
+  private hint = firstTime('wrap');
+  private camTo = new THREE.Vector3(); private look = new THREE.Vector3(0, 0, 0.05); private aimed = -1; private aimView = -1;
+  private readonly V = new THREE.Vector3(); private readonly S2 = new THREE.Vector2();
+  private readonly ray = new THREE.Raycaster(); private readonly ndc = new THREE.Vector2(); private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   constructor(ctx: MgCtx) { this.ctx = ctx; }
 
   mount(el: HTMLElement) {
-    this.cv = document.createElement('canvas'); this.cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair';
+    this.root = el.closest('#mg'); this.root?.classList.add('three');
+    this.stage3 = new Closeup(this.ctx.renderer); this.stage3.fit(el.parentElement ?? el);
+    this.build(this.stage3.scene);
+    this.cv = document.createElement('canvas'); this.cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
     el.append(this.cv); this.g = this.cv.getContext('2d')!;
     this.cv.addEventListener('pointerdown', this.onDown); this.cv.addEventListener('pointermove', this.onMove);
     this.cv.addEventListener('pointerup', this.onUp); this.cv.addEventListener('pointercancel', this.onUp);
     this.resize();
   }
 
+  private build(sc: THREE.Scene) {
+    sc.background = new THREE.Color(0x24170f);
+    this.stage3.key.intensity = 1.5; this.stage3.key.position.set(-1.5, 5, 2.5);
+    const add = <T extends THREE.Object3D>(o: T, x = 0, y = 0, z = 0) => { o.position.set(x, y, z); o.traverse((q) => { q.castShadow = q.receiveShadow = true; }); sc.add(o); return o; };
+    // the table: a broad wooden top, and odds and ends of the trade round the sheet
+    const wood = planks({ boards: 5, hue: 28, sat: 40, light: 42, seed: 12, rx: 1, ry: 2 }), woodM = new THREE.MeshStandardMaterial({ map: wood.map, normalMap: wood.normal, roughness: 0.72 });
+    add(rbox(4.2, 0.12, 3.2, 0.04, woodM), 0, -0.065, 0);
+    const paperM = new THREE.MeshStandardMaterial({ map: paperTex(1.4, 1.4), roughness: 0.6, side: THREE.DoubleSide });
+    // the roll of the same paper at the back, a gold ribbon spool, a felt pincushion, a pencil
+    const roll = add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.5, 40), new THREE.MeshStandardMaterial({ map: paperTex(3, 1), roughness: 0.6 })), -0.1, 0.11, -1.0); roll.rotation.z = Math.PI / 2;
+    const gold = new THREE.MeshStandardMaterial({ color: 0xe0b245, metalness: 0.6, roughness: 0.32 });
+    const spool = add(new THREE.Group(), 1.15, 0, -0.45);
+    const at = <T extends THREE.Object3D>(o: T, y: number) => { o.position.y = y; return o; }; // (add() returns the parent, not the child)
+    spool.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.1, 40), gold), 0.05));
+    for (const y of [0.002, 0.1]) spool.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.01, 40), woodM), y));
+    const cush = add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 32, 16), feltMat(0x2f7a43, feltNormal(2, 2))), -1.2, 0.05, -0.5); cush.scale.set(1, 0.55, 1);
+    const pencil = add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 6), new THREE.MeshStandardMaterial({ color: 0x2f6aa8, roughness: 0.6 })), 1.1, 0.02, 0.55); pencil.rotation.set(0, 0.5, Math.PI / 2);
+    // the sheet, as two pieces either side of the cut line: what stays, and the strip that comes off
+    const edge = Array.from({ length: N }, (_, i) => { const u = i / (N - 1); return new THREE.Vector2(-PW / 2 + u * PW, -lineZ(u)); }); // shape y = -z
+    const keep = new THREE.Shape([new THREE.Vector2(-PW / 2, PD / 2), new THREE.Vector2(PW / 2, PD / 2), ...[...edge].reverse()]);
+    const cut = new THREE.Shape([...edge, new THREE.Vector2(PW / 2, -PD / 2), new THREE.Vector2(-PW / 2, -PD / 2)]);
+    this.sheet = add(new THREE.Mesh(new THREE.ShapeGeometry(keep).rotateX(-Math.PI / 2), paperM), 0, 0.003, 0);
+    this.strip = add(new THREE.Mesh(new THREE.ShapeGeometry(cut).rotateX(-Math.PI / 2), paperM.clone()), 0, 0.003, 0);
+    (this.strip.material as THREE.MeshStandardMaterial).transparent = true;
+    this.line = edge.map((p) => new THREE.Vector3(p.x, 0.005, -p.y));
+    this.scissors = add(this.makeScissors(), this.line[0].x, 0.03, this.line[0].z); this.scissors.scale.setScalar(1.8);
+    // the box: bare card until it is wrapped, then the paper all round; flaps and the ribbon start hidden
+    this.cardM = new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: 0.85, normalMap: feltNormal(2, 2, 1, 6), normalScale: new THREE.Vector2(0.3, 0.3) });
+    this.wrapM = new THREE.MeshStandardMaterial({ map: paperTex(1, 1), roughness: 0.6 });
+    this.box = add(rbox(B, H, B, 0.015, this.cardM), 0, H / 2, -0.05); this.box.visible = false;
+    this.flapRoot = add(new THREE.Group(), 0, 0, -0.05); this.flapRoot.visible = false;
+    const flapM = new THREE.MeshStandardMaterial({ map: paperTex(0.6, 0.6), roughness: 0.6, side: THREE.DoubleSide });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(B + 0.02, 0.004, B + 0.02), flapM); base.position.y = 0.002; this.flapRoot.add(base);
+    const flap = (dir: THREE.Vector3, axis: 'x' | 'z', sign: number, lift: number) => {
+      // a: hinged on the box's bottom edge; b: hinged on a's far end (the box's top edge once a stands up)
+      const a = new THREE.Group(); a.position.copy(dir).multiplyScalar(B / 2).setY(0.004); this.flapRoot.add(a);
+      const len1 = H + lift, w = B + 0.02, thin = 0.004;
+      const along = (len: number) => (axis === 'x' ? new THREE.BoxGeometry(len, thin, w) : new THREE.BoxGeometry(w, thin, len));
+      const s1 = new THREE.Mesh(along(len1), flapM); s1.position.copy(dir).multiplyScalar(len1 / 2); a.add(s1);
+      const b = new THREE.Group(); b.position.copy(dir).multiplyScalar(len1); a.add(b);
+      const s2 = new THREE.Mesh(along(B / 2 + 0.01), flapM); s2.position.copy(dir).multiplyScalar(B / 4 + 0.005); b.add(s2);
+      s1.castShadow = s2.castShadow = true;
+      const reach = B / 2 + len1 + B / 2, perp = axis === 'x' ? new THREE.Vector3(0, 0, w / 2) : new THREE.Vector3(w / 2, 0, 0);
+      const near = dir.clone().multiplyScalar(B / 2), far = dir.clone().multiplyScalar(reach);
+      this.flaps.push({ a, b, k: 0, mid: dir.clone().multiplyScalar((B / 2 + reach) / 2), corners: [near.clone().add(perp), far.clone().add(perp), far.clone().sub(perp), near.clone().sub(perp)] });
+      a.userData.axis = axis; a.userData.sign = sign;
+    };
+    flap(new THREE.Vector3(-1, 0, 0), 'x', -1, 0.004); flap(new THREE.Vector3(1, 0, 0), 'x', 1, 0.01); flap(new THREE.Vector3(0, 0, -1), 'z', 1, 0.016);
+    // the ribbon: a gold band each way round the wrapped box and a knot on top; the bow, two loops and two tails
+    this.ribbon = add(new THREE.Group(), 0, 0, -0.05); this.ribbon.visible = false;
+    this.ribbon.add(at(rbox(0.07, H + 0.03, B + 0.03, 0.006, gold), H / 2));
+    this.ribbon.add(at(rbox(B + 0.03, H + 0.03, 0.07, 0.006, gold), H / 2));
+    this.ribbon.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 12), gold), H + 0.02));
+    this.bow = new THREE.Group(); this.bow.position.y = H + 0.03; this.ribbon.add(this.bow); this.bow.visible = false;
+    for (const sg of [-1, 1]) {
+      const l = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 12, 32), gold); l.position.set(sg * 0.08, 0.05, 0); l.rotation.set(0, sg * 0.4, sg * 0.35); l.scale.set(1, 0.75, 0.6); this.bow.add(l);
+      const tl = rbox(0.05, 0.008, 0.18, 0.003, gold); tl.position.set(sg * 0.05, 0.0, 0.1); tl.rotation.y = sg * 0.4; this.bow.add(tl);
+    }
+    this.ribbon.traverse((o) => { o.castShadow = true; });
+  }
+
+  /** steel blades on a brass pivot with red handles; origin at the pivot, points along +x */
+  private makeScissors() {
+    const g = new THREE.Group(), steel = new THREE.MeshStandardMaterial({ color: 0xd4d9de, metalness: 0.9, roughness: 0.25 }), red = feltMat(0xc8322b, feltNormal(2, 2));
+    for (const sg of [-1, 1]) {
+      const half = new THREE.Group(); g.add(half); this.blades.push(half);
+      const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(0.22, sg * 0.006); s.lineTo(0.02, sg * 0.03); s.closePath();
+      half.add(new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.006, bevelEnabled: false }).rotateX(-Math.PI / 2), steel));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.011, 10, 28), red); ring.rotation.x = Math.PI / 2; ring.position.set(-0.07, 0, sg * 0.03); half.add(ring);
+      const arm = rbox(0.05, 0.012, 0.016, 0.005, red); arm.position.set(-0.03, 0, sg * 0.015); half.add(arm);
+    }
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.02, 14), new THREE.MeshStandardMaterial({ color: 0xc89a48, metalness: 0.85, roughness: 0.3 })); g.add(pin);
+    return g;
+  }
+
   resume(done: number) {
     this.stage = Math.min(3, done);
-    if (done >= 1) this.prog = N - 1;
-    if (done >= 2) { this.flaps.forEach((f) => (f.k = 1)); this.nextFlap = 3; }
+    if (done >= 1) { this.prog = N - 1; this.afterCut(true); }
+    if (done >= 2) { this.flaps.forEach((f) => (f.k = 1)); this.nextFlap = 3; this.afterFold(true); }
   }
 
   resize() {
     this.dpr = Math.min(devicePixelRatio, 2); this.w = this.cv.clientWidth; this.h = this.cv.clientHeight;
     this.cv.width = Math.round(this.w * this.dpr); this.cv.height = Math.round(this.h * this.dpr);
-    this.S = Math.min(this.w * 0.86, this.h - 110, 560); this.cx = this.w / 2; this.cy = this.h / 2 + 20;
-    const S = this.S, x0 = this.cx - S / 2;
-    this.line = Array.from({ length: N }, (_, i) => { const t = i / (N - 1); return { x: x0 + S * (0.05 + 0.9 * t), y: this.cy + S * 0.3 + Math.sin(t * Math.PI * 2) * S * 0.045 }; });
   }
 
+  /** view 0: the whole sheet from above the near edge; then closer on the box (the flaps spread out round it) */
+  private aim(view: number, dt: number) {
+    const cam = this.stage3.cam, a = this.stage3.aspect;
+    if (view !== this.aimView || Math.abs(a - this.aimed) > 1e-4) {
+      const first = this.aimView < 0 || Math.abs(a - this.aimed) > 1e-4; this.aimView = view; this.aimed = a;
+      const keep = cam.position.clone(), R = B / 2 + FL + 0.05;
+      const pts = view === 0 ? [[-PW / 2, PD / 2], [PW / 2, PD / 2], [-PW / 2, -PD / 2], [PW / 2, -PD / 2]].map(([x, z]) => new THREE.Vector3(x, 0, z))
+        : [[-R, 0, -0.05], [R, 0, -0.05], [0, 0, -0.05 - R], [0, 0, 0.3], [0, H + 0.15, -0.05]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+      this.look.set(0, 0, view === 0 ? 0.04 : -0.08);
+      this.camTo.copy(this.stage3.frame(pts, new THREE.Vector3(0, 1.1, 1), this.look, 0.9, 0.84));
+      if (!first) cam.position.copy(keep);
+    }
+    cam.position.lerp(this.camTo, Math.min(1, dt * 5)); cam.lookAt(this.look); cam.updateMatrixWorld();
+  }
+
+  private scr(p: THREE.Vector3) { return this.stage3.toScreen(p, this.S2).clone(); }
+  private onTable(x: number, y: number, h: number, out: THREE.Vector3) {
+    this.ndc.set((x / this.w) * 2 - 1, -(y / this.h) * 2 + 1); this.ray.setFromCamera(this.ndc, this.stage3.cam);
+    this.plane.constant = -h; return this.ray.ray.intersectPlane(this.plane, out);
+  }
+  /** the sheet's width on screen: tears are judged against it, like the panel before */
+  private get panel() { const a = this.scr(this.V.set(-PW / 2, 0, 0.3)), b = this.scr(this.V.set(PW / 2, 0, 0.3)); return Math.hypot(b.x - a.x, b.y - a.y); }
+  private get knot() { return this.scr(this.V.set(0, H + 0.03, -0.05)); }
+  private get boxPx() { const a = this.scr(this.V.set(-B / 2, H, -0.05)), b = this.scr(this.V.set(B / 2, H, -0.05)); return Math.hypot(b.x - a.x, b.y - a.y); }
+
   // ---------------------------------------------------------------- input
-  private at(e: PointerEvent) { return { x: e.offsetX, y: e.offsetY }; }
   private onDown = (e: PointerEvent) => {
     if (this.hint.show) { this.hint.show = false; this.hint.seen(); }
-    try { this.cv.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ } const p = this.at(e); this.pointer = p;
+    try { this.cv.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ }
+    const p = { x: e.offsetX, y: e.offsetY };
     if (this.wait > 0) return;
-    if (this.stage === 0) { const end = this.line[this.prog]; this.cutting = Math.hypot(p.x - end.x, p.y - end.y) < Math.max(44, this.S * 0.12); this.armed = true; }
+    if (this.stage === 0) { const end = this.scr(this.line[this.prog]); this.cutting = Math.hypot(p.x - end.x, p.y - end.y) < Math.max(44, this.panel * 0.12); this.armed = true; if (this.cutting) this.cut(p); }
     else if (this.stage === 1) this.tapFlap(p);
     else if (this.stage === 2) { this.path = [p]; this.fade = 0; }
   };
   private onMove = (e: PointerEvent) => {
-    const p = this.at(e); this.pointer = p;
+    const p = { x: e.offsetX, y: e.offsetY };
     if (this.wait > 0) return;
     if (this.stage === 0 && this.cutting) this.cut(p);
     else if (this.stage === 2 && this.path.length) this.path.push(p);
   };
   private onUp = () => {
     this.cutting = false;
-    if (this.stage === 2 && this.path.length) { if (this.isLoop(this.path)) { this.loop = this.path; this.finish(); } else { this.ghost = this.path; this.fade = 1; } }
+    if (this.stage === 2 && this.path.length) { if (this.isLoop(this.path)) { this.bowT = 0; this.bow.visible = true; this.finish(); } else { this.ghost = this.path; this.fade = 1; } }
     this.path = []; // a stroke that did not go round fades away
   };
 
   /** scissors at p: the cut advances along the line near p; off the line by more than the judge allows tears it */
-  private cut(p: { x: number; y: number }) {
-    let best = this.prog, bd = Infinity;
-    for (let i = Math.max(0, this.prog - 3); i <= Math.min(N - 1, this.prog + 6); i++) { const d = Math.hypot(this.line[i].x - p.x, this.line[i].y - p.y); if (d < bd) { bd = d; best = i; } }
-    if (cutOff(bd, this.S)) {
-      if (this.armed) { this.armed = false; this.tears.push({ x: p.x, y: p.y, a: Math.random() * Math.PI }); this.shake = 1; this.ctx.step(false); }
+  private cut(p: P2) {
+    const S = this.panel; let best = this.prog, bd = Infinity;
+    for (let i = Math.max(0, this.prog - 3); i <= Math.min(N - 1, this.prog + 6); i++) { const q = this.scr(this.line[i]), d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = i; } }
+    const at = this.onTable(p.x, p.y, 0.03, new THREE.Vector3());
+    if (at) this.scissors.position.lerp(at, 0.6);
+    if (cutOff(bd, S)) {
+      if (this.armed) { this.armed = false; if (at) this.tears.push(at.clone().setY(0.006)); this.shake = 1; this.ctx.step(false); }
       return;
     }
-    if (bd < this.S * 0.02) this.armed = true; // back on the line: the next stray counts again
+    if (bd < S * 0.02) this.armed = true; // back on the line: the next stray counts again
+    if (best > this.prog) this.snip = 1;
     this.prog = Math.max(this.prog, best);
-    if (this.prog >= N - 1) { this.cutting = false; this.finish(); }
+    if (this.prog >= N - 1) { this.cutting = false; this.finish(); this.afterCut(false); }
+  }
+  /** the strip slides off, the scissors go, the box drops onto the sheet and the flaps take the sheet's place */
+  private afterCut(now: boolean) {
+    this.scissors.visible = false; this.tears = [];
+    this.stripT = now ? 9 : 0; this.boxT = now ? 9 : 0; this.box.visible = true;
+    if (now) { this.strip.visible = false; this.sheet.visible = false; this.flapRoot.visible = true; }
   }
 
-  private flapPoly(i: number) {
-    const B = this.S * 0.5, bx = this.cx - B / 2, by = this.cy - B / 2 - this.S * 0.06, f = B * 0.55;
-    if (i === 0) return { crease: [{ x: bx, y: by }, { x: bx, y: by + B }], out: { x: -f, y: 0 } };
-    if (i === 1) return { crease: [{ x: bx + B, y: by }, { x: bx + B, y: by + B }], out: { x: f, y: 0 } };
-    return { crease: [{ x: bx, y: by }, { x: bx + B, y: by }], out: { x: 0, y: -f } };
-  }
-  private tapFlap(p: { x: number; y: number }) {
+  private tapFlap(p: P2) {
     for (let i = 0; i < 3; i++) {
-      const fp = this.flapPoly(i), [a, b] = fp.crease;
-      const minx = Math.min(a.x, b.x, a.x + fp.out.x), maxx = Math.max(a.x, b.x, a.x + fp.out.x), miny = Math.min(a.y, b.y, a.y + fp.out.y), maxy = Math.max(a.y, b.y, a.y + fp.out.y);
-      if (this.flaps[i].k > 0 || p.x < minx - 10 || p.x > maxx + 10 || p.y < miny - 10 || p.y > maxy + 10) continue;
-      if (i !== this.nextFlap) { this.wobble = 1; return; } // not this one yet: it springs back
-      this.flaps[i].k = 0.01; this.nextFlap++;
+      const f = this.flaps[i]; if (f.k > 0) continue;
+      const q = f.corners.map((c) => this.scr(this.V.copy(c).add(this.flapRoot.position)));
+      if (!inPoly(p, q, 14)) continue;
+      if (i !== this.nextFlap) { this.wobble = 1; this.wobbleI = i; return; } // not this one yet: it twitches and lies back down
+      f.k = 0.01; this.nextFlap++;
       if (this.nextFlap === 3) this.finish();
       return;
     }
   }
+  /** all three flaps over: the box is wrapped (its paper shows on every face) and the ribbon goes on */
+  private afterFold(now: boolean) {
+    this.box.material = this.wrapM; this.box.scale.setScalar(1.015); this.flapRoot.visible = false; this.ribbon.visible = true;
+    if (now) this.bowT = -1;
+  }
 
   /** one stroke all the way round the knot, never through it nor far off */
-  private isLoop(path: { x: number; y: number }[]) {
+  private isLoop(path: P2[]) {
     if (path.length < 8) return false;
-    const c = this.knot, B = this.S * 0.5; let turn = 0;
+    const c = this.knot, b = this.boxPx; let turn = 0;
     for (let i = 0; i < path.length; i++) {
-      const r = Math.hypot(path[i].x - c.x, path[i].y - c.y); if (r < B * 0.08 || r > B * 0.95) return false;
+      const r = Math.hypot(path[i].x - c.x, path[i].y - c.y); if (r < b * 0.08 || r > b * 1.1) return false;
       if (i) { const a0 = Math.atan2(path[i - 1].y - c.y, path[i - 1].x - c.x), a1 = Math.atan2(path[i].y - c.y, path[i].x - c.x); turn += Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)); }
     }
-    return Math.abs(turn) > Math.PI * 2 * 0.85;
+    return Math.abs(turn) > TAU * 0.85;
   }
-  private get knot() { return { x: this.cx, y: this.cy - this.S * 0.06 }; }
 
-  private finish() { this.ctx.step(true); this.stage++; this.wait = this.stage < 3 ? 0.45 : 99; }
+  private finish() { this.ctx.step(true); this.stage++; this.wait = this.stage < 3 ? 0.6 : 99; }
 
   // ---------------------------------------------------------------- frame
   update(dt: number) {
     this.t += dt; this.wait = Math.max(0, this.wait - dt);
-    this.shake = Math.max(0, this.shake - dt * 3); this.wobble = Math.max(0, this.wobble - dt * 4); this.fade = Math.max(0, this.fade - dt * 2.5);
-    for (const f of this.flaps) if (f.k > 0 && f.k < 1) f.k = Math.min(1, f.k + dt * 4);
+    this.shake = Math.max(0, this.shake - dt * 3); this.wobble = Math.max(0, this.wobble - dt * 3); this.fade = Math.max(0, this.fade - dt * 2.5); this.snip = Math.max(0, this.snip - dt * 6);
+    // scissors: rest at the end of the cut, pointing along it; the blades snap while cutting
+    if (this.scissors.visible) {
+      const i = Math.min(N - 2, this.prog), a = this.line[i], b = this.line[i + 1];
+      if (!this.cutting) this.scissors.position.lerp(this.V.copy(this.line[this.prog]).setY(0.03), Math.min(1, dt * 10));
+      this.scissors.rotation.y = Math.atan2(-(b.z - a.z), b.x - a.x);
+      const open = this.cutting ? 0.08 + 0.22 * Math.abs(Math.sin(this.t * 14)) * (0.4 + this.snip) : 0.3;
+      this.blades[0].rotation.y = open; this.blades[1].rotation.y = -open;
+      this.scissors.position.y = 0.03 + (this.cutting ? 0 : Math.abs(Math.sin(this.t * 3)) * 0.02);
+    }
+    this.sheet.position.x = this.strip.position.x = Math.sin(this.t * 50) * 0.01 * this.shake;
+    if (this.stripT >= 0 && this.stripT < 2) { // the strip slides off the near edge and fades
+      this.stripT += dt; const k = Math.min(1, this.stripT / 0.6);
+      this.strip.position.z = k * k * 0.7; (this.strip.material as THREE.MeshStandardMaterial).opacity = 1 - k; if (k >= 1) this.strip.visible = false;
+    }
+    if (this.boxT >= 0 && this.boxT < 2) { // the box drops in with a little bounce; the sheet turns into the flaps under it
+      this.boxT += dt; const k = Math.min(1, this.boxT / 0.5), fall = 1 - k * k, after = this.boxT - 0.5;
+      this.box.position.y = H / 2 + fall * 1.2 + (k >= 1 ? Math.max(0, Math.sin(after * 12)) * 0.03 * Math.exp(-after * 6) : 0);
+      if (k >= 1 && this.sheet.visible) { this.sheet.visible = false; this.flapRoot.visible = true; }
+    }
+    // flaps: up the side, then over the top
+    this.flaps.forEach((f, i) => {
+      if (f.k > 0 && f.k < 1) { f.k = Math.min(1, f.k + dt * 3); if (f.k >= 1 && i === 2) this.afterFold(false); }
+      const k = f.k, a1 = Math.min(1, k * 2) * (Math.PI / 2), a2 = Math.max(0, k * 2 - 1) * (Math.PI / 2), tw = i === this.wobbleI ? Math.sin(this.wobble * 18) * 0.25 * this.wobble : 0;
+      const ax = f.a.userData.axis as 'x' | 'z', sg = f.a.userData.sign as number;
+      if (ax === 'x') { f.a.rotation.z = sg * (a1 + tw); f.b.rotation.z = sg * a2; } else { f.a.rotation.x = sg * (a1 + tw); f.b.rotation.x = sg * a2; }
+    });
+    if (this.bowT >= 0 && this.bowT < 2) { this.bowT += dt; const k = Math.min(1, this.bowT / 0.35); this.bow.scale.setScalar(k < 1 ? k * 1.25 : 1 + Math.sin((this.bowT - 0.35) * 14) * 0.1 * Math.exp(-(this.bowT - 0.35) * 5)); }
+    const view = this.stage === 0 || (this.stage === 1 && this.wait > 0.2) ? 0 : 1;
+    this.aim(view, dt); this.stage3.render(); this.draw();
+  }
+
+  private draw() {
     const g = this.g; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
-    g.save(); g.translate(Math.sin(this.t * 50) * 4 * this.shake, 0);
-    const view = this.stage === 0 || (this.stage === 1 && this.wait > 0) ? 0 : this.stage === 1 || (this.stage === 2 && this.wait > 0) ? 1 : 2;
-    if (view === 0) this.drawCut(); else if (view === 1) this.drawFold(); else this.drawBow();
-    g.restore();
-    if (this.hint.show) this.drawHint(view);
-  }
-
-  private dots(x: number, y: number, w: number, h: number) {
-    const g = this.g; g.fillStyle = RED; g.fillRect(x, y, w, h);
-    g.fillStyle = DOT; const s = Math.max(18, this.S / 16);
-    for (let j = 0; j * s < h + s; j++) for (let i = 0; i * s < w + s; i++) { const px = x + i * s + (j % 2 ? s / 2 : 0), py = y + j * s; if (px < x + w && py < y + h) { g.beginPath(); g.arc(px, py, s * 0.11, 0, Math.PI * 2); g.fill(); } }
-    g.strokeStyle = 'rgba(224,178,69,.55)'; g.lineWidth = 2; for (let i = 0; i * s * 2 < w; i++) { g.beginPath(); g.moveTo(x + i * s * 2 + s * 0.75, y); g.lineTo(x + i * s * 2 + s * 0.75, y + h); g.stroke(); }
-  }
-
-  private drawCut() {
-    const g = this.g, S = this.S, x0 = this.cx - S / 2, y0 = this.cy - S * 0.42;
-    g.save(); g.shadowColor = 'rgba(40,20,5,.45)'; g.shadowBlur = 14; g.shadowOffsetY = 6; g.fillStyle = RED; g.fillRect(x0, y0, S, S * 0.84); g.restore();
-    g.save(); g.beginPath(); g.rect(x0, y0, S, S * 0.84); g.clip(); this.dots(x0, y0, S, S * 0.84); g.restore();
-    // the dashed line ahead, the cut behind
-    g.lineWidth = 3; g.setLineDash([10, 8]); g.strokeStyle = '#fff6e0'; g.beginPath();
-    this.line.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke(); g.setLineDash([]);
-    g.strokeStyle = '#3b1612'; g.lineWidth = 3; g.beginPath(); for (let i = 0; i <= this.prog; i++) { const p = this.line[i]; i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); } g.stroke();
-    for (const r of this.tears) this.tear(r.x, r.y, r.a);
-    const p = this.cutting && this.pointer ? this.pointer : this.line[this.prog]; this.scissors(p.x, p.y, this.cutting);
-  }
-
-  private tear(x: number, y: number, a: number) {
-    const g = this.g, k = this.S / 260; g.save(); g.translate(x, y); g.rotate(a); g.scale(k, k);
-    g.shadowColor = 'rgba(60,15,10,.5)'; g.shadowBlur = 4; g.fillStyle = '#f7efe0'; g.beginPath(); g.moveTo(-26, 0);
-    for (let i = 0; i <= 8; i++) g.lineTo(-26 + i * 6.5, (i % 2 ? -6 : 5) + Math.sin(i * 1.7) * 2);
-    for (let i = 8; i >= 0; i--) g.lineTo(-26 + i * 6.5, (i % 2 ? 2 : -2));
-    g.closePath(); g.fill(); g.restore();
-  }
-
-  private scissors(x: number, y: number, open: boolean) {
-    const g = this.g, a = open ? 0.28 + Math.sin(this.t * 22) * 0.18 : 0.3;
-    g.save(); g.translate(x, y); g.rotate(Math.PI - 0.15); // blades point along the cut, handles behind
-    for (const s of [-1, 1]) {
-      g.save(); g.rotate(s * a);
-      g.fillStyle = '#d8dde3'; g.strokeStyle = '#7b848e'; g.lineWidth = 1.5;
-      g.beginPath(); g.moveTo(0, 0); g.lineTo(-30, -3 * s); g.lineTo(-30, 1 * s); g.closePath(); g.fill(); g.stroke(); // blade
-      g.fillStyle = '#c8322b'; g.beginPath(); g.ellipse(16, 4 * s, 10, 6.5, 0, 0, Math.PI * 2); g.fill(); // handle
-      g.fillStyle = '#f3e3c8'; g.beginPath(); g.ellipse(16, 4 * s, 5, 3, 0, 0, Math.PI * 2); g.fill();
-      g.restore();
-    }
-    g.fillStyle = '#4a5058'; g.beginPath(); g.arc(0, 0, 2.5, 0, Math.PI * 2); g.fill();
-    g.restore();
-  }
-
-  private box() {
-    const g = this.g, B = this.S * 0.5, bx = this.cx - B / 2, by = this.cy - B / 2 - this.S * 0.06;
-    g.save(); g.shadowColor = 'rgba(40,20,5,.5)'; g.shadowBlur = 12; g.shadowOffsetY = 5; g.fillStyle = KRAFT; g.fillRect(bx, by, B, B); g.restore();
-    g.strokeStyle = 'rgba(80,45,15,.5)'; g.lineWidth = 2; g.strokeRect(bx + 1, by + 1, B - 2, B - 2);
-    return { B, bx, by };
-  }
-
-  /** one flap: a tapered sheet hinged on its crease. fold 0 lies open outside the box, 1 lies folded over it; past
-   *  halfway the plain cream back of the paper shows */
-  private flap(a: { x: number; y: number }, b: { x: number; y: number }, out: { x: number; y: number }, fold: number, wob: number) {
-    const g = this.g, s = 1 - 2 * fold, lx = b.x - a.x, ly = b.y - a.y, tp = 0.14, ox = out.x * s + (out.x ? wob : 0), oy = out.y * s + (out.y ? wob : 0);
-    const pts = [a, b, { x: b.x + ox - lx * tp, y: b.y + oy - ly * tp }, { x: a.x + ox + lx * tp, y: a.y + oy + ly * tp }];
-    const path = () => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); };
-    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
-    g.save(); g.shadowColor = 'rgba(40,20,5,.35)'; g.shadowBlur = fold > 0 && fold < 1 ? 14 : 5; g.shadowOffsetY = 3; g.fillStyle = s < 0 ? '#f1e6cf' : RED; path(); g.fill(); g.restore();
-    g.save(); path(); g.clip();
-    if (s >= 0) this.dots(x0, y0, w + 1, h + 1); else { g.fillStyle = '#f1e6cf'; g.fillRect(x0, y0, w + 1, h + 1); g.fillStyle = 'rgba(184,50,43,.12)'; g.fillRect(x0, y0, w + 1, h + 1); }
-    // light falls off toward the crease while it turns
-    const sh = Math.abs(s); if (sh < 0.98) { g.fillStyle = `rgba(30,10,5,${(1 - sh) * 0.25})`; g.fillRect(x0, y0, w + 1, h + 1); }
-    g.restore();
-    g.strokeStyle = 'rgba(60,15,10,.3)'; g.lineWidth = 1.2; path(); g.stroke();
-  }
-
-  private drawFold() {
-    const { B, bx, by } = this.box(), g = this.g, f = B * 0.55;
-    this.flap({ x: bx, y: by + B }, { x: bx + B, y: by + B }, { x: 0, y: f }, 1, 0); // the bottom flap went first
-    const order = [0, 1, 2].sort((p, q) => (this.flaps[p].k > 0 ? 1 : 0) - (this.flaps[q].k > 0 ? 1 : 0) || this.flaps[p].k - this.flaps[q].k);
-    for (const i of order) {
-      const fp = this.flapPoly(i), [a, b] = fp.crease, k = this.flaps[i].k;
-      this.flap(a, b, fp.out, k, i === this.nextFlap ? Math.sin(this.t * 30) * 5 * this.wobble : 0);
-      if (k === 0 && i === this.nextFlap) { // the crease to fold next pulses
-        g.strokeStyle = `rgba(255,246,224,${0.55 + 0.45 * Math.sin(this.t * 6)})`; g.lineWidth = 4; g.setLineDash([9, 7]);
-        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
+    const vg = g.createRadialGradient(this.w * 0.5, this.h * 0.5, Math.min(this.w, this.h) * 0.32, this.w * 0.5, this.h * 0.5, Math.hypot(this.w, this.h) * 0.62);
+    vg.addColorStop(0, 'rgba(20,10,4,0)'); vg.addColorStop(1, 'rgba(20,10,4,.45)'); g.fillStyle = vg; g.fillRect(0, 0, this.w, this.h);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    if (this.stage === 0) {
+      const pts = this.line.map((p) => this.scr(p));
+      g.strokeStyle = 'rgba(255,244,230,.9)'; g.lineWidth = 3; g.setLineDash([9, 8]); g.lineDashOffset = -this.t * 16;
+      g.beginPath(); pts.slice(this.prog).forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke(); g.setLineDash([]);
+      if (this.prog > 0) { g.strokeStyle = 'rgba(40,14,10,.85)'; g.lineWidth = 3; g.beginPath(); pts.slice(0, this.prog + 1).forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke(); }
+      for (const tr of this.tears) { // a jagged rip where the scissors strayed
+        const c = this.scr(tr); g.strokeStyle = '#f3e3c8'; g.lineWidth = 3; g.beginPath();
+        for (let k = 0; k <= 6; k++) { const x = c.x - 14 + k * 4.7, y = c.y + (k % 2 ? -6 : 6); if (k) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke();
       }
+      if (!this.cutting) { const e = pts[this.prog], r = 30 + Math.sin(this.t * 4) * 4; g.strokeStyle = 'rgba(255,244,230,.75)'; g.lineWidth = 4; g.setLineDash([8, 7]); g.lineDashOffset = -this.t * 20; g.beginPath(); g.arc(e.x, e.y, r, 0, TAU); g.stroke(); g.setLineDash([]); }
+    } else if (this.stage === 1 && this.wait <= 0.2 && this.nextFlap < 3) { // the next flap to fold: a pulsing outline
+      const f = this.flaps[this.nextFlap], q = f.corners.map((c) => this.scr(this.V.copy(c).add(this.flapRoot.position)));
+      g.strokeStyle = `rgba(255,244,230,${0.6 + Math.sin(this.t * 5) * 0.3})`; g.lineWidth = 4; g.setLineDash([9, 7]); g.lineDashOffset = -this.t * 20;
+      g.beginPath(); q.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.stroke(); g.setLineDash([]);
+    } else if (this.stage === 2 && this.wait <= 0) { // round the knot: draw a loop here
+      const c = this.knot, r = this.boxPx * 0.5 * (1 + Math.sin(this.t * 4) * 0.05);
+      g.strokeStyle = 'rgba(255,244,230,.6)'; g.lineWidth = 4; g.setLineDash([8, 8]); g.lineDashOffset = -this.t * 22; g.beginPath(); g.arc(c.x, c.y, r, 0, TAU); g.stroke(); g.setLineDash([]);
+      const stroke = (p: P2[], a: number) => { if (p.length < 2) return; g.strokeStyle = `rgba(224,178,69,${a})`; g.lineWidth = 7; g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.stroke(); };
+      stroke(this.path, 0.95); if (this.fade > 0) stroke(this.ghost, this.fade * 0.6);
     }
-  }
-
-  private drawBow() {
-    const g = this.g, B = this.S * 0.5, bx = this.cx - B / 2, by = this.cy - B / 2 - this.S * 0.06, c = this.knot;
-    g.save(); g.shadowColor = 'rgba(40,20,5,.5)'; g.shadowBlur = 12; g.shadowOffsetY = 5; g.fillStyle = RED; g.fillRect(bx, by, B, B); g.restore();
-    g.save(); g.beginPath(); g.rect(bx, by, B, B); g.clip(); this.dots(bx, by, B, B); g.restore();
-    // ribbon cross
-    const rw = B * 0.12; g.fillStyle = GOLD; g.fillRect(c.x - rw / 2, by, rw, B); g.fillRect(bx, c.y - rw / 2, B, rw);
-    g.strokeStyle = GOLD_D; g.lineWidth = 1.5; g.strokeRect(c.x - rw / 2, by, rw, B); g.strokeRect(bx, c.y - rw / 2, B, rw);
-    const ribbon = (pts: { x: number; y: number }[], alpha: number) => {
-      if (pts.length < 2) return; g.save(); g.globalAlpha = alpha; g.lineCap = 'round'; g.lineJoin = 'round';
-      for (const [col, wd] of [[GOLD_D, 13], [GOLD, 9]] as const) { g.strokeStyle = col; g.lineWidth = wd; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke(); }
-      g.restore();
-    };
-    if (this.loop) { // the tied bow: two loops either side of the knot
-      const L = B * 0.22; for (const s of [-1, 1]) { g.fillStyle = GOLD; g.strokeStyle = GOLD_D; g.lineWidth = 2; g.beginPath(); g.ellipse(c.x + s * L * 0.7, c.y - L * 0.2, L * 0.75, L * 0.42, s * -0.35, 0, Math.PI * 2); g.fill(); g.stroke(); }
-    } else { ribbon(this.path, 1); ribbon(this.ghost, this.fade); }
-    g.fillStyle = GOLD; g.strokeStyle = GOLD_D; g.lineWidth = 2; g.beginPath(); g.arc(c.x, c.y, B * 0.07, 0, Math.PI * 2); g.fill(); g.stroke(); // the knot
-  }
-
-  /** the first time: the mitten shows this step's move */
-  private drawHint(view: number) {
-    const c = (this.t % 2.6) / 2.6;
-    if (view === 0) { const i = Math.min(N - 1, Math.floor(c * 1.2 * (N - 1))); const p = this.line[i]; mitten(this.g, p.x + 6, p.y + 10, true); }
-    else if (view === 1) { const fp = this.flapPoly(Math.min(2, this.nextFlap)), a = fp.crease[0], b = fp.crease[1]; mitten(this.g, (a.x + b.x) / 2 + fp.out.x * 0.5, (a.y + b.y) / 2 + fp.out.y * 0.5, c > 0.5 && c < 0.65); }
-    else { const k = this.knot, r = this.S * 0.5 * 0.4, a = c * Math.PI * 2; mitten(this.g, k.x + Math.cos(a) * r, k.y + Math.sin(a) * r, true); }
+    if (this.hint.show && this.wait <= 0) {
+      const c = (this.t % 2.6) / 2.6;
+      if (this.stage === 0) { const i = Math.min(N - 1, Math.floor(c * 1.2 * (N - 1))), p = this.scr(this.line[i]); mitten(g, p.x + 6, p.y + 14, true); }
+      else if (this.stage === 1 && this.nextFlap < 3) { const p = this.scr(this.V.copy(this.flaps[this.nextFlap].mid).add(this.flapRoot.position)); mitten(g, p.x, p.y + 10, c > 0.5 && c < 0.65); }
+      else if (this.stage === 2) { const k = this.knot, r = this.boxPx * 0.45, a = c * TAU; mitten(g, k.x + Math.cos(a) * r, k.y + Math.sin(a) * r, true); }
+    }
   }
 
   dispose() {
     this.cv.removeEventListener('pointerdown', this.onDown); this.cv.removeEventListener('pointermove', this.onMove);
     this.cv.removeEventListener('pointerup', this.onUp); this.cv.removeEventListener('pointercancel', this.onUp);
-    this.cv.width = this.cv.height = 0;
+    (this.box.material === this.cardM ? this.wrapM : this.cardM).dispose(); // the one not on the box is not in the scene
+    this.stage3.dispose(); this.root?.classList.remove('three'); this.root = null; this.flaps = []; this.blades = [];
   }
 }
 
-MAKERS.wrap = (ctx) => new Wrap(ctx);
+/** p inside polygon q, or within pad px of it */
+function inPoly(p: P2, q: P2[], pad: number) {
+  let inside = false;
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+    if ((q[i].y > p.y) !== (q[j].y > p.y) && p.x < ((q[j].x - q[i].x) * (p.y - q[i].y)) / (q[j].y - q[i].y) + q[i].x) inside = !inside;
+  }
+  if (inside) return true;
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+    const ax = q[j].x, ay = q[j].y, dx = q[i].x - ax, dy = q[i].y - ay, l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / l));
+    if (Math.hypot(p.x - ax - dx * t, p.y - ay - dy * t) < pad) return true;
+  }
+  return false;
+}
+
+MAKERS.wrap = (ctx) => new WrapGift(ctx);

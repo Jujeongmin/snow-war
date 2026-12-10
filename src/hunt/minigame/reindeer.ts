@@ -250,16 +250,24 @@ class ReindeerCare implements Minigame {
         break;
       }
     }
-    if (this.carry) this.carryTo(e);
+    if (this.carry) { this.carryTo(e); this.over = this.overTrough(e.offsetX, e.offsetY); }
   };
-  private onUp = () => {
+  private onUp = (e: PointerEvent) => {
     this.scrub = null;
     if (this.carry) {
       this.carry = false;
-      const p = this.pail.position, dx = p.x - TROUGH.x, dz = p.z - TROUGH.z;
-      if (Math.hypot(dx * 1.6, dz) < 0.5) { this.pour = 0; this.ctx.cue?.('hay-reindeer'); } else this.home = 1;
+      if (this.overTrough(e.offsetX, e.offsetY)) { this.pour = 0; this.ctx.cue?.('hay-reindeer'); } else this.home = 1;
     }
   };
+  /** the trough ring on screen: centre and radii, a little bigger than it is drawn */
+  private get troughRing() { const c = this.scr(this.V.set(TROUGH.x, 0.25, TROUGH.z)); return { x: c.x, y: c.y, rx: 34 * 1.3 + 26, ry: 34 * 0.6 + 30 }; }
+  /** let go over the trough: the finger or the pail (seen from the camera) inside its ring, or the pail right over it */
+  private overTrough(x: number, y: number) {
+    const r = this.troughRing, inside = (px: number, py: number) => ((px - r.x) / r.rx) ** 2 + ((py - r.y) / r.ry) ** 2 <= 1;
+    const p = this.pail.position, pg = this.scr(this.V.set(p.x, 0.25, p.z));
+    return inside(x, y) || inside(pg.x, pg.y) || Math.hypot((p.x - TROUGH.x) * 1.6, p.z - TROUGH.z) < 0.5;
+  }
+  private over = false;
   /** the pail follows the finger over the snow at carrying height */
   private carryTo(e: PointerEvent) {
     const b = this.cv.getBoundingClientRect();
@@ -329,7 +337,7 @@ class ReindeerCare implements Minigame {
     if (this.phase === 'feed' && this.pour < 0) {
       // the trough: pour here (brighter while the pail is in hand); the pail on the bale: pick me up
       const c = this.scr(this.V.set(TROUGH.x, 0.25, TROUGH.z)), r = 34 + Math.sin(this.t * 4) * 4;
-      g.strokeStyle = `rgba(255,244,230,${this.carry ? 0.9 : 0.45})`; g.lineWidth = 4; g.setLineDash([8, 8]); g.beginPath(); g.ellipse(c.x, c.y, r * 1.3, r * 0.6, 0, 0, TAU); g.stroke(); g.setLineDash([]);
+      g.strokeStyle = this.carry && this.over ? 'rgba(130,220,120,.95)' : `rgba(255,244,230,${this.carry ? 0.9 : 0.45})`; g.lineWidth = this.carry && this.over ? 6 : 4; g.setLineDash([8, 8]); g.beginPath(); g.ellipse(c.x, c.y, r * 1.3, r * 0.6, 0, 0, TAU); g.stroke(); g.setLineDash([]);
       if (!this.carry) {
         const p = this.scr(this.V.copy(this.pail.position).setY(this.pail.position.y + 0.12)), pr = 40 + Math.sin(this.t * 4 + 1) * 4;
         g.strokeStyle = 'rgba(255,244,230,.75)'; g.lineWidth = 4; g.setLineDash([8, 7]); g.lineDashOffset = -this.t * 20; g.beginPath(); g.arc(p.x, p.y, pr, 0, TAU); g.stroke(); g.setLineDash([]);
