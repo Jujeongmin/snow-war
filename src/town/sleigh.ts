@@ -12,7 +12,7 @@ gold.userData.shared = true; // one gold for every sleigh and deer: whoever disp
 /** a felt reindeer: deep chest and a white ruff, slim jointed legs, a long head with a soft muzzle, branching antlers,
  *  a red collar of bells and a saddle pad. Legs pivot at shoulder/hip and knee so it can gallop through the air. */
 export function reindeer(nose: boolean, fine = false, bare = false) {
-  const q = (n: number) => Math.round(n * (fine ? 2.6 : 1)); // close-up: rounder everything
+  const q = (n: number) => Math.round(n * (fine ? 1.9 : 1)); // close-up: rounder everything (1.9: smooth at close-up size, and the shell fur repeats every triangle 6 times)
   const g = new THREE.Group();
   const fur = felt(0x7a4a2c), light = felt(0xe6d2b0), cream = felt(0xf3ead8, 1), dark = felt(0x24160f, 0.3), bone = felt(0xd9c49c, 0.4);
   const red = felt(0xb02420, 0.9);
