@@ -38,6 +38,8 @@ interface Words {
   doing: (name: string, loud: string) => string;
   star: string;
   meterFull: (act: string) => string;
+  /** the task list's title, and its last line once every task is done */
+  tasks: string; starTask: string;
   near: (act: string, name: string) => string;
   meta: (loud: string, pts: number) => string;
   act: (touch: boolean, key: K) => string;
@@ -58,6 +60,7 @@ const ko: Words = {
   whistleSay: '얼음!', missed: '빗나갔다!', found: '찾았다!', wasBot: '앗, 봇이었네…',
   doing: (n, l) => `<b>${n}</b> 하는 중… 소리 ${l}`,
   star: '별을 다는 중… 끝까지 버텨요!',
+  tasks: '할 일', starTask: '광장 트리에 별 달기',
   meterFull: (a) => `선물 게이지 가득! <b>광장 트리</b>에서 ${a} 눌러 별을 달아요.`,
   near: (a, n) => `${a} 눌러 <b>${n}</b>`,
   meta: (l, p) => `소리 ${l} · +${p}`,
@@ -86,6 +89,7 @@ const en: Words = {
   whistleSay: 'Freeze!', missed: 'Missed!', found: 'Got you!', wasBot: 'Oops, just a bot…',
   doing: (n, l) => `<b>${n}</b>… sound: ${l}`,
   star: 'Hanging the star… hold on!',
+  tasks: 'To do', starTask: 'Hang the star on the town tree',
   meterFull: (a) => `Gift meter full! Press ${a} at the <b>town tree</b> to hang the star.`,
   near: (a, n) => `Press ${a}: <b>${n}</b>`,
   meta: (l, p) => `sound: ${l} · +${p}`,
@@ -114,6 +118,7 @@ const ja: Words = {
   whistleSay: 'こおり！', missed: 'はずれた！', found: 'みつけた！', wasBot: 'あっ、ボットだった…',
   doing: (n, l) => `<b>${n}</b>中… 音：${l}`,
   star: '星をかざっています… がんばって！',
+  tasks: 'やること', starTask: '広場のツリーに星をかざる',
   meterFull: (a) => `ゲージ満タン！<b>広場のツリー</b>で${a}押して星をかざろう。`,
   near: (a, n) => `${a}押して<b>${n}</b>`,
   meta: (l, p) => `音：${l} · +${p}`,
@@ -141,7 +146,7 @@ export function applyLang() {
   document.documentElement.lang = LANG; document.title = T.title; document.documentElement.style.setProperty('--font', FONT); document.documentElement.style.setProperty('--font-read', FONT_READ);
   // fetch the face's pieces now (it is split by unicode range): a canvas that draws before they arrive, or a line shown
   // the moment a round ends, would otherwise come out blank or in the system face
-  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot].join('');
+  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.tasks, T.starTask, ...Object.values(T.mission)].join('');
   document.fonts?.load(`700 20px ${FACE[LANG]}`, words).catch(() => {});
   document.fonts?.load(`16px ${READ[LANG]}`, words).catch(() => {});
 }

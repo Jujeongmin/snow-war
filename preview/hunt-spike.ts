@@ -158,6 +158,39 @@ const hearths: { x: number; z: number }[] = [];
   const p = town.plaza; addSpot('tree', p.x + p.r + 1.2, p.z);
 }
 const treeSpot = spots.find((s) => s.kind === 'tree')!;
+// this round's tasks: five jobs of different kinds, dealt from the spots. Only these count (and show a ring, a name and
+// an arrow at the screen edge); all five done fills the meter and opens the star at the town tree
+const TASKS = 5;
+let tasks: Spot[] = []; const taskDone = new Set<Spot>();
+const openTask = (s: Spot) => s.kind === 'tree' ? meter >= 100 : tasks.includes(s) && !taskDone.has(s);
+function dealTasks() {
+  const kinds = (['list', 'wrap', 'stocking', 'chimney', 'sleigh', 'reindeer'] as MK[]).sort(() => rand() - 0.5).slice(0, TASKS);
+  tasks = kinds.map((k) => { const c = spots.filter((q) => q.kind === k); return c[Math.floor(rand() * c.length)]; });
+  taskDone.clear(); renderTasks();
+}
+/** the task list on screen: an icon and a name per task, crossed off with a tick when done; the star last */
+function renderTasks() {
+  const el = $('tasks'), rows = tasks.map((t) => `<li class="${taskDone.has(t) ? 'done' : ''}"><img src="ui/hunt/m-${t.kind}.webp" alt=""><span>${MIS[t.kind].name}</span></li>`);
+  if (taskDone.size === tasks.length && tasks.length) rows.push(`<li class="star"><img src="ui/hunt/m-star.webp" alt=""><span>${W.starTask}</span></li>`);
+  el.innerHTML = `<b>${W.tasks}</b><ul>${rows.join('')}</ul>`;
+}
+// an arrow on the screen's edge for each open task out of sight, pointing the way, with the task's icon
+const arrowEls: { el: HTMLElement; tip: HTMLElement; img: HTMLImageElement; k: string }[] = [], ARV = new THREE.Vector3();
+function taskArrows() {
+  const open = outcome || mg.isOpen ? [] : spots.filter(openTask), w = innerWidth, h = innerHeight, pad = 40;
+  open.forEach((s, i) => {
+    let a = arrowEls[i];
+    if (!a) { const el = document.createElement('div'); el.className = 'tarrow'; el.innerHTML = '<i></i><img alt="">'; $('arrows').append(el); a = { el, tip: el.firstElementChild as HTMLElement, img: el.lastElementChild as HTMLImageElement, k: '' }; arrowEls.push(a); }
+    ARV.set(s.x, s.y + 1.6, s.z).project(cam);
+    const behind = ARV.z > 1; let x = ARV.x, y = ARV.y; if (behind) { x = -x; y = -y; if (Math.abs(y) < 0.3) y = -1; }
+    if (!behind && Math.abs(x) < 0.94 && Math.abs(y) < 0.9) { a.el.style.display = 'none'; return; } // in sight: its ring and name say it
+    const sx = (x * w) / 2, sy = (-y * h) / 2, k = Math.min((w / 2 - pad) / Math.max(1e-6, Math.abs(sx)), (h / 2 - pad) / Math.max(1e-6, Math.abs(sy)));
+    a.el.style.display = ''; a.el.style.transform = `translate(${(w / 2 + sx * k).toFixed(1)}px,${(h / 2 + sy * k).toFixed(1)}px)`;
+    a.tip.style.transform = `rotate(${Math.atan2(sy, sx).toFixed(3)}rad)`;
+    const kind = s.kind === 'tree' ? 'm-star' : 'm-' + s.kind; if (a.k !== kind) { a.k = kind; a.img.src = `ui/hunt/${kind}.webp`; }
+  });
+  for (let i = open.length; i < arrowEls.length; i++) arrowEls[i].el.style.display = 'none';
+}
 // the snow pile where kids fill up on snowballs (3 each; a wrong hit spends one, so a kid can't throw at everyone)
 const PILE = pileSpot(town);
 {
@@ -338,7 +371,7 @@ function reset() {
   for (const k of kids) { scene.remove(k.mesh); scene.remove(k.ring); k.ring.geometry.dispose(); (k.ring.material as THREE.Material).dispose(); if (k.bubble) scene.remove(k.bubble); } // rings are made per round
   for (const b of balls) scene.remove(b.m);
   bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; freezes.length = 0; myTold = -99; freezeScreen();
-  bgmLevel(BGM_VOL); T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0; $('end').classList.remove('show'); document.body.classList.remove('ended');
+  bgmLevel(BGM_VOL); T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0; dealTasks(); $('end').classList.remove('show'); document.body.classList.remove('ended');
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
     const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe'); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);
@@ -501,7 +534,7 @@ mg.onClose = () => { mgSpot = null; mgDoneAt = -1; document.body.classList.remov
 /** the free mission spot my santa stands at, if any (the tree only once the meter is full) */
 function spotHere(): Spot | undefined {
   const me = bodies[realSlot];
-  return spots.find((s) => s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < (s.kind === 'tree' ? 2 : 1.8) && Math.abs(s.y - me.y) < 1.5 && (s.kind !== 'tree' || meter >= 100));
+  return spots.find((s) => s.cool <= 0 && openTask(s) && Math.hypot(s.x - me.x, s.z - me.z) < (s.kind === 'tree' ? 2 : 1.8) && Math.abs(s.y - me.y) < 1.5);
 }
 function openMission() {
   const s = spotHere(); if (!s || mg.isOpen || outcome) return false;
@@ -515,7 +548,7 @@ function missionStep(s: Spot, ok: boolean) {
   emit(k === 'tree' ? 'tree' : k, me, STEPS[k].work);
   if (!mg.finished) return;
   if (k === 'tree') { outcome = 'win'; play('star', me.x, me.y + 3, me.z, 1); tree.starLit = true; tree.set({ lv: 6, n: 0, goal: 20 }, true); }
-  else { meter = Math.min(100, meter + PTS(k)); s.cool = 20; missionsDone++; }
+  else { taskDone.add(s); meter = Math.round((taskDone.size / tasks.length) * 100); s.cool = 20; missionsDone++; renderTasks(); }
   mgDoneAt = T; // the window stays a moment so the last tick is seen
 }
 
@@ -586,11 +619,11 @@ const sentences = (h: string) => h.replace(/(.+?[.!?。！？])(\s+|$)/g, '<span
 function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
   const me = bodies[realSlot];
   kidNear = kids.some((k) => Math.hypot(k.x - me.x, k.z - me.z) < 12);
-  roofSpot = spots.find((s) => s.y > 0.5 && s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < 5 && me.y < s.y - 0.5);
+  roofSpot = spots.find((s) => s.y > 0.5 && openTask(s) && Math.hypot(s.x - me.x, s.z - me.z) < 5 && me.y < s.y - 0.5);
   let html = '', icon = '';
   if (outcome || spot) html = ''; // the mission window and the result take the screen
   else if (meter >= 100) { icon = 'm-star'; html = W.meterFull(ACT()); }
-  else if (near) { icon = 'm-' + near.kind; html = `${W.near(ACT(), MIS[near.kind].name)} <small>${W.meta(loudWord(STEPS[near.kind].work), PTS(near.kind))}</small>`; }
+  else if (near) { icon = 'm-' + near.kind; html = `${W.near(ACT(), MIS[near.kind].name)} <small>${W.meta(loudWord(STEPS[near.kind].work), Math.round(100 / TASKS))}</small>`; }
   else {
     if (tipOn && (tipOn.done() || (tipOn.sec && (tipT += dt) > tipOn.sec))) { seenTips.add(tipOn.id); localStorage.setItem('hunt-tips', JSON.stringify([...seenTips])); tipOn = null; }
     const first = TIPS[0]; if (tipOn !== first && !seenTips.has(first.id) && first.show()) { tipOn = first; tipT = 0; }
@@ -696,13 +729,14 @@ function frame(now: number) {
     const t = k.target >= 0 ? bodies[k.target] : null; k.ring.visible = dbg && !!t; if (t) k.ring.position.set(t.x, t.y + 0.05 + k.i * 0.02, t.z);
   }
   const spot = mgSpot ?? undefined;
-  const near = spots.find((s) => s.cool <= 0 && Math.hypot(s.x - me.x, s.z - me.z) < 1.8 && Math.abs(s.y - me.y) < 1.5);
+  const near = spots.find((s) => openTask(s) && Math.hypot(s.x - me.x, s.z - me.z) < 1.8 && Math.abs(s.y - me.y) < 1.5);
   // the window: frosted at the edges when a kid is within 6 m (a freeze keeps it open and working: a step is heard)
   const kidD = Math.min(...kids.map((k) => Math.hypot(k.x - me.x, k.z - me.z)));
   mg.frost = Math.max(0, Math.min(1, (6 - kidD) / 3)); mg.update(dt);
   if (outcome === 'win' && mg.isOpen) { mg.close(); showEnd(); } // the star went up inside the window this frame: the round is over
   kidSteps(dt);
-  for (const s of spots) s.mark.visible = s.cool <= 0 && (s.kind !== 'tree' || meter >= 100);
+  for (const s of spots) s.mark.visible = openTask(s);
+  taskArrows();
   const left = Math.max(0, 300 - T);
   hudShow(left);
   coach(dt, spot, near);

@@ -44,6 +44,29 @@
       #end button:hover:active { transform: translateY(3px) scale(.96); }
     }
     #dbg:empty, #hud:empty { display: none; }
+    /* the task list: a cream felt card under the clock; a tick and a struck line for each one done */
+    #tasks { position: fixed; left: max(10px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 120px); min-width: 176px; box-sizing: border-box; padding: 7px 12px 8px 10px;
+      border-radius: 12px; background: #f4e8cf; box-shadow: 0 0 0 2px #b8864f, inset 0 0 0 4px #f4e8cf, inset 0 0 0 5px rgba(184,134,79,.45), 0 5px 8px rgba(0,0,0,.4);
+      color: #2b1a0e; font: 14px/1.2 var(--font-read, system-ui); pointer-events: none; }
+    #tasks:empty { display: none; }
+    #tasks b { display: block; margin: 0 0 4px 2px; color: #7a1f16; font: 15px var(--font, system-ui); }
+    #tasks ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+    #tasks li { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+    #tasks li img { width: 26px; height: 26px; flex: none; }
+    #tasks li.done span { text-decoration: line-through 2px rgba(122,31,22,.6); opacity: .55; }
+    #tasks li.done::after { content: ''; width: 16px; height: 9px; margin-left: auto; border: solid #2f7a43; border-width: 0 0 4px 4px; transform: translateY(-3px) rotate(-45deg); flex: none; }
+    #tasks li.star { color: #7a1f16; font-weight: 700; animation: starRow 1.2s ease-in-out infinite; } @keyframes starRow { 50% { transform: translateX(3px); } }
+    /* arrows at the screen edge to tasks out of sight: a cream disc with the task's icon and a pointer */
+    .tarrow { position: fixed; left: 0; top: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px; pointer-events: none; z-index: 5; }
+    .tarrow i { position: absolute; inset: 0; } .tarrow i::before { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #fff4dc; box-shadow: 0 0 0 2px #b8864f, 0 3px 5px rgba(0,0,0,.45); }
+    .tarrow i::after { content: ''; position: absolute; right: -9px; top: 50%; margin-top: -8px; border-left: 11px solid #b8864f; border-top: 8px solid transparent; border-bottom: 8px solid transparent; }
+    .tarrow img { position: absolute; left: 9px; top: 9px; width: 28px; height: 28px; animation: tBob 1.4s ease-in-out infinite; } @keyframes tBob { 50% { transform: scale(1.12); } }
+    body.mg #tasks, body.ended #tasks, body.mg #arrows, body.ended #arrows { display: none; }
+    @media (max-width: 640px) { /* phones: icons only, in a row under the meter */
+      #tasks { top: calc(max(8px, env(safe-area-inset-top)) + 92px); min-width: 0; padding: 5px 8px; }
+      #tasks b, #tasks li span { display: none; } #tasks ul { flex-direction: row; gap: 6px; } #tasks li { position: relative; }
+      #tasks li img { width: 30px; height: 30px; } #tasks li.done img { opacity: .4; }
+      #tasks li.done::after { position: absolute; left: 7px; top: 6px; margin: 0; } }
     #stick { position: fixed; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.06); pointer-events: none; }
     #stick.home { left: calc(max(20px, env(safe-area-inset-left)) + 85px); top: calc(100% - max(20px, env(safe-area-inset-bottom)) - 85px); opacity: 0.6; }
     #stick i { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,0.75); }
@@ -69,7 +92,7 @@
     #coach kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: #f4ead2; color: #2b2016; font: 700 13px var(--font, system-ui); box-shadow: 0 2px 0 #7d5a34; vertical-align: 1px; }
     #coach .s { display: inline-block; } /* one sentence stays on its line; the next drops down whole */
     #coach .tk { display: inline-block; padding: 0 8px; border-radius: 999px; background: #2f6b3a; color: #fff; font-size: 13px; }
-    @media (max-width: 640px) { #coach { top: 104px; font-size: 14px; border-left-width: 60px; padding: 5px 8px 5px 0; background-size: calc(100% - 76px) calc(100% - 20px); background-position: 60px 10px; } #coach img { width: 32px; height: 32px; } }
+    @media (max-width: 640px) { #coach { top: 140px; font-size: 14px; border-left-width: 60px; padding: 5px 8px 5px 0; background-size: calc(100% - 76px) calc(100% - 20px); background-position: 60px 10px; } #coach img { width: 32px; height: 32px; } }
     /* line breaking per language (html lang is set by i18n.ts): Korean keeps words whole, Japanese breaks between
        phrases, English between words; pretty wrapping avoids a lone word on the last line. Long tokens still break
        rather than overflow the tag */
@@ -94,6 +117,7 @@
 <body>
   <canvas id="c"></canvas>
   <div id="hud"><div class="clock"><span></span></div><div class="meter"><i></i><span></span></div></div>
+  <div id="tasks"></div><div id="arrows"></div>
   <div id="dbg"></div>
   <div id="end"><div class="card"><div class="banner"><span></span></div><img class="pic" alt="" /><p class="sub"></p><div class="again"><button type="button"></button></div></div></div>
   <div id="freeze"></div>
