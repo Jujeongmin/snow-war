@@ -471,7 +471,7 @@ input.stickEl = $('stick'); input.knobEl = $('stick').firstElementChild as HTMLE
 document.body.classList.toggle('touch', input.touch);
 $('tJump').textContent = W.btn.jump; $('tAct').textContent = W.btn.act;
 const endEl = $('end'), againBtn = endEl.querySelector('button')!;
-againBtn.textContent = W.btn.again; (endEl.querySelector('.key') as HTMLElement).innerHTML = W.againKey((k) => `<kbd>${k}</kbd>`);
+againBtn.textContent = W.btn.again;
 againBtn.addEventListener('click', () => reset());
 /** the end card: banner words, the picture of how it ended, one line */
 function showEnd() {

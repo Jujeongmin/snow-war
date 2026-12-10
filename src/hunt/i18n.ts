@@ -44,7 +44,6 @@ interface Words {
   tip: { freeze: string; goal: string; move: (touch: boolean, key: K) => string; find: string; loud: string; kid: string; run: (touch: boolean, key: K) => string; jump: (touch: boolean, key: K) => string };
   /** the end card: [banner title, line under the picture] */
   end: { win: [string, string]; caught: (sec: number) => [string, string]; timeout: [string, string] };
-  againKey: (key: K) => string;
   click: string;
   /** the mission window's close button, read aloud only */
   close: string;
@@ -74,7 +73,6 @@ const ko: Words = {
     jump: (t, k) => (t ? '<b class="tk">점프</b> 버튼으로' : `${k('Space')}로`) + ' 점프해서 지붕 위 굴뚝 임무도 할 수 있어요.',
   },
   end: { win: ['산타 승리!', '별을 달았어요. 아무도 진짜 산타를 몰랐어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타가 들켰어요.`], timeout: ['꼬마 승리!', '시간이 다 됐어요. 선물을 다 못 돌렸어요.'] },
-  againKey: (k) => `${k('R')} 다시 하기`,
   click: '클릭',
   close: '닫기',
 };
@@ -103,7 +101,6 @@ const en: Words = {
     jump: (t, k) => (t ? 'Tap <b class="tk">Jump</b>' : `Press ${k('Space')}`) + ' to jump up onto roofs for the chimney jobs.',
   },
   end: { win: ['Santa Wins!', 'The star is up. Nobody spotted the real Santa.'], caught: (s) => ['Kids Win!', `The real Santa was spotted after ${s} s.`], timeout: ['Kids Win!', "Time's up. Not every present went out."] },
-  againKey: (k) => `${k('R')} Play again`,
   click: 'Click',
   close: 'Close',
 };
@@ -132,7 +129,6 @@ const ja: Words = {
     jump: (t, k) => (t ? '<b class="tk">ジャンプ</b>ボタンで' : `${k('Space')}で`) + 'ジャンプして、屋根の上のえんとつのお仕事もできるよ。',
   },
   end: { win: ['サンタの勝ち！', '星をかざったよ。だれも本物のサンタに気づかなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタが見つかった。`], timeout: ['子どもの勝ち！', '時間切れ。プレゼントを配りきれなかった。'] },
-  againKey: (k) => `${k('R')} もう一度`,
   click: 'クリック',
   close: '閉じる',
 };
@@ -145,7 +141,7 @@ export function applyLang() {
   document.documentElement.lang = LANG; document.title = T.title; document.documentElement.style.setProperty('--font', FONT); document.documentElement.style.setProperty('--font-read', FONT_READ);
   // fetch the face's pieces now (it is split by unicode range): a canvas that draws before they arrive, or a line shown
   // the moment a round ends, would otherwise come out blank or in the system face
-  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.againKey((k) => k)].join('');
+  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot].join('');
   document.fonts?.load(`700 20px ${FACE[LANG]}`, words).catch(() => {});
   document.fonts?.load(`16px ${READ[LANG]}`, words).catch(() => {});
 }
