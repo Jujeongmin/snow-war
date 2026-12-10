@@ -6,7 +6,7 @@ export type Lang = 'ko' | 'en' | 'ja';
 export type MissionKey = 'list' | 'wrap' | 'stocking' | 'chimney' | 'sleigh' | 'reindeer' | 'tree';
 
 function pick(): Lang {
-  const q = new URLSearchParams(location.search).get('lang');
+  const q = new URLSearchParams(location.search).get('lang') ?? (() => { try { return localStorage.getItem('hunt-lang'); } catch { return null; } })();
   if (q === 'ko' || q === 'en' || q === 'ja') return q;
   for (const l of navigator.languages ?? [navigator.language]) {
     const p = l.slice(0, 2).toLowerCase();
@@ -49,6 +49,8 @@ interface Words {
   click: string;
   /** the mission window's close button, read aloud only */
   close: string;
+  /** the settings card: title, language, music, sound effects, done; the gear's spoken name */
+  set: { title: string; lang: string; music: string; sfx: string; done: string; open: string };
   /** the first card: play alone (with AI kids) or with people online */
   menu: { play: string; playSub: string; friend: string; friendSub: string; make: string; join: string; codeHint: string; back: string; noRoom: string; offline: string };
   /** waiting for people: how many are here, seconds to the start */
@@ -95,6 +97,7 @@ const ko: Words = {
   end: { win: ['산타 승리!', '별을 달았어요. 아무도 진짜 산타를 몰랐어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타가 들켰어요.`], timeout: ['꼬마 승리!', '시간이 다 됐어요. 선물을 다 못 돌렸어요.'] },
   click: '클릭',
   close: '닫기',
+  set: { title: '설정', lang: '언어', music: '음악', sfx: '효과음', done: '확인', open: '설정 열기' },
   menu: { play: '시작하기', playSub: '마을을 돌아다니며 같이 할 사람을 기다려요', friend: '친구랑 하기', friendSub: '방 코드로 친구와 같이 해요', make: '방 만들기', join: '들어가기', codeHint: '코드 4자리', back: '뒤로', noRoom: '그 코드의 방을 찾을 수 없어요.', offline: '지금은 연결할 수 없어요. 잠시 뒤에 다시 해 주세요.' },
   lobby: { title: '같이 할 사람 찾는 중', count: (n) => `${n}명`, sec: (s) => `${s}초`, leave: '나가기', now: '지금 시작', alone: '아무도 안 오면 혼자 시작해요', friendTitle: '친구 방', code: (c) => `코드 ${c}`, tell: '친구에게 코드를 알려 주세요', waitHost: '방장이 시작하면 시작해요', start: '시작', copy: '복사', copied: '복사됨' },
   role: { santa: ['당신은 진짜 산타!', '봇 산타들 사이에 숨어 선물 임무를 해요. 꼬마들에게 들키면 안 돼요.'], santaTeam: (n) => `진짜 산타는 ${n}명. 동료 머리 위에 표시가 보여요.`, kid: ['당신은 꼬마!', '산타들 속에 진짜 산타가 숨어 있어요. 소리를 듣고 찾아 눈덩이를 던져요.'] },
@@ -135,6 +138,7 @@ const en: Words = {
   end: { win: ['Santa Wins!', 'The star is up. Nobody spotted the real Santa.'], caught: (s) => ['Kids Win!', `The real Santa was spotted after ${s} s.`], timeout: ['Kids Win!', "Time's up. Not every present went out."] },
   click: 'Click',
   close: 'Close',
+  set: { title: 'Settings', lang: 'Language', music: 'Music', sfx: 'Sound effects', done: 'Done', open: 'Open settings' },
   menu: { play: 'Start', playSub: 'Walk around town while others join', friend: 'Play with Friends', friendSub: 'Share a room code with friends', make: 'Make a Room', join: 'Join', codeHint: '4-letter code', back: 'Back', noRoom: 'No room with that code.', offline: "Can't connect right now. Try again soon." },
   lobby: { title: 'Finding players', count: (n) => `${n} here`, sec: (s) => `${s}s`, leave: 'Leave', now: 'Start now', alone: "If nobody comes, you'll play alone", friendTitle: 'Friends room', code: (c) => `Code ${c}`, tell: 'Tell your friends the code', waitHost: 'Starts when the host is ready', start: 'Start', copy: 'Copy', copied: 'Copied' },
   role: { santa: ["You're the real Santa!", 'Hide among the bot Santas and do the present jobs. Don\'t let the kids find you.'], santaTeam: (n) => `${n} real Santas. A mark shows over your teammates.`, kid: ["You're a kid!", 'The real Santa is hiding among the Santas. Listen, find them and throw a snowball.'] },
@@ -175,6 +179,7 @@ const ja: Words = {
   end: { win: ['サンタの勝ち！', '星をかざったよ。だれも本物のサンタに気づかなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタが見つかった。`], timeout: ['子どもの勝ち！', '時間切れ。プレゼントを配りきれなかった。'] },
   click: 'クリック',
   close: '閉じる',
+  set: { title: '設定', lang: '言語', music: '音楽', sfx: '効果音', done: 'OK', open: '設定を開く' },
   menu: { play: 'はじめる', playSub: '町を歩きながら仲間を待とう', friend: '友だちと遊ぶ', friendSub: 'ルームコードで友だちと遊ぼう', make: 'ルームを作る', join: '入る', codeHint: '4文字のコード', back: 'もどる', noRoom: 'そのコードのルームが見つかりません。', offline: '今はつながりません。少しあとでもう一度どうぞ。' },
   lobby: { title: '仲間をさがしています', count: (n) => `${n}人`, sec: (s) => `${s}秒`, leave: 'ぬける', now: '今すぐ開始', alone: 'だれも来なければひとりで始まるよ', friendTitle: '友だちルーム', code: (c) => `コード ${c}`, tell: '友だちにコードを教えよう', waitHost: 'ホストが始めたらスタート', start: 'スタート', copy: 'コピー', copied: 'コピーした' },
   role: { santa: ['あなたは本物のサンタ！', 'ボットのサンタにまぎれてお仕事しよう。子どもに見つかっちゃだめ。'], santaTeam: (n) => `本物のサンタは${n}人。仲間の頭の上に印が見えるよ。`, kid: ['あなたは子ども！', 'サンタの中に本物がかくれているよ。音を聞いて見つけ、雪玉を投げよう。'] },

@@ -18,7 +18,7 @@ import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, F
 import { pileSpot, jailSpot } from '../src/hunt/jail.ts';
 import { joinHunt, type HuntNet, type Join, type MyRole, type Roles } from '../src/hunt/net.ts';
 import { PILE_RADIUS } from '../src/hunt/tools.ts';
-import { T as W, loudWord, applyLang, FONT } from '../src/hunt/i18n.ts';
+import { T as W, loudWord, applyLang, FONT, LANG } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
 import { TownTree } from '../src/town/tree.ts';
 import { BOT_BEAT, BOT_SLIP, STEPS, stepResult, type StepState } from '../src/hunt/missions.ts';
@@ -110,6 +110,18 @@ function route(fx: number, fz: number, tx: number, tz: number, off: [number, num
   const pts = bfs(s, ea).map((k) => ({ x: nodes[k].x + off[0], z: nodes[k].z + off[1] }));
   pts.push({ x: an.x + off[0] * 0.5, z: an.z + off[1] * 0.5 }, { x: tx, z: tz });
   return pts;
+}
+/** where I start: the middle of a road, clear of the plaza ends, facing along it, so the camera behind me has open road
+ *  (a start beside a house pushed the camera in and out over the first frames) */
+function startPoint() {
+  for (let i = 0; i < 40; i++) {
+    const c = LINES[Math.floor(rand() * N)], t = R(LO + 6, HI - 6), alongX = rand() < 0.5;
+    const x = alongX ? t : c, z = alongX ? c : t, yaw = alongX ? (rand() < 0.5 ? Math.PI / 2 : -Math.PI / 2) : (rand() < 0.5 ? 0 : Math.PI);
+    const bx = x - Math.sin(yaw) * 4, bz = z - Math.cos(yaw) * 4;
+    const room = [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [bx - x, bz - z]].every(([ox, oz]) => floorAt(town, x + ox, z + oz, 0) < 0.3 && !blocked(x + ox, z + oz, 0));
+    if (room) return { x, z, yaw };
+  }
+  return { x: LINES[0], z: 0, yaw: 0 };
 }
 function roadPoint() { const c = LINES[Math.floor(rand() * N)], t = R(LO, HI); return rand() < 0.5 ? { x: t, z: c + R(-2.5, 2.5) } : { x: c + R(-2.5, 2.5), z: t }; }
 const blocked = (x: number, z: number, y: number) => filled(town, x, z, y + 0.35, y + 1.3);
@@ -278,12 +290,22 @@ const sampleBuf: Record<string, AudioBuffer> = {};
 /** made and woken on any gesture (iOS: touchend and click count, touchstart may not; after a call or alarm the
  *  context is 'interrupted', not 'suspended', so anything but running is resumed) */
 const bgm = new Audio(); let bgmGain: GainNode; const BGM_VOL = 0.32;
+/** the settings card's two sliders, 0..1, kept in this browser. Music has its own bus straight to the speakers, so the
+ *  effects slider (master) never touches it; a freeze ducks both */
+const volOf = (k: string) => { try { const v = localStorage.getItem(k); return v === null ? 1 : Math.min(1, Math.max(0, +v || 0)); } catch { return 1; } };
+const vol = { music: volOf('hunt-vol-music'), sfx: volOf('hunt-vol-sfx') };
+let musicBus: GainNode, musicDuck: GainNode;
+function setVol(k: 'music' | 'sfx', v: number) {
+  vol[k] = v; try { localStorage.setItem('hunt-vol-' + k, String(v)); } catch { /* private mode */ }
+  if (!ac) return; const g = (k === 'music' ? musicBus : master).gain, t = ac.currentTime;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(k === 'music' ? v : 0.9 * v, t + 0.05);
+}
 /** the music under the end card: softer */
 function bgmLevel(v: number) { if (!ac) return; const t = ac.currentTime, g = bgmGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(v, t + 1); }
 function audio() {
   if (ac) { if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); if (bgm.paused && !document.hidden) bgm.play().catch(() => {}); return; }
   try { (navigator as unknown as { audioSession?: { type: string } }).audioSession!.type = 'playback'; } catch { /* not Safari 16.4+ */ }
-  ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination); townBus = ac.createGain(); townBus.connect(master);
+  ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.9 * vol.sfx; master.connect(ac.destination); townBus = ac.createGain(); townBus.connect(master);
   for (const n of SAMPLES) fetch(`sfx/hunt/${n}.ogg`).then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => { sampleBuf[n] = b; }).catch(() => {});
   // town wind: a short VARCO loop held in memory, straight to master (it is what is left in a freeze)
   fetch('sfx/hunt/town-amb.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
@@ -300,7 +322,8 @@ function audio() {
   // music: a two-minute VARCO track streamed (decoded it would be ~45 MB), through town so a freeze ducks it too.
   // Its level is a GainNode: iOS ignores <audio>.volume
   bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = 'music/hunt-bgm.ogg';
-  bgmGain = ac.createGain(); bgmGain.gain.value = BGM_VOL; ac.createMediaElementSource(bgm).connect(bgmGain).connect(townBus);
+  bgmGain = ac.createGain(); bgmGain.gain.value = BGM_VOL; musicDuck = ac.createGain(); musicBus = ac.createGain(); musicBus.gain.value = vol.music; musicBus.connect(ac.destination);
+  ac.createMediaElementSource(bgm).connect(bgmGain).connect(musicDuck).connect(musicBus);
   bgm.play().catch(() => {});
 }
 for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, audio, { passive: true });
@@ -419,7 +442,7 @@ let quiet = false;
 function freezeScreen() {
   const on = !outcome && !!myFreeze(); if (on === quiet) return; quiet = on;
   document.body.classList.toggle('frozen', on);
-  if (ac) { const t = ac.currentTime, g = townBus.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(on ? 0.25 : 1, t + 0.25); }
+  if (ac) for (const g of [townBus.gain, musicDuck.gain]) { const t = ac.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(on ? 0.25 : 1, t + 0.25); }
 }
 
 /** a mark over a body (a fellow santa during the round, the real santas at the end): freed with the round */
@@ -454,7 +477,8 @@ function reset() {
     kids.push({ i, x: p.x, y: 0, z: p.z, yaw: 0, mesh: kidMesh(i).root, anim: kidPool[i].anim, spd: 0, path: [], susp: new Map(), stun: 0, cd: 0, balls: SNOWBALLS, clue: null, think: R(0, 0.3), target: -1, stuck: 0, bubble: null, bubbleT: 0, ring, freezeCd: human ? 10 : R(8, 16), froze: new Set(),
       human, mine, t: null });
   }
-  const av = bodies[realSlot] ?? kids[myKid]; if (av) player.place(av.x, av.z, 0);
+  const av = bodies[realSlot] ?? kids[myKid];
+  if (av) { const sp = startPoint(); av.x = sp.x; av.z = sp.z; av.yaw = sp.yaw; if ('px' in av) { av.px = sp.x; av.pz = sp.z; } player.place(sp.x, sp.z, sp.yaw); input.yaw = sp.yaw; input.pitch = -0.12; }
 }
 
 function walkTo(o: { x: number; y: number; z: number; yaw: number; path: { x: number; z: number }[]; stuck: number }, sp: number, dt: number) {
@@ -801,6 +825,7 @@ input.button($('tJump'), 'jump', 'jumpHeld');
   w.addEventListener('touchstart', won, { passive: false }); w.addEventListener('touchend', woff); w.addEventListener('touchcancel', woff);
 }
 addEventListener('keydown', (e) => {
+  if (setEl.classList.contains('show')) return; // the settings card owns the keys (Escape closes it)
   keys.add(e.code); audio();
   // Tab locks or frees the mouse, in the gathering and in a round (not in a mission window or on the end card)
   if (e.code === 'Tab' && !e.repeat && phase !== 'menu' && !mg.isOpen && !outcome) { if (document.pointerLockElement) input.unlock(); else input.lock(); }
@@ -1036,6 +1061,32 @@ function hudShow(left: number) {
 
 // ------------------------------------------------------------------ start: alone or together
 const startEl = $('start'), lobbyEl = $('lobby'), roleEl = $('role');
+// ------------------------------------------------------------------ settings: language and the two volume sliders
+const setEl = $('settings'), gearEl = $('gear');
+gearEl.setAttribute('aria-label', W.set.open);
+setEl.querySelector('h2')!.textContent = W.set.title; setEl.querySelector('.lLang')!.textContent = W.set.lang;
+setEl.querySelector('.lMusic')!.textContent = W.set.music; setEl.querySelector('.lSfx')!.textContent = W.set.sfx;
+setEl.querySelector('.ok')!.textContent = W.set.done;
+for (const b of setEl.querySelectorAll<HTMLButtonElement>('.seg button')) {
+  b.classList.toggle('on', b.dataset.l === LANG);
+  // the words are set once at load: a new language reloads the page (only outside a round, so no one leaves a game)
+  b.addEventListener('click', () => { if (b.dataset.l === LANG) return; try { localStorage.setItem('hunt-lang', b.dataset.l!); } catch { /* private mode */ }
+    const u = new URL(location.href); u.searchParams.delete('lang'); location.replace(u.href); });
+}
+for (const [k, id] of [['music', 'vMusic'], ['sfx', 'vSfx']] as const) {
+  const r = $(id) as HTMLInputElement, out = r.parentElement!.querySelector('b')!;
+  r.value = String(Math.round(vol[k] * 100)); out.textContent = r.value;
+  r.addEventListener('input', () => { out.textContent = r.value; audio(); setVol(k, +r.value / 100); });
+}
+function settings(on: boolean) {
+  setEl.classList.toggle('show', on);
+  if (!on) return; if (document.pointerLockElement) document.exitPointerLock(); keys.clear(); input.mx = input.my = 0;
+  for (const b of setEl.querySelectorAll<HTMLButtonElement>('.seg button')) b.disabled = phase !== 'menu' && b.dataset.l !== LANG;
+}
+gearEl.addEventListener('click', (e) => { e.stopPropagation(); audio(); settings(!setEl.classList.contains('show')); });
+setEl.querySelector('.ok')!.addEventListener('click', () => settings(false));
+setEl.addEventListener('click', (e) => { if (e.target === setEl) settings(false); });
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && setEl.classList.contains('show')) { e.preventDefault(); settings(false); } });
 { const [main, sub] = W.title.split(/:\s*/); const h = startEl.querySelector('h1')!; h.textContent = main; if (sub) { const sp = document.createElement('small'); sp.textContent = sub; h.append(sp); } }
 for (const [id, t, sub] of [['bPlay', W.menu.play, W.menu.playSub], ['bFriend', W.menu.friend, W.menu.friendSub]] as const) { const b = $(id); b.querySelector('b')!.textContent = t; b.querySelector('small')!.textContent = sub; }
 $('bPlay').addEventListener('click', () => { audio(); startOnline(); });
@@ -1204,7 +1255,7 @@ function goRole(r: MyRole) {
 
 // ------------------------------------------------------------------ loop
 toMenu();
-(window as any).__h = { cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
+(window as any).__h = { get tasks() { return tasks; }, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
   startSolo, startOnline, hostAct, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
@@ -1212,7 +1263,7 @@ let stAt = 0, snapAt = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now; fps = fps * 0.95 + (1 / Math.max(0.001, dt)) * 0.05;
-  input.poll();
+  if (setEl.classList.contains('show')) { input.keys.clear(); input.take(); input.mx = input.my = 0; } else input.poll();
   const pr = input.take();
   if (phase === 'menu') { // the town turning slowly behind the first card
     const p = town.plaza, a = now / 14000;

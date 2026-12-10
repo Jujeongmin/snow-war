@@ -8,7 +8,7 @@ export class Input {
   idle = 0;
   yaw = 0; pitch = -0.25; sens = 1;
   touch = matchMedia('(pointer: coarse)').matches;
-  private keys = new Set<string>();
+  readonly keys = new Set<string>();
   private pressed = new Set<Press>();
   private canvas: HTMLCanvasElement;
   private stickId = -1; private lookId = -1; private sx = 0; private sy = 0; private lx = 0; private ly = 0;

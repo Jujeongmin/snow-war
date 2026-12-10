@@ -19,6 +19,19 @@
     #hud .meter { position: relative; width: 190px; aspect-ratio: 960 / 317; background: url(ui/hunt/hud-meter.webp) center / 100% 100% no-repeat; }
     #hud .meter i { position: absolute; left: 19.8%; top: 31.2%; height: 40.1%; width: 0; max-width: 68.5%; border-radius: 999px; background: url(ui/hunt/hud-meter-fill.webp) left center / auto 100% repeat-x; transition: width .6s cubic-bezier(.3,1.4,.5,1); box-shadow: inset 0 -2px 3px rgba(60,20,10,.35); }
     #hud .meter span { position: absolute; left: 76%; top: 51.2%; z-index: 1; padding: 3px 7px; border-radius: 999px; background: #fff4dc; box-shadow: 0 1px 0 #b8864f, inset 0 0 0 1px rgba(120,70,30,.25); color: #5a2d14; font-size: 15px; line-height: 1; white-space: nowrap; } /* a cream felt tag, readable over the presents */
+    #gear { position: fixed; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); z-index: 60; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+      background: #f4e8cf; box-shadow: 0 3px 0 #b8864f, 0 5px 10px rgba(0,0,0,.4); display: grid; place-items: center; touch-action: manipulation; }
+    #gear svg { width: 30px; height: 30px; fill: #7a1f16; transition: transform .3s; } @media (hover: hover) { #gear:hover svg { transform: rotate(40deg); } }
+    #gear:active { transform: translateY(2px); box-shadow: 0 1px 0 #b8864f; }
+    #settings { z-index: 70; } #settings .felt { text-align: left; }
+    #settings h2 { text-align: center; }
+    #settings .row { display: block; margin: 14px 0 0; } #settings .row > span:first-child { display: block; margin-bottom: 6px; color: #5a3f24; font: 18px var(--font, system-ui); }
+    #settings .seg { display: flex; gap: 6px; } #settings .seg button { flex: 1; padding: 8px 4px; border: 2px solid #b8864f; border-radius: 12px; background: #fffaf0; color: #5a3f24; cursor: pointer; font: 16px var(--font-read, system-ui); }
+    #settings .seg button.on { background: linear-gradient(#3f8a4c, #2b6b37); border-color: #1b4423; color: #fff; }
+    #settings .vol { display: flex; align-items: center; gap: 10px; } #settings .vol b { width: 3ch; text-align: right; font: 16px var(--font-read, system-ui); color: #5a3f24; }
+    #settings input[type=range] { flex: 1; height: 28px; accent-color: #c8382a; cursor: pointer; }
+    #settings .ok { display: block; margin: 18px auto 0; padding: 8px 30px; border: 0; border-radius: 14px; cursor: pointer; color: #fff; background: linear-gradient(#d4483a, #a8281c); box-shadow: 0 4px 0 #6e1610; font: 20px var(--font, system-ui); }
+    body.mg #gear { display: none; }
     #dbg { position: fixed; right: 12px; top: 12px; color: #cfe; font: 12px monospace; background: rgba(0,0,0,.55); padding: 8px 10px; border-radius: 6px; pointer-events: none; white-space: pre; }
     /* the end card: a stitched felt sheet with a ribbon banner, the picture of how it ended, one line, and the felt
        again button. Banner words sit on the ribbon's front band (measured: 40% down the picture) */
@@ -180,6 +193,12 @@
   <div id="coach"></div>
   <div id="stick" class="home"><i></i></div>
   <div id="tb"><div class="tbtn" id="tJump"></div><div class="tbtn" id="tAct"></div><div class="tbtn" id="tWhistle"></div></div>
+  <button id="gear" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.3 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.3 2.6h4l.3-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
+  <div id="settings" class="card-wrap"><div class="felt"><h2></h2>
+    <div class="row"><span class="lLang"></span><div class="seg"><button type="button" data-l="ko">한국어</button><button type="button" data-l="en">English</button><button type="button" data-l="ja">日本語</button></div></div>
+    <label class="row"><span class="lMusic"></span><span class="vol"><input type="range" id="vMusic" min="0" max="100" step="5" /><b></b></span></label>
+    <label class="row"><span class="lSfx"></span><span class="vol"><input type="range" id="vSfx" min="0" max="100" step="5" /><b></b></span></label>
+    <button type="button" class="ok"></button></div></div>
   <div id="start" class="card-wrap show"><div class="felt"><h1></h1><button type="button" id="bPlay"><img src="ui/hunt/role-santa.webp" alt="" /><span><b></b><small></small></span></button><button type="button" id="bFriend"><img src="ui/hunt/human-badge.webp" alt="" /><span><b></b><small></small></span></button><div class="friend"><button type="button" class="make"></button><div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" /><button type="button" class="go"></button></div><p class="msg"></p><button type="button" class="plain back"></button></div></div></div>
   <div id="lobby"><img src="ui/hunt/human-badge.webp" alt="" /><div class="txt"><b class="t1"></b><span><span class="n"></span> · <span class="t"></span></span><small class="alone"></small></div><button type="button" class="copy"></button><button type="button" class="now"></button><button type="button" class="leave"></button></div>
   <div id="lockTip"></div>
