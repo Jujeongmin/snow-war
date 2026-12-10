@@ -14,6 +14,10 @@ export class Input {
   private stickId = -1; private lookId = -1; private sx = 0; private sy = 0; private lx = 0; private ly = 0;
   stickEl: HTMLElement | null = null; knobEl: HTMLElement | null = null;
   lookWanted = false;
+  /** look by dragging with the left button when the mouse is not locked (the hunt locks only on Tab) */
+  dragLook = false;
+  /** how far the mouse moved while the button was down (a drag, not a click) */
+  dragged = 0;
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     addEventListener('keydown', (e) => {
@@ -33,12 +37,16 @@ export class Input {
     addEventListener('blur', () => { this.keys.clear(); this.fire = false; });
     canvas.addEventListener('mousedown', (e) => {
       if (this.touch) return;
+      this.dragged = 0;
       if (this.lookWanted && document.pointerLockElement !== canvas) { this.lock(); return; }
       if (e.button === 0) { this.fire = true; this.pressed.add('drop'); }
     });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false; });
     addEventListener('mousemove', (e) => {
-      if (document.pointerLockElement !== canvas) return;
+      if (document.pointerLockElement !== canvas) {
+        if (!this.dragLook || this.touch || !(e.buttons & 1)) return;
+        this.dragged += Math.abs(e.movementX) + Math.abs(e.movementY); this.look(e.movementX * 0.004, e.movementY * 0.004); return;
+      }
       this.look(e.movementX * 0.0022, e.movementY * 0.0022);
     });
     // touch

@@ -815,9 +815,22 @@ addEventListener('keydown', (e) => {
   if (mg.isOpen && e.code !== 'Escape') keys.delete(e.code); // the window owns the keys
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-canvas.addEventListener('click', (e) => { audio(); if (phase === 'lobby') { input.lock(); return; } if (phase !== 'play' || mg.isOpen) return;
-  if (myRole === 'kid' && input.touch) { const p = pickAt(e.clientX, e.clientY); if (p >= 0) { aimSlot = p; kidThrow(); } } // a tap on a santa throws at it
-  else if (myRole === 'kid' && document.pointerLockElement) kidThrow(); else input.lock(); });
+// the mouse is never locked by a click (only Tab); without the lock, dragging looks around
+input.dragLook = true;
+canvas.addEventListener('click', (e) => { audio(); if (phase !== 'play' || mg.isOpen || myRole !== 'kid' || input.dragged > 6) return;
+  if (document.pointerLockElement) { kidThrow(); return; }
+  const p = pickAt(e.clientX, e.clientY); if (p >= 0) aimSlot = p; kidThrow(); }); // a click on a santa throws at it; elsewhere at the red ring
+// phones: the canvas takes the touches (no click event), so a short tap that hardly moved is the click: on a santa, throw at it
+const taps = new Map<number, [number, number, number]>();
+canvas.addEventListener('touchstart', (e) => { for (const t of Array.from(e.changedTouches)) taps.set(t.identifier, [t.clientX, t.clientY, performance.now()]); }, { passive: true });
+canvas.addEventListener('touchend', (e) => {
+  for (const t of Array.from(e.changedTouches)) {
+    const d = taps.get(t.identifier); taps.delete(t.identifier);
+    if (!d || Math.hypot(t.clientX - d[0], t.clientY - d[1]) > 12 || performance.now() - d[2] > 350) continue;
+    if (phase !== 'play' || mg.isOpen || myRole !== 'kid') continue;
+    const p = pickAt(t.clientX, t.clientY); if (p >= 0) { aimSlot = p; kidThrow(); }
+  }
+});
 
 // ------------------------------------------------------------------ a kid's hands: aim, throw, whistle
 /** the santa in the aim ring (the middle of the screen, a little high), in throwing range and in sight */

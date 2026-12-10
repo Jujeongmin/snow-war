@@ -85,7 +85,7 @@ const ko: Words = {
   tip: {
     freeze: '얼음! 땡 소리가 날 때까지 가만히 있어요.',
     goal: '나는 <b>진짜 산타</b>! 봇 산타들 틈에 섞여서 선물 임무를 하세요. 꼬마에게 들키면 끝이에요.',
-    move: (t, k) => t ? '화면 왼쪽을 끌어서 걸어요. 오른쪽을 끌면 둘러봐요.' : `${k('W')}${k('A')}${k('S')}${k('D')}로 걸어요. 화면을 ${k('클릭')}하면 마우스로 둘러봐요.`,
+    move: (t, k) => t ? '화면 왼쪽을 끌어서 걸어요. 오른쪽을 끌면 둘러봐요.' : `${k('W')}${k('A')}${k('S')}${k('D')}로 걸어요. 마우스를 끌어서 둘러봐요. ${k('Tab')}을 누르면 마우스가 잠겨요.`,
     find: '땅에 빛나는 <b>노란 고리</b>가 임무 자리예요. 다른 산타들처럼 천천히 가 보세요.',
     loud: '임무마다 소리가 나요. <b>큰 소리</b>는 멀리 들리니 봇 산타가 많은 곳에서 하세요.',
     kid: '<b>꼬마</b>가 가까이 있어요! 꼬마는 소리를 듣고 진짜 산타를 찾아요. 잠깐 봇처럼 걸어요.',
@@ -105,7 +105,7 @@ const ko: Words = {
   jail: { in: '잡혔어요! 눈사람 감옥에서 동료를 기다려요.', free: (a) => `감옥 옆에서 ${a} 꾹 눌러 동료를 꺼내요.`, freeing: '동료를 꺼내는 중…' },
   endKid: { win: ['산타 승리!', '별이 달렸어요. 진짜 산타를 끝내 못 찾았어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타를 찾았어요!`], timeout: ['꼬마 승리!', '시간 끝! 산타가 선물을 다 못 돌렸어요.'] },
   fled: ['꼬마 승리!', '진짜 산타가 모두 떠났어요.'],
-  reveal: '진짜 산타', mate: '동료', lockOn: (k) => `${k('클릭')}/${k('Tab')} 마우스 잠그기`, lockOff: (k) => `${k('Tab')} 마우스 풀기`,
+  reveal: '진짜 산타', mate: '동료', lockOn: (k) => `드래그로 둘러보기 · ${k('Tab')} 마우스 잠그기`, lockOff: (k) => `${k('Tab')} 마우스 풀기`,
 };
 
 const en: Words = {
@@ -125,7 +125,7 @@ const en: Words = {
   tip: {
     freeze: 'Freeze! Stay still until the double whistle.',
     goal: 'You are the <b>real Santa</b>! Blend in with the bot Santas and do gift jobs. If a kid spots you, it’s over.',
-    move: (t, k) => t ? 'Drag the left side of the screen to walk. Drag the right side to look around.' : `Walk with ${k('W')}${k('A')}${k('S')}${k('D')}. ${k('Click')} the screen to look around with the mouse.`,
+    move: (t, k) => t ? 'Drag the left side of the screen to walk. Drag the right side to look around.' : `Walk with ${k('W')}${k('A')}${k('S')}${k('D')}. Drag the mouse to look around. ${k('Tab')} locks the mouse.`,
     find: 'The glowing <b>yellow rings</b> on the ground are gift jobs. Stroll over like the other Santas.',
     loud: 'Every job makes a sound. <b>Loud</b> ones carry far, so do them where lots of bot Santas are.',
     kid: 'A <b>kid</b> is close! Kids listen for the real Santa. Walk like a bot for a bit.',
@@ -145,7 +145,7 @@ const en: Words = {
   jail: { in: 'Caught! Wait in the snowman jail for a teammate.', free: (a) => `Hold ${a} by the jail to free your teammates.`, freeing: 'Freeing your teammates…' },
   endKid: { win: ['Santa Wins!', 'The star went up. You never found the real Santa.'], caught: (s) => ['Kids Win!', `You found the real Santa in ${s} s!`], timeout: ['Kids Win!', "Time's up! Santa didn't get the presents out."] },
   fled: ['Kids Win!', 'Every real Santa left.'],
-  reveal: 'Real Santa', mate: 'Teammate', lockOn: (k) => `${k('Click')}/${k('Tab')} lock mouse`, lockOff: (k) => `${k('Tab')} free mouse`,
+  reveal: 'Real Santa', mate: 'Teammate', lockOn: (k) => `Drag to look · ${k('Tab')} lock mouse`, lockOff: (k) => `${k('Tab')} free mouse`,
 };
 
 const ja: Words = {
@@ -165,7 +165,7 @@ const ja: Words = {
   tip: {
     freeze: 'こおり！ピピッと鳴るまで動かないで。',
     goal: 'あなたは<b>本物のサンタ</b>！ボットのサンタにまぎれてプレゼントのお仕事をしよう。子どもに見つかったらおしまい。',
-    move: (t, k) => t ? '画面の左側をドラッグして歩こう。右側をドラッグすると見回せるよ。' : `${k('W')}${k('A')}${k('S')}${k('D')}で歩こう。画面を${k('クリック')}するとマウスで見回せるよ。`,
+    move: (t, k) => t ? '画面の左側をドラッグして歩こう。右側をドラッグすると見回せるよ。' : `${k('W')}${k('A')}${k('S')}${k('D')}で歩こう。マウスをドラッグして見回そう。${k('Tab')}でマウスを固定できるよ。`,
     find: '地面に光る<b>黄色い輪</b>がお仕事の場所。ほかのサンタのようにゆっくり行ってみよう。',
     loud: 'お仕事には音がするよ。<b>大きな音</b>は遠くまで聞こえるので、ボットのサンタが多い場所でやろう。',
     kid: '<b>子ども</b>が近くにいるよ！子どもは音を聞いて本物のサンタを探すよ。しばらくボットのふりをして歩こう。',
@@ -185,7 +185,7 @@ const ja: Words = {
   jail: { in: 'つかまった！雪だるまの牢屋で仲間を待とう。', free: (a) => `牢屋のそばで${a}長押しして仲間を出そう。`, freeing: '仲間を出しています…' },
   endKid: { win: ['サンタの勝ち！', '星がかざられた。本物のサンタは見つからなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタを見つけた！`], timeout: ['子どもの勝ち！', '時間切れ！サンタはプレゼントを配りきれなかった。'] },
   fled: ['子どもの勝ち！', '本物のサンタがみんな帰っちゃった。'],
-  reveal: '本物のサンタ', mate: '仲間', lockOn: (k) => `${k('クリック')}/${k('Tab')} マウスを固定`, lockOff: (k) => `${k('Tab')} マウスを解除`,
+  reveal: '本物のサンタ', mate: '仲間', lockOn: (k) => `ドラッグで見回す · ${k('Tab')} マウスを固定`, lockOff: (k) => `${k('Tab')} マウスを解除`,
 };
 
 export const T: Words = { ko, en, ja }[LANG];
