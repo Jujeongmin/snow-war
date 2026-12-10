@@ -135,10 +135,29 @@ function labelSprite(text: string, color = '#ffd35a') {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.scale.set(w / 64 * 0.6, 0.6, 1); s.renderOrder = 30; return s;
 }
+/** the mark over a mission spot: the job's picture on a cream disc with a gold rim, its name on a small tag under it */
+function spotBadge(kind: MK) {
+  const font = `900 30px ${FONT}`, m = document.createElement('canvas').getContext('2d')!; m.font = font;
+  const name = MIS[kind].name, w = Math.max(200, Math.ceil(m.measureText(name).width) + 48), h = 230;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const draw = (img?: HTMLImageElement) => {
+    g.clearRect(0, 0, w, h); const cx = w / 2, cy = 82, r = 74;
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(cx, cy + 5, r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#d8a84a'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff4dc'; g.beginPath(); g.arc(cx, cy, r - 8, 0, Math.PI * 2); g.fill();
+    if (img) g.drawImage(img, cx - 58, cy - 58, 116, 116);
+    g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; const tw = g.measureText(name).width + 32;
+    g.fillStyle = 'rgba(8,12,28,.8)'; g.beginPath(); g.roundRect(cx - tw / 2, 170, tw, 48, 24); g.fill(); g.fillStyle = '#ffd35a'; g.fillText(name, cx, 195);
+    t.needsUpdate = true;
+  };
+  draw(); const img = new Image(); img.onload = () => draw(img); img.src = `ui/hunt/${kind === 'tree' ? 'm-star' : 'm-' + kind}.webp`;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.scale.set((w / h) * 1.5, 1.5, 1); sp.renderOrder = 30; return sp;
+}
 function addSpot(kind: MK, x: number, z: number, y?: number) {
   const ground = y === undefined; const yy = y ?? floorAt(town, x, z, 1);
   const g = new THREE.Group(); const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.8, depthWrite: false }));
-  ring.position.y = 0.06; g.add(ring); const lab = labelSprite(MIS[kind].name); lab.position.y = 2.4; g.add(lab); g.position.set(x, yy, z); scene.add(g);
+  ring.position.y = 0.06; g.add(ring); const lab = spotBadge(kind); lab.position.y = 2.7; g.add(lab); g.position.set(x, yy, z); scene.add(g);
   spots.push({ kind, x, y: yy, z, ground, cool: 0, mark: g });
 }
 /** houses with a fire lit inside (the stocking and chimney houses): heard muffled through the wall up close */
@@ -751,7 +770,7 @@ function frame(now: number) {
   mg.frost = Math.max(0, Math.min(1, (6 - kidD) / 3)); mg.update(dt);
   if (outcome === 'win' && mg.isOpen) { mg.close(); showEnd(); } // the star went up inside the window this frame: the round is over
   kidSteps(dt);
-  for (const s of spots) s.mark.visible = openTask(s);
+  for (const s of spots) { s.mark.visible = openTask(s); const lab = s.mark.children[1]; if (lab) lab.position.y = 2.7 + Math.sin(now / 420 + s.x) * 0.08; }
   taskArrows();
   const left = Math.max(0, 300 - T);
   hudShow(left);
