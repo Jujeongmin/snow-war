@@ -302,7 +302,9 @@ function play(kind: string, x: number, y: number, z: number, loud: number, own =
 interface Body { slot: number; real: boolean; x: number; y: number; z: number; yaw: number; speed: number; mesh: THREE.Group; body: THREE.Group; anim: Animator; tag: THREE.Sprite;
   path: { x: number; z: number }[]; wait: number; fake: { s: Spot; beat: number; st: StepState } | null; off: [number, number]; stepT: number; stuck: number; px: number; pz: number;
   /** own walking pace, a pause in the middle of a walk, and where the head turns while standing */
-  pace: number; pause: number; look: number }
+  pace: number; pause: number; look: number;
+  /** a bot's own dash (seconds left) and hop (height off the ground, upward speed): people run and jump too */
+  sprint: number; hop: number; vy: number }
 const BOTS = 20;
 const bodies: Body[] = [];
 const input = new Input(canvas);
@@ -375,7 +377,7 @@ function reset() {
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
     const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe'); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);
-    bodies.push({ slot: s, real: s === realSlot, x: p.x, y: 0, z: p.z, yaw: 0, speed: 0, mesh: pl.root, body: pl.body, anim: pl.anim, tag, path: [], wait: R(0, 3), fake: null, off: [R(-2.2, 2.2), R(-2.2, 2.2)], stepT: R(0, 0.6), stuck: 0, px: p.x, pz: p.z, pace: R(1.9, 2.6), pause: 0, look: R(0, Math.PI * 2) });
+    bodies.push({ slot: s, real: s === realSlot, x: p.x, y: 0, z: p.z, yaw: 0, speed: 0, mesh: pl.root, body: pl.body, anim: pl.anim, tag, path: [], wait: R(0, 3), fake: null, off: [R(-2.2, 2.2), R(-2.2, 2.2)], stepT: R(0, 0.6), stuck: 0, px: p.x, pz: p.z, pace: R(1.9, 2.6), pause: 0, look: R(0, Math.PI * 2), sprint: 0, hop: 0, vy: 0 });
   }
   const me = bodies[realSlot]; player.place(me.x, me.z, 0);
   for (let i = 0; i < 3; i++) {
@@ -420,7 +422,9 @@ function lookAbout(b: Body, dt: number) {
 }
 
 function stepBot(b: Body, dt: number) {
-  if (frozen(b)) { b.speed = 0; return; } // stop dead: no steps, the faked mission waits
+  // a hop: up and down again, a thump on landing (heard like the player's; silent in a freeze, which it lands into)
+  if (b.hop > 0 || b.vy > 0) { b.vy -= 12 * dt; b.hop += b.vy * dt; if (b.hop <= 0) { b.hop = 0; b.vy = 0; if (!frozen(b)) emit('step', b, 0.3); } }
+  if (frozen(b)) { b.speed = 0; b.sprint = 0; return; } // stop dead: no steps, the faked mission waits
   if (b.fake) { // a mission faked step by step at a person's pace, slipping now and then like one
     const f = b.fake; b.speed = 0; f.beat -= dt;
     if (f.beat <= 0) {
@@ -431,11 +435,14 @@ function stepBot(b: Body, dt: number) {
     }
     return;
   }
+  if (!b.fake && !b.hop && rand() < dt * (b.path.length ? 0.05 : 0.012)) b.vy = R(4.2, 5.2); // a hop now and then, more often on the move
   if (b.pause > 0) { b.pause -= dt; b.speed = 0; lookAbout(b, dt); return; } // stopped mid-walk, looking about
   if (b.path.length) {
-    b.speed = walkTo(b, b.pace, dt);
+    b.sprint = Math.max(0, b.sprint - dt);
+    if (!b.sprint && rand() < dt * 0.035) b.sprint = R(1.5, 3.5); // a dash for a bit, at the player's running pace
+    b.speed = walkTo(b, b.sprint ? R(5.6, 6.4) : b.pace, dt);
     if (b.speed > 0) {
-      b.stepT -= dt; if (b.stepT <= 0) { b.stepT = 0.6; emit('step', b, 0.12); }
+      b.stepT -= dt; if (b.stepT <= 0) { b.stepT = b.sprint ? 0.34 : 0.6; emit('step', b, b.sprint ? 0.22 : 0.12); }
       // people on a walk stop for a look now and then, or change their mind and head back the way they came
       if (rand() < dt * 0.07) { b.pause = R(0.6, 2.4); b.look = b.yaw + R(-1.8, 1.8); }
       else if (rand() < dt * 0.025) { const back = freeLeg(b, b.yaw + Math.PI); if (back) b.path = back; }
@@ -480,7 +487,7 @@ function stepKid(k: Kid, dt: number) {
   // eyes: running Santas and Santas up on roofs stand out
   for (const b of bodies) {
     const d = Math.hypot(b.x - k.x, b.z - k.z); if (d > 16) continue;
-    let s = 0; if (b.speed > 5.5) s += 0.8; if (b.y > 1.0) s += 1.2;
+    let s = 0; if (b.speed > 5.5) s += 0.8; if (b.y + b.hop > 1.0) s += 1.2;
     if (s && los(k.x, k.z, b.x, b.z)) k.susp.set(b.slot, (k.susp.get(b.slot) ?? 0) + s * dt);
   }
   k.think -= dt;
@@ -710,11 +717,11 @@ function frame(now: number) {
   }
   // visuals
   for (const b of bodies) {
-    b.mesh.position.set(b.x, b.y, b.z); b.mesh.rotation.y = b.yaw; b.tag.visible = dbg; b.tag.position.set(b.x, b.y + 2.5, b.z);
+    b.mesh.position.set(b.x, b.y + b.hop, b.z); b.mesh.rotation.y = b.yaw; b.tag.visible = dbg; b.tag.position.set(b.x, b.y + 2.5, b.z);
     const d = cam.position.distanceTo(b.mesh.position);
     if (b.real) { b.anim.setSpeed(player.ground ? Math.hypot(player.vx, player.vz) / SCALE * 0.42 : 0); b.anim.setAir(!player.ground && !player.mantle, player.vy); b.anim.setSlide(player.sliding); b.anim.setClimb(player.mantle ? Math.min(1, player.mantle.t / 0.65) : null); }
     const hold = !b.real && frozen(b); // a frozen bot holds its pose: the animation stops too
-    if (!b.real && !hold) b.anim.setSpeed(b.speed / SCALE * 0.42);
+    if (!b.real && !hold) { b.anim.setSpeed(b.hop > 0 ? 0 : b.speed / SCALE * 0.42); b.anim.setAir(b.hop > 0, b.vy); }
     // fur: full on my own santa (always close to the camera), lighter on the others and off once they are far
     if (!hold) b.anim.update(dt);
     furLod(b.body, b.real ? d : Math.max(d, 4.5), !b.real || input.touch);
