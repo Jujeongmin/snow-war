@@ -333,6 +333,12 @@ class ReindeerCare implements Minigame {
       if (!this.carry) {
         const p = this.scr(this.V.copy(this.pail.position).setY(this.pail.position.y + 0.12)), pr = 40 + Math.sin(this.t * 4 + 1) * 4;
         g.strokeStyle = 'rgba(255,244,230,.75)'; g.lineWidth = 4; g.setLineDash([8, 7]); g.lineDashOffset = -this.t * 20; g.beginPath(); g.arc(p.x, p.y, pr, 0, TAU); g.stroke(); g.setLineDash([]);
+        // a dashed arc from the pail over to the trough, marching that way, with an arrowhead: carry it there
+        const mx = (p.x + c.x) / 2, my = Math.min(p.y, c.y) - Math.abs(p.x - c.x) * 0.28, at = (u: number) => ({ x: (1 - u) ** 2 * p.x + 2 * (1 - u) * u * mx + u * u * c.x, y: (1 - u) ** 2 * p.y + 2 * (1 - u) * u * my + u * u * (c.y - 10) });
+        g.strokeStyle = 'rgba(255,244,230,.85)'; g.lineWidth = 5; g.lineCap = 'round'; g.setLineDash([12, 10]); g.lineDashOffset = this.t * 30;
+        g.beginPath(); for (let i = 0; i <= 24; i++) { const q = at(0.12 + (i / 24) * 0.76); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); } g.stroke(); g.setLineDash([]);
+        const e1 = at(0.88), e0 = at(0.84), ang = Math.atan2(e1.y - e0.y, e1.x - e0.x);
+        g.fillStyle = 'rgba(255,244,230,.9)'; g.beginPath(); g.moveTo(e1.x + Math.cos(ang) * 14, e1.y + Math.sin(ang) * 14); g.lineTo(e1.x + Math.cos(ang + 2.5) * 12, e1.y + Math.sin(ang + 2.5) * 12); g.lineTo(e1.x + Math.cos(ang - 2.5) * 12, e1.y + Math.sin(ang - 2.5) * 12); g.fill();
         if (this.hintFeed.show) { const k = (this.t * 0.6) % 1, e = k < 0.5 ? k * 2 : 1; mitten(g, p.x + (c.x - p.x) * e, p.y + (c.y - p.y) * e + 16, k < 0.5); }
       }
     }
