@@ -1,18 +1,21 @@
-// Look after a reindeer: first brush its flank three times the way the fur lies (faint arrows show the grain); brush
-// against it and the reindeer snorts and stamps (a slip). Then scoop hay from the bale and pour it in the trough by
-// its head. A 3D close-up on the Closeup stage with the brush, the grain and the strokes drawn over it. No words.
-// The first time, a felt mitten shows a stroke along the grain.
+// Look after a reindeer: three snow clumps are stuck to its coat, each with a soft ring round it; rub one back and
+// forth with the brush and it shrinks and drops off (any direction). Brushing its face makes it snort and stamp (a
+// slip). Then lift the pail off the bale and pour the hay in the trough by its head. A 3D close-up on the Closeup
+// stage. No words: the first time, a felt mitten shows each step.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { reindeer } from '../../town/sleigh.ts';
-import { brushOk } from './judge.ts';
+import { clumpLeft } from './judge.ts';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Closeup } from './closeup.ts';
 import { MAKERS, type MgCtx, type Minigame } from './host.ts';
 import { firstTime, mitten } from './paper.ts';
-import { addFur, dentNormal, feltMat, feltNormal, knitNormal, lantern, planks, rbox, rng, ropeCoil, snowflakeKnit, straw, windowView, wrapNormal } from './props.ts';
+import { dentNormal, feltMat, feltNormal, knitNormal, lantern, planks, rbox, rng, ropeCoil, snowflakeKnit, straw, windowView, wrapNormal } from './props.ts';
 
-const TAU = Math.PI * 2, STROKES = 3;
-const FLANK = new THREE.Vector3(0.27, 1.0, -0.02), GRAIN = new THREE.Vector3(0, -0.22, -1).normalize();
+const TAU = Math.PI * 2;
+/** where the snow clumps sit: height and length along the near (+x) side, found on the coat by a ray from the side.
+ *  Rump, shoulder, and low on the barrel under the saddle cloth */
+const CLUMPS: [number, number][] = [[1.08, -0.42], [1.12, 0.36], [0.82, -0.02]];
 const BALE = new THREE.Vector3(0.62, 0, -0.95), BALE_TOP = 0.46, TROUGH = new THREE.Vector3(0.3, 0, 1.12), CARRY_Y = 0.5;
 interface Pt { x: number; y: number }
 
@@ -25,11 +28,12 @@ class ReindeerCare implements Minigame {
   private deer!: ReturnType<typeof reindeer>;
   private pail!: THREE.Group; private lamp!: ReturnType<typeof lantern>; private pailHay!: THREE.Mesh; private troughHay!: THREE.Mesh;
   private phase: 'brush' | 'feed' | 'done' = 'brush';
-  private strokes = 0;
-  private stroke: Pt[] | null = null; private trails: { pts: Pt[]; t: number; ok: boolean }[] = [];
+  private clumps: { m: THREE.Mesh; base: number; rub: number; fall: number; wob: number }[] = [];
+  /** the brush on the coat: where the pointer is while it is down in the brushing step */
+  private scrub: Pt | null = null; private snortAt = -9;
   private puffs: { x: number; y: number; vx: number; vy: number; t: number }[] = [];
   private snort = 0; private eat = -1; private pour = -1; private carry = false; private home = 0;
-  private hint = firstTime('reindeer');
+  private hint = firstTime('reindeer'); private hintFeed = firstTime('reindeer-feed');
   private aimed = ''; private camTo = new THREE.Vector3(); private lookTo = new THREE.Vector3(); private look = new THREE.Vector3(); private camAt: THREE.Vector3 | null = null;
   private readonly V = new THREE.Vector3(); private readonly S = new THREE.Vector2(); private readonly ray = new THREE.Raycaster(); private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -CARRY_Y);
 
@@ -40,7 +44,7 @@ class ReindeerCare implements Minigame {
     this.stage = new Closeup(this.ctx.renderer); this.stage.fit(el.parentElement ?? el);
     const sc = this.stage.scene;
     this.deer = reindeer(false, true, true); sc.add(this.deer.g);
-    this.dress(); this.stable(sc);
+    this.dress(); this.stable(sc); this.snow(sc);
     this.pailHome();
     this.cv = document.createElement('canvas'); this.cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
     el.append(this.cv); this.g = this.cv.getContext('2d')!;
@@ -49,8 +53,7 @@ class ReindeerCare implements Minigame {
     this.resize();
   }
 
-  /** dress the reindeer for the close-up: felt fibres on every part, shell fur on the coat (short on the face, so the
-   *  eyes stay clear), a red felt collar with three big bells, a green knitted scarf with a hanging end, and a knitted
+  /** dress the reindeer for the close-up: felt fibres on every part (no shell fur: plain felt reads cleaner), a red felt collar with three big bells, a green knitted scarf with a hanging end, and a knitted
    *  saddle cloth with snowflakes and a fluffy cream hem */
   private dress() {
     const { g, body, head } = this.deer, fn = feltNormal(3, 3);
@@ -78,10 +81,6 @@ class ReindeerCare implements Minigame {
       const hem = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.022, len, 6, 14).rotateX(Math.PI / 2), cream)); hem.position.set(s * R * Math.sin(L / 2), 1.0 + R * Math.cos(L / 2), cz);
       const end = add(new THREE.Mesh(new THREE.TorusGeometry(R, 0.02, 10, 64, L), cream)); end.position.set(0, 1.0, cz + s * len / 2); end.rotation.z = Math.PI / 2 - L / 2;
     }
-    // fur last, so the hems get it too; short on the head, medium on the slim lower legs
-    const under = (o: THREE.Object3D, p: THREE.Object3D) => { for (let q: THREE.Object3D | null = o; q; q = q.parent) if (q === p) return true; return false; };
-    const lows = this.deer.legs.map((l) => l.low);
-    addFur(g, 6, 0.03, 150, (m) => (under(m, head) ? 0.4 : lows.some((l) => under(m, l)) ? 0.6 : m.material === cream ? 0.8 : 1));
     g.traverse((o) => { o.receiveShadow = true; });
   }
 
@@ -162,7 +161,28 @@ class ReindeerCare implements Minigame {
     this.pailHay = new THREE.Mesh(new THREE.SphereGeometry(0.095, 28, 16), baleM); this.pailHay.position.y = 0.14; this.pailHay.scale.set(1, 0.55, 1); this.pail.add(this.pailHay);
   }
 
-  resume(done: number) { if (done >= 1) { this.phase = 'feed'; this.strokes = STROKES; } }
+  /** three lumpy snow clumps stuck on the near side of the coat, placed where a ray from the side meets it */
+  private snow(sc: THREE.Scene) {
+    this.deer.g.updateMatrixWorld(true);
+    const r = rng(11), src = new THREE.IcosahedronGeometry(1, 3); src.deleteAttribute('normal'); src.deleteAttribute('uv');
+    const geo = mergeVertices(src); src.dispose();
+    const pos = geo.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); v.multiplyScalar(0.82 + r() * 0.3 + Math.max(0, v.y) * 0.15); pos.setXYZ(i, v.x, v.y, v.z); }
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xf6f9ff, roughness: 0.85, normalMap: feltNormal(2, 2, 1.2, 4), normalScale: new THREE.Vector2(0.5, 0.5) });
+    const ray = new THREE.Raycaster(), meshes: THREE.Object3D[] = []; this.deer.g.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o); });
+    for (const [y, z] of CLUMPS) {
+      ray.set(new THREE.Vector3(2, y, z), new THREE.Vector3(-1, 0, 0));
+      const hit = ray.intersectObjects(meshes, false)[0]; if (!hit) continue;
+      const m = new THREE.Mesh(geo, mat), base = 0.07 + r() * 0.015; m.castShadow = true;
+      m.position.copy(hit.point).addScaledVector(new THREE.Vector3(1, 0, 0), base * 0.45);
+      m.scale.set(base * 0.8, base, base * 1.15); m.rotation.set(r() * 3, r() * 3, r() * 3); sc.add(m);
+      this.clumps.push({ m, base, rub: 0, fall: -1, wob: 0 });
+    }
+  }
+  private get left() { return this.clumps.filter((c) => c.fall < 0).length; }
+
+  resume(done: number) { if (done >= 1) { this.phase = 'feed'; for (const c of this.clumps) { c.fall = 9; c.m.visible = false; } } }
 
   resize() {
     this.dpr = Math.min(devicePixelRatio, 2); this.w = this.cv.clientWidth; this.h = this.cv.clientHeight;
@@ -189,21 +209,21 @@ class ReindeerCare implements Minigame {
   }
 
   private scr(p: THREE.Vector3) { return this.stage.toScreen(p, this.S).clone(); }
-  /** the flank on screen: an ellipse round the barrel, and the way the fur lies there */
-  private get flank() {
-    const c = this.scr(FLANK), e1 = this.scr(this.V.copy(FLANK).add(new THREE.Vector3(0, 0, 0.5))), e2 = this.scr(this.V.copy(FLANK).add(new THREE.Vector3(0, 0.26, 0)));
-    const gEnd = this.scr(this.V.copy(FLANK).addScaledVector(GRAIN, 0.3));
-    return { x: c.x, y: c.y, rx: Math.max(60, Math.hypot(e1.x - c.x, e1.y - c.y)), ry: Math.max(40, Math.hypot(e2.x - c.x, e2.y - c.y)), grain: Math.atan2(gEnd.y - c.y, gEnd.x - c.x) };
+  /** the face on screen and how far round it counts as the face */
+  private get face() { const c = this.scr(this.deer.head.localToWorld(this.V.set(0, 0, 0.2))); return { x: c.x, y: c.y, r: 70 }; }
+  /** a clump on screen: centre and the radius the brush has to be within to rub it */
+  private clumpScr(c: { m: THREE.Mesh; base: number }) {
+    const p = this.scr(c.m.position), e = this.scr(this.V.copy(c.m.position).add(new THREE.Vector3(0, c.base, 0)));
+    return { x: p.x, y: p.y, r: Math.max(34, Math.hypot(e.x - p.x, e.y - p.y) * 2.2) };
   }
 
   private onDown = (e: PointerEvent) => {
-    if (this.hint.show) { this.hint.show = false; this.hint.seen(); }
+    if (this.phase === 'brush' && this.hint.show) { this.hint.show = false; this.hint.seen(); }
+    if (this.phase === 'feed' && this.hintFeed.show) { this.hintFeed.show = false; this.hintFeed.seen(); }
     const x = e.offsetX, y = e.offsetY;
     if (this.phase === 'brush') {
-      const f = this.flank, dx = (x - f.x) / (f.rx * 1.25), dy = (y - f.y) / (f.ry * 1.4);
-      if (dx * dx + dy * dy > 1) return;
       try { this.cv.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ }
-      this.stroke = [{ x, y }];
+      this.scrub = { x, y };
     } else if (this.phase === 'feed' && this.pour < 0) {
       const p = this.scr(this.pail.getWorldPosition(this.V)), b = this.scr(this.V.set(BALE.x, BALE_TOP / 2, BALE.z));
       if (Math.hypot(p.x - x, p.y - y) > 64 && Math.hypot(b.x - x, b.y - y) > 80) return; // the pail, or the bale it sits on
@@ -212,22 +232,28 @@ class ReindeerCare implements Minigame {
     }
   };
   private onMove = (e: PointerEvent) => {
-    if (this.stroke) { const l = this.stroke[this.stroke.length - 1]; if (Math.hypot(e.offsetX - l.x, e.offsetY - l.y) > 3) this.stroke.push({ x: e.offsetX, y: e.offsetY }); }
+    if (this.scrub) {
+      const x = e.offsetX, y = e.offsetY, d = Math.hypot(x - this.scrub.x, y - this.scrub.y); this.scrub = { x, y };
+      const f = this.face;
+      if (Math.hypot(x - f.x, y - f.y) < f.r) { // the brush on its face: a snort and a stamp, once a second at most
+        if (d > 2 && this.t - this.snortAt > 1.2) { this.snortAt = this.t; this.snort = 1; this.ctx.step(false); }
+        return;
+      }
+      for (const c of this.clumps) {
+        if (c.fall >= 0) continue;
+        const p = this.clumpScr(c); if (Math.hypot(x - p.x, y - p.y) > p.r) continue;
+        c.rub += d; c.wob = 1;
+        if (clumpLeft(c.rub) <= 0) {
+          c.fall = 0; this.ctx.cue?.('brush-reindeer');
+          if (this.left === 0) { this.phase = 'feed'; this.scrub = null; this.ctx.step(true); }
+        }
+        break;
+      }
+    }
     if (this.carry) this.carryTo(e);
   };
   private onUp = () => {
-    const s = this.stroke; this.stroke = null;
-    if (s) {
-      const a = s[0], b = s[s.length - 1], len = Math.hypot(b.x - a.x, b.y - a.y);
-      if (len < 46) return; // a dab, not a stroke
-      const r = brushOk(Math.atan2(b.y - a.y, b.x - a.x), this.flank.grain);
-      this.trails.push({ pts: s, t: 0, ok: r !== 'slip' });
-      if (r === 'ok') {
-        this.strokes++; this.ctx.cue?.('brush-reindeer');
-        if (this.strokes >= STROKES) { this.phase = 'feed'; this.ctx.step(true); }
-      } else if (r === 'slip') { this.snort = 1; this.ctx.step(false); }
-      return;
-    }
+    this.scrub = null;
     if (this.carry) {
       this.carry = false;
       const p = this.pail.position, dx = p.x - TROUGH.x, dz = p.z - TROUGH.z;
@@ -262,7 +288,13 @@ class ReindeerCare implements Minigame {
       this.pailHay.scale.y = 0.55 * (1 - p); this.troughHay.scale.y = 0.001 + p * 0.55;
       if (this.pour > 0.75 && this.phase === 'feed') { this.phase = 'done'; this.eat = 0; this.ctx.step(true); }
     }
-    for (const tr of this.trails) tr.t += dt; this.trails = this.trails.filter((tr) => tr.t < 0.7);
+    // clumps: shrink as they are rubbed and wobble under the brush; brushed off, they drop and burst on the straw
+    for (const c of this.clumps) {
+      if (c.fall < 0) { const k = 0.35 + 0.65 * clumpLeft(c.rub); c.wob = Math.max(0, c.wob - dt * 5); const w = 1 + Math.sin(this.t * 40) * 0.08 * c.wob; c.m.scale.set(c.base * 0.8 * k * w, c.base * k / w, c.base * 1.15 * k); continue; }
+      if (!c.m.visible) continue;
+      c.fall += dt; c.m.position.y -= dt * (0.6 + c.fall * 6); c.m.position.x += dt * 0.25;
+      if (c.m.position.y < 0.04) { c.m.visible = false; const p = this.scr(c.m.position); for (let i = 0; i < 6; i++) this.puffs.push({ x: p.x, y: p.y, vx: (Math.random() - 0.5) * 90, vy: -20 - Math.random() * 30, t: 0 }); }
+    }
     for (const p of this.puffs) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; } this.puffs = this.puffs.filter((p) => p.t < 0.8);
     this.pail.visible = this.phase !== 'brush';
     const fl = 1 + Math.sin(this.t * 13) * 0.04 + Math.sin(this.t * 7.3) * 0.05; this.lamp.light.intensity = 7 * fl; this.lamp.flame.scale.set(1, 1.8 * fl, 1); // the flame flickers
@@ -276,46 +308,42 @@ class ReindeerCare implements Minigame {
     const vg = g.createRadialGradient(this.w * 0.45, this.h * 0.42, Math.min(this.w, this.h) * 0.3, this.w * 0.5, this.h * 0.5, Math.hypot(this.w, this.h) * 0.62);
     vg.addColorStop(0, 'rgba(20,10,4,0)'); vg.addColorStop(1, 'rgba(20,10,4,.55)'); g.fillStyle = vg; g.fillRect(0, 0, this.w, this.h);
     if (this.phase === 'brush') {
-      const f = this.flank, ca = Math.cos(f.grain), sa = Math.sin(f.grain), pulse = 0.22 + 0.1 * Math.sin(this.t * 3);
-      // the grain: faint chevrons combed over the flank
-      g.strokeStyle = `rgba(255,240,215,${pulse})`; g.lineWidth = 3;
-      for (let r = -1; r <= 1; r++) for (let c = -1; c <= 1; c++) {
-        const x = f.x + ca * c * f.rx * 0.55 - sa * r * f.ry * 0.5, y = f.y + sa * c * f.rx * 0.55 + ca * r * f.ry * 0.5; // along the grain by c, across it by r
-        const L = 12, ox = x + ca * 6 * Math.sin(this.t * 2 + c), oy = y + sa * 6 * Math.sin(this.t * 2 + c);
-        g.beginPath(); g.moveTo(ox - ca * L - sa * 7, oy - sa * L + ca * 7); g.lineTo(ox, oy); g.lineTo(ox - ca * L + sa * 7, oy - sa * L - ca * 7); g.stroke();
+      // a soft pulsing ring round each clump still on the coat: brush here
+      for (const c of this.clumps) {
+        if (c.fall >= 0) continue;
+        const p = this.clumpScr(c), r = p.r * (1 + Math.sin(this.t * 4) * 0.08);
+        g.strokeStyle = 'rgba(255,244,230,.7)'; g.lineWidth = 4; g.setLineDash([8, 7]); g.lineDashOffset = -this.t * 20;
+        g.beginPath(); g.arc(p.x, p.y, r, 0, TAU); g.stroke(); g.setLineDash([]);
       }
-      // three pips over the back: how many good strokes
-      for (let i = 0; i < STROKES; i++) {
-        const x = f.x + (i - 1) * 22, y = f.y - f.ry - 26;
-        g.fillStyle = i < this.strokes ? '#86d37c' : 'rgba(255,244,230,.28)'; g.strokeStyle = 'rgba(40,30,20,.5)'; g.lineWidth = 2;
-        g.beginPath(); g.arc(x, y, 7, 0, TAU); g.fill(); g.stroke();
-      }
-    }
-    // strokes: a soft comb trail, warm when it went with the grain, red when against
-    for (const tr of [...this.trails, ...(this.stroke ? [{ pts: this.stroke, t: 0, ok: true }] : [])]) {
-      if (tr.pts.length < 2) continue;
-      const a = 1 - tr.t / 0.7;
-      for (const [wd, al] of [[16, 0.18], [6, 0.45]] as const) {
-        g.strokeStyle = tr.ok ? `rgba(255,236,200,${al * a})` : `rgba(230,80,60,${al * a * 1.4})`; g.lineWidth = wd;
-        g.beginPath(); g.moveTo(tr.pts[0].x, tr.pts[0].y); for (const p of tr.pts) g.lineTo(p.x, p.y); g.stroke();
+      // pips over the back: clumps brushed off so far
+      const top = this.scr(this.V.set(0.27, 1.55, -0.02));
+      for (let i = 0; i < this.clumps.length; i++) {
+        const x = top.x + (i - (this.clumps.length - 1) / 2) * 22;
+        g.fillStyle = this.clumps[i].fall >= 0 ? '#86d37c' : 'rgba(255,244,230,.28)'; g.strokeStyle = 'rgba(40,30,20,.5)'; g.lineWidth = 2;
+        g.beginPath(); g.arc(x, top.y, 7, 0, TAU); g.fill(); g.stroke();
       }
     }
-    if (this.stroke) { const p = this.stroke[this.stroke.length - 1]; this.brush(p.x, p.y); }
+    if (this.scrub) this.brush(this.scrub.x, this.scrub.y);
     // breath clouds from a snort
     for (const p of this.puffs) { g.fillStyle = `rgba(235,243,255,${0.55 * (1 - p.t / 0.8)})`; g.beginPath(); g.arc(p.x, p.y, 6 + p.t * 22, 0, TAU); g.fill(); }
-    if (this.phase === 'feed' && !this.carry && this.pour < 0) { // a soft ring on the trough: pour here
+    if (this.phase === 'feed' && this.pour < 0) {
+      // the trough: pour here (brighter while the pail is in hand); the pail on the bale: pick me up
       const c = this.scr(this.V.set(TROUGH.x, 0.25, TROUGH.z)), r = 34 + Math.sin(this.t * 4) * 4;
-      g.strokeStyle = 'rgba(255,244,230,.55)'; g.lineWidth = 4; g.setLineDash([8, 8]); g.beginPath(); g.ellipse(c.x, c.y, r * 1.3, r * 0.6, 0, 0, TAU); g.stroke(); g.setLineDash([]);
+      g.strokeStyle = `rgba(255,244,230,${this.carry ? 0.9 : 0.45})`; g.lineWidth = 4; g.setLineDash([8, 8]); g.beginPath(); g.ellipse(c.x, c.y, r * 1.3, r * 0.6, 0, 0, TAU); g.stroke(); g.setLineDash([]);
+      if (!this.carry) {
+        const p = this.scr(this.V.copy(this.pail.position).setY(this.pail.position.y + 0.12)), pr = 40 + Math.sin(this.t * 4 + 1) * 4;
+        g.strokeStyle = 'rgba(255,244,230,.75)'; g.lineWidth = 4; g.setLineDash([8, 7]); g.lineDashOffset = -this.t * 20; g.beginPath(); g.arc(p.x, p.y, pr, 0, TAU); g.stroke(); g.setLineDash([]);
+        if (this.hintFeed.show) { const k = (this.t * 0.6) % 1, e = k < 0.5 ? k * 2 : 1; mitten(g, p.x + (c.x - p.x) * e, p.y + (c.y - p.y) * e + 16, k < 0.5); }
+      }
     }
-    if (this.hint.show && this.phase === 'brush') {
-      const f = this.flank, k = (this.t * 0.8) % 1, L = f.rx * 0.9;
-      mitten(g, f.x + Math.cos(f.grain) * L * (k - 0.5), f.y + Math.sin(f.grain) * L * (k - 0.5) + 16, true);
+    if (this.hint.show && this.phase === 'brush') { // the mitten rubs back and forth over the first clump
+      const c = this.clumps.find((c) => c.fall < 0); if (c) { const p = this.clumpScr(c); mitten(g, p.x + Math.sin(this.t * 7) * 26, p.y + 16, true); }
     }
   }
 
   /** a wooden grooming brush under the finger */
   private brush(x: number, y: number) {
-    const g = this.g; g.save(); g.translate(x, y - 6); g.rotate(this.flank.grain);
+    const g = this.g; g.save(); g.translate(x, y - 6); g.rotate(-0.35);
     g.fillStyle = '#efe2c8'; for (let i = -3; i <= 3; i++) { g.fillRect(-26 + (i + 3) * 8, 6, 3, 9); }
     g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 6; g.shadowOffsetY = 3;
     g.fillStyle = '#9a6234'; g.beginPath(); g.ellipse(0, 0, 30, 11, 0, 0, TAU); g.fill();

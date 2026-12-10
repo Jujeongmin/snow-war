@@ -14,11 +14,10 @@ export function boltState(turned: number, target: number): 'more' | 'ok' | 'slip
   return Math.abs(turned - target) <= 0.18 ? 'ok' : 'more';
 }
 
-/** brushing fur: a stroke within 45° of the grain is ok, over 135° (against it) is a slip, between says nothing */
-export function brushOk(strokeAngle: number, grainAngle: number): 'ok' | 'slip' | 'none' {
-  const d = Math.abs(Math.atan2(Math.sin(strokeAngle - grainAngle), Math.cos(strokeAngle - grainAngle)));
-  return d < Math.PI / 4 ? 'ok' : d > (Math.PI * 3) / 4 ? 'slip' : 'none';
-}
+/** reindeer: rubbing a snow clump off its coat, how much is left (1 = whole, 0 = brushed off) after `rub` px of
+ *  brush movement over it, any direction */
+export const CLUMP_RUB = 260;
+export const clumpLeft = (rub: number) => Math.max(0, 1 - rub / CLUMP_RUB);
 
 /** soot: scrubbing faster than 2.2 panel widths a second knocks a lump down the flue */
 export const scrubSlip = (pxPerSec: number, panelPx: number) => pxPerSec > panelPx * 2.2;
