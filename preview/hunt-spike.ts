@@ -18,7 +18,7 @@ import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, F
 import { pileSpot, jailSpot } from '../src/hunt/jail.ts';
 import { joinHunt, type HuntNet, type Join, type MyRole, type Roles } from '../src/hunt/net.ts';
 import { PILE_RADIUS } from '../src/hunt/tools.ts';
-import { T as W, loudWord, applyLang, FONT, LANG } from '../src/hunt/i18n.ts';
+import { T as W, loudWord, applyLang, FONT, LANG, setLang, type Lang } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
 import { TownTree } from '../src/town/tree.ts';
 import { BOT_BEAT, BOT_SLIP, STEPS, stepResult, type StepState } from '../src/hunt/missions.ts';
@@ -132,6 +132,7 @@ type MK = 'list' | 'wrap' | 'stocking' | 'chimney' | 'sleigh' | 'reindeer' | 'tr
 // names here; steps, loudness and points come from the shared table (src/hunt/missions.ts) the balance tool tunes.
 // The page's meter keeps its own pace: half the rules' points (it always was)
 const MIS: Record<MK, { name: string }> = Object.fromEntries((Object.keys(W.mission) as MK[]).map((k) => [k, { name: W.mission[k] }])) as Record<MK, { name: string }>;
+const renameMissions = () => { for (const k of Object.keys(MIS) as MK[]) MIS[k].name = W.mission[k]; };
 const PTS = (k: MK) => STEPS[k].points * 0.5;
 
 interface Spot { kind: MK; x: number; y: number; z: number; ground: boolean; cool: number; mark: THREE.Object3D }
@@ -171,7 +172,7 @@ function spotBadge(kind: MK) {
 function addSpot(kind: MK, x: number, z: number, y?: number) {
   const ground = y === undefined; const yy = y ?? floorAt(town, x, z, 1);
   const g = new THREE.Group(); const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.8, depthWrite: false }));
-  ring.position.y = 0.06; g.add(ring); const lab = spotBadge(kind); lab.position.y = 2.7; g.add(lab); g.position.set(x, yy, z); scene.add(g);
+  ring.position.y = 0.06; g.add(ring); const lab = spotBadge(kind); lab.position.y = 2.7; lab.name = 'badge'; g.add(lab); g.position.set(x, yy, z); scene.add(g);
   spots.push({ kind, x, y: yy, z, ground, cool: 0, mark: g });
 }
 /** a free spot on the ground beside the house, straight out from its middle past the chimney */
@@ -795,9 +796,7 @@ let touchAct = false; // touch: the 임무 button is held
 let moved = 0; // seconds the player has walked (the move tip is done after a little walk)
 input.stickEl = $('stick'); input.knobEl = $('stick').firstElementChild as HTMLElement;
 document.body.classList.toggle('touch', input.touch);
-$('tJump').textContent = W.btn.jump; $('tAct').textContent = W.btn.act;
 const endEl = $('end'), againBtn = endEl.querySelector('button')!;
-againBtn.innerHTML = `${W.btn.again}<kbd>R</kbd>`;
 againBtn.addEventListener('click', () => again());
 /** again: alone, a new round; online, back into a new hunt room */
 async function again() {
@@ -1063,16 +1062,13 @@ function hudShow(left: number) {
 const startEl = $('start'), lobbyEl = $('lobby'), roleEl = $('role');
 // ------------------------------------------------------------------ settings: language and the two volume sliders
 const setEl = $('settings'), gearEl = $('gear');
-gearEl.setAttribute('aria-label', W.set.open);
-setEl.querySelector('h2')!.textContent = W.set.title; setEl.querySelector('.lLang')!.textContent = W.set.lang;
-setEl.querySelector('.lMusic')!.textContent = W.set.music; setEl.querySelector('.lSfx')!.textContent = W.set.sfx;
-setEl.querySelector('.ok')!.textContent = W.set.done;
-for (const b of setEl.querySelectorAll<HTMLButtonElement>('.seg button')) {
-  b.classList.toggle('on', b.dataset.l === LANG);
-  // the words are set once at load: a new language reloads the page (only outside a round, so no one leaves a game)
-  b.addEventListener('click', () => { if (b.dataset.l === LANG) return; try { localStorage.setItem('hunt-lang', b.dataset.l!); } catch { /* private mode */ }
-    const u = new URL(location.href); u.searchParams.delete('lang'); location.replace(u.href); });
-}
+// a new language takes effect at once, anywhere (menu, gathering, a round): the lines made every frame read W anew,
+// and relabel() rewrites what was written once
+for (const b of setEl.querySelectorAll<HTMLButtonElement>('.seg button')) b.addEventListener('click', () => {
+  if (b.dataset.l === LANG) return; setLang(b.dataset.l as Lang);
+  if (new URLSearchParams(location.search).has('lang')) { const u = new URL(location.href); u.searchParams.delete('lang'); history.replaceState(null, '', u.href); }
+  relabel();
+});
 for (const [k, id] of [['music', 'vMusic'], ['sfx', 'vSfx']] as const) {
   const r = $(id) as HTMLInputElement, out = r.parentElement!.querySelector('b')!;
   r.value = String(Math.round(vol[k] * 100)); out.textContent = r.value;
@@ -1081,19 +1077,14 @@ for (const [k, id] of [['music', 'vMusic'], ['sfx', 'vSfx']] as const) {
 function settings(on: boolean) {
   setEl.classList.toggle('show', on);
   if (!on) return; if (document.pointerLockElement) document.exitPointerLock(); keys.clear(); input.mx = input.my = 0;
-  for (const b of setEl.querySelectorAll<HTMLButtonElement>('.seg button')) b.disabled = phase !== 'menu' && b.dataset.l !== LANG;
 }
 gearEl.addEventListener('click', (e) => { e.stopPropagation(); audio(); settings(!setEl.classList.contains('show')); });
 setEl.querySelector('.ok')!.addEventListener('click', () => settings(false));
 setEl.addEventListener('click', (e) => { if (e.target === setEl) settings(false); });
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && setEl.classList.contains('show')) { e.preventDefault(); settings(false); } });
-{ const [main, sub] = W.title.split(/:\s*/); const h = startEl.querySelector('h1')!; h.textContent = main; if (sub) { const sp = document.createElement('small'); sp.textContent = sub; h.append(sp); } }
-for (const [id, t, sub] of [['bPlay', W.menu.play, W.menu.playSub], ['bFriend', W.menu.friend, W.menu.friendSub]] as const) { const b = $(id); b.querySelector('b')!.textContent = t; b.querySelector('small')!.textContent = sub; }
 $('bPlay').addEventListener('click', () => { audio(); startOnline(); });
 // friends: make a room (and get its code), or type a friend's code
 const friendEl = startEl.querySelector('.friend') as HTMLElement, codeIn = $('code') as HTMLInputElement, friendMsg = friendEl.querySelector('.msg') as HTMLElement;
-(friendEl.querySelector('.make') as HTMLElement).textContent = W.menu.make; (friendEl.querySelector('.go') as HTMLElement).textContent = W.menu.join;
-(friendEl.querySelector('.back') as HTMLElement).textContent = W.menu.back; codeIn.placeholder = W.menu.codeHint;
 $('bFriend').addEventListener('click', () => { audio(); startEl.classList.add('friends'); friendMsg.textContent = ''; });
 friendEl.querySelector('.back')!.addEventListener('click', () => startEl.classList.remove('friends'));
 friendEl.querySelector('.make')!.addEventListener('click', () => startOnline({ make: true }));
@@ -1101,8 +1092,7 @@ const joinCode = () => { const c = codeIn.value.trim().toUpperCase(); if (c.leng
 friendEl.querySelector('.go')!.addEventListener('click', joinCode);
 codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); friendMsg.textContent = ''; });
 codeIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') joinCode(); });
-lobbyEl.querySelector('.t1')!.textContent = W.lobby.title; (lobbyEl.querySelector('.alone') as HTMLElement).textContent = W.lobby.alone;
-const leaveBtn = lobbyEl.querySelector('.leave') as HTMLElement; leaveBtn.textContent = W.lobby.leave;
+const leaveBtn = lobbyEl.querySelector('.leave') as HTMLElement;
 leaveBtn.addEventListener('click', () => { input.unlock(); leaveNet(); toMenu(); });
 const nowBtn = lobbyEl.querySelector('.now') as HTMLElement, copyBtn = lobbyEl.querySelector('.copy') as HTMLElement;
 let startNow = false; // the host pressed start
@@ -1166,7 +1156,9 @@ function enterLobby() {
   let x = treeSpot.x, z = treeSpot.z + 7;
   for (let i = 0; i < 40; i++) { const an = R(0, Math.PI * 2), r = R(6, 9), tx = treeSpot.x + Math.sin(an) * r, tz = treeSpot.z + Math.cos(an) * r;
     const fy = floorAt(town, tx, tz); // on the street (not a stall roof), with room around
-    if (fy < 0.3 && ![[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].some(([ox, oz]) => blocked(tx + ox, tz + oz, fy)) && los(tx, tz, treeSpot.x, treeSpot.z)) { x = tx; z = tz; break; } }
+    // and open snow 5 m behind me, where the camera sits
+    const bx = tx - (treeSpot.x - tx) / r * 5, bz = tz - (treeSpot.z - tz) / r * 5;
+    if (fy < 0.3 && ![[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].some(([ox, oz]) => blocked(tx + ox, tz + oz, fy)) && los(tx, tz, treeSpot.x, treeSpot.z) && los(tx, tz, bx, bz) && floorAt(town, bx, bz) < 0.3) { x = tx; z = tz; break; } }
   const face = Math.atan2(treeSpot.x - x, treeSpot.z - z); player.place(x, z, face); input.yaw = face; input.pitch = -0.15;
 }
 function onLobbySt(m: { a: string; s: number[] }) {
@@ -1193,7 +1185,7 @@ function camClear(hx: number, hy: number, hz: number) {
   camRaised = false; let dx = camPos.x - hx, dy = camPos.y - hy, dz = camPos.z - hz;
   let k = camRay(hx, hy, hz, dx, dy, dz);
   if (k * Math.hypot(dx, dy, dz) < 2.6) { // a wall right behind: look down from above the head instead of from inside the hat
-    const ux = dx * 0.35, uy = Math.max(dy, 0) + 2.6, uz = dz * 0.35, ku = camRay(hx, hy, hz, ux, uy, uz);
+    const ux = dx * 0.5, uy = Math.max(dy, 0) + 1.3, uz = dz * 0.5, ku = camRay(hx, hy, hz, ux, uy, uz);
     if (ku * Math.hypot(ux, uy, uz) > k * Math.hypot(dx, dy, dz)) { dx = ux; dy = uy; dz = uz; k = ku; camRaised = true; }
   }
   camPos.set(hx + dx * k, hy + dy * k, hz + dz * k);
@@ -1246,15 +1238,46 @@ function goRole(r: MyRole) {
   realSlot = r.role === 'santa' ? r.slot : -1; myKid = r.role === 'kid' ? r.slot : -1;
   if (r.all) applyAll(r.all); else { roles = null; accOfSlot.clear(); accOfKid.clear(); }
   begin();
-  const [title, line] = r.role === 'kid' ? W.role.kid : W.role.santa;
   (roleEl.querySelector('img') as HTMLImageElement).src = `ui/hunt/${r.role === 'kid' ? 'role-kid' : 'role-santa'}.webp`;
+  roleWords(); roleEl.classList.add('show'); roleT = 4;
+}
+/** the role card's words (again when the language changes while it shows) */
+function roleWords() {
+  const [title, line] = myRole === 'kid' ? W.role.kid : W.role.santa;
   roleEl.querySelector('h2')!.textContent = title; (roleEl.querySelector('.l1') as HTMLElement).textContent = line;
-  (roleEl.querySelector('.l2') as HTMLElement).textContent = r.role === 'santa' && r.mates.length ? W.role.santaTeam(r.mates.length + 1) : '';
-  roleEl.classList.add('show'); roleT = 4;
+  (roleEl.querySelector('.l2') as HTMLElement).textContent = myRole === 'santa' && mates.length ? W.role.santaTeam(mates.length + 1) : '';
 }
 
 // ------------------------------------------------------------------ loop
 toMenu();
+/** every word written once into the page (buttons, cards, the gear, the mission tags) in the current language */
+function relabel() {
+  $('tJump').textContent = W.btn.jump; $('tAct').textContent = myRole === 'kid' ? W.kid.throw : W.btn.act; $('tWhistle').textContent = W.kid.whistle;
+  againBtn.innerHTML = `${W.btn.again}<kbd>R</kbd>`;
+  gearEl.setAttribute('aria-label', W.set.open); mg.label(W.close);
+  setEl.querySelector('h2')!.textContent = W.set.title; setEl.querySelector('.lLang')!.textContent = W.set.lang;
+  setEl.querySelector('.lMusic')!.textContent = W.set.music; setEl.querySelector('.lSfx')!.textContent = W.set.sfx;
+  setEl.querySelector('.ok')!.textContent = W.set.done;
+  for (const b of setEl.querySelectorAll<HTMLButtonElement>('.seg button')) b.classList.toggle('on', b.dataset.l === LANG);
+  { const [main, sub] = W.title.split(/:\s*/); const h = startEl.querySelector('h1')!; h.textContent = main; if (sub) { const sp = document.createElement('small'); sp.textContent = sub; h.append(sp); } }
+  for (const [id, t, sub] of [['bPlay', W.menu.play, W.menu.playSub], ['bFriend', W.menu.friend, W.menu.friendSub]] as const) { const b = $(id); b.querySelector('b')!.textContent = t; b.querySelector('small')!.textContent = sub; }
+  (friendEl.querySelector('.make') as HTMLElement).textContent = W.menu.make; (friendEl.querySelector('.go') as HTMLElement).textContent = W.menu.join;
+  (friendEl.querySelector('.back') as HTMLElement).textContent = W.menu.back; codeIn.placeholder = W.menu.codeHint;
+  (lobbyEl.querySelector('.alone') as HTMLElement).textContent = W.lobby.alone; leaveBtn.textContent = W.lobby.leave; friendMsg.textContent = '';
+  // lines kept until they change: forget them so the next frame writes them in the new language
+  lobbyKey = ''; lockKey = ''; coachHtml = ''; kidPanel = ''; hudSec = -1; hudMeter = -1;
+  if (roleEl.classList.contains('show')) roleWords();
+  // the tags over teammates and revealed santas (a canvas each)
+  for (const b of bodies) if (b.mark) markBody(b, mates.includes(b.slot) ? W.mate : W.reveal, mates.includes(b.slot) ? '#9ff0a8' : '#ffd35a');
+  // mission names: the task list and the tags over the spots (a canvas each: drawn again, the old one freed)
+  renameMissions(); renderTasks();
+  for (const s of spots) { const old = s.mark.getObjectByName('badge') as THREE.Sprite | undefined; if (!old) continue;
+    const lab = spotBadge(s.kind); lab.position.copy(old.position); lab.name = 'badge'; lab.visible = old.visible; s.mark.remove(old); old.material.map?.dispose(); old.material.dispose(); s.mark.add(lab); }
+  // an open mission window draws its own words: close it (its steps are kept), the end card is written again
+  if (mg.isOpen) mg.close();
+  if (endEl.classList.contains('show')) showEnd();
+}
+relabel();
 (window as any).__h = { get tasks() { return tasks; }, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
   startSolo, startOnline, hostAct, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
@@ -1359,7 +1382,7 @@ function frame(now: number) {
   camPos.set(av.x - fx * 6 * Math.cos(input.pitch), av.y + 2.2 - Math.sin(input.pitch) * 6, av.z - fz * 6 * Math.cos(input.pitch));
   camClear(av.x, av.y + 1.6, av.z);
   cam.position.lerp(camPos, 1 - Math.exp(-dt * 12));
-  if (camRaised) cam.lookAt(av.x + fx * 1.5, av.y + 0.6, av.z + fz * 1.5); else cam.rotation.set(input.pitch, input.yaw + Math.PI, 0);
+  if (camRaised) cam.lookAt(av.x + fx * 4, av.y + 1.2, av.z + fz * 4); else cam.rotation.set(input.pitch, input.yaw + Math.PI, 0);
   townBells();
   if (ac) { const l = ac.listener; l.positionX.value = cam.position.x; l.positionY.value = cam.position.y; l.positionZ.value = cam.position.z; l.forwardX.value = fx; l.forwardY.value = 0; l.forwardZ.value = fz; }
   sky.update(T, cam); view.update(T, cam);

@@ -14,17 +14,19 @@ function pick(): Lang {
   }
   return 'en';
 }
-export const LANG: Lang = pick();
+/** live bindings: setLang() changes them in place, so every module reading them sees the new language at once */
+export let LANG: Lang = pick();
 /** the game's hand-lettered faces (self-hosted, /fonts/game.css): crayon Gaegu for Korean, Chewy for English, Yusei Magic
  *  for Japanese. The page's language goes first (English letters in a Korean line stay in the Korean face); the system
  *  faces only catch what none of them has */
 const FACE: Record<Lang, string> = { ko: '"Gaegu"', en: '"Chewy"', ja: '"Yusei Magic"' };
 const SYS = '"Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
-export const FONT = [FACE[LANG], ...Object.values(FACE).filter((f) => f !== FACE[LANG]), SYS].join(', ');
+const faces = (m: Record<Lang, string>) => [m[LANG], ...Object.values(m).filter((f) => f !== m[LANG]), SYS].join(', ');
+export let FONT = faces(FACE);
 /** the reading face for sentences (the coach tag, the end card's line): rounder and heavier, easy to read small, still
  *  soft (fonts/read.css). The crayon faces above stay for titles, numbers and buttons */
 const READ: Record<Lang, string> = { ko: '"Jua"', en: '"Fredoka"', ja: '"Kiwi Maru"' };
-export const FONT_READ = [READ[LANG], ...Object.values(READ).filter((f) => f !== READ[LANG]), SYS].join(', ');
+export let FONT_READ = faces(READ);
 
 type K = (k: string) => string;
 interface Words {
@@ -193,7 +195,13 @@ const ja: Words = {
   reveal: '本物のサンタ', mate: '仲間', lockOn: (k) => `ドラッグで見回す · ${k('Tab')} マウスを固定`, lockOff: (k) => `${k('Tab')} マウスを解除`,
 };
 
-export const T: Words = { ko, en, ja }[LANG];
+export let T: Words = { ko, en, ja }[LANG];
+/** switch the language now (kept in this browser): the page then re-labels what it wrote once */
+export function setLang(l: Lang) {
+  LANG = l; T = { ko, en, ja }[l]; FONT = faces(FACE); FONT_READ = faces(READ);
+  try { localStorage.setItem('hunt-lang', l); } catch { /* private mode */ }
+  applyLang();
+}
 /** how loud, in words */
 export const loudWord = (l: number) => T.loud[l < 0.3 ? 0 : l < 0.6 ? 1 : 2];
 /** set <html lang> and the title so CSS line breaking and the tab match the language */

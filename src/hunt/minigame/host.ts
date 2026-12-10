@@ -68,6 +68,9 @@ export class MinigameHost {
     addEventListener('resize', () => this.game?.resize());
   }
 
+  /** the close button's spoken name, again (the language changed) */
+  label(closeLabel: string) { this.el.querySelector('.close')!.setAttribute('aria-label', closeLabel); }
+
   get isOpen() { return !!this.game; }
   get kind() { return this.state?.kind ?? null; }
   /** steps done in the open mission */

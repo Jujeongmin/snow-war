@@ -18,6 +18,8 @@ export class Input {
   dragLook = false;
   /** how far the mouse moved while the button was down (a drag, not a click) */
   dragged = 0;
+  /** the held button went down on the game canvas (a drag on a window or slider above it never turns the view) */
+  private downOnCanvas = false;
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     addEventListener('keydown', (e) => {
@@ -37,14 +39,14 @@ export class Input {
     addEventListener('blur', () => { this.keys.clear(); this.fire = false; });
     canvas.addEventListener('mousedown', (e) => {
       if (this.touch) return;
-      this.dragged = 0;
+      this.dragged = 0; this.downOnCanvas = true;
       if (this.lookWanted && document.pointerLockElement !== canvas) { this.lock(); return; }
       if (e.button === 0) { this.fire = true; this.pressed.add('drop'); }
     });
-    addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false; });
+    addEventListener('mouseup', (e) => { if (e.button === 0) { this.fire = false; this.downOnCanvas = false; } });
     addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== canvas) {
-        if (!this.dragLook || this.touch || !(e.buttons & 1)) return;
+        if (!this.dragLook || this.touch || !this.downOnCanvas || !(e.buttons & 1)) return;
         this.dragged += Math.abs(e.movementX) + Math.abs(e.movementY); this.look(e.movementX * 0.004, e.movementY * 0.004); return;
       }
       this.look(e.movementX * 0.0022, e.movementY * 0.0022);
