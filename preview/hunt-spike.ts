@@ -14,7 +14,9 @@ import type { Animator } from '../src/santa/anim.ts';
 import { optimizeSanta, furLod } from '../src/render/characters.ts';
 import { makeKid, preloadKids, KidAnim } from '../src/hunt/char/kid.ts';
 import { attachSongbook } from '../src/hunt/char/songbook.ts';
-import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, FREEZE_TELL_GAP } from '../src/hunt/rules.ts';
+import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, FREEZE_TELL_GAP, SNOWBALLS, WRONG_HIT_COOLDOWN } from '../src/hunt/rules.ts';
+import { pileSpot } from '../src/hunt/jail.ts';
+import { PILE_RADIUS } from '../src/hunt/tools.ts';
 import { T as W, loudWord, applyLang, FONT } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
 import { TownTree } from '../src/town/tree.ts';
@@ -156,6 +158,15 @@ const hearths: { x: number; z: number }[] = [];
   const p = town.plaza; addSpot('tree', p.x + p.r + 1.2, p.z);
 }
 const treeSpot = spots.find((s) => s.kind === 'tree')!;
+// the snow pile where kids fill up on snowballs (3 each; a wrong hit spends one, so a kid can't throw at everyone)
+const PILE = pileSpot(town);
+{
+  const mat = new THREE.MeshStandardMaterial({ color: 0xf4f7fc, roughness: 0.85 }), pile = new THREE.Group(); pile.position.set(PILE.x, 0, PILE.z);
+  const mound = new THREE.Mesh(new THREE.SphereGeometry(1.1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat); mound.scale.set(1, 0.55, 0.85); pile.add(mound);
+  const ball = new THREE.SphereGeometry(0.16, 20, 12);
+  for (const [x, y, z] of [[0.2, 0.62, 0.1], [-0.15, 0.6, -0.05], [0.0, 0.66, -0.25], [0.35, 0.5, -0.3], [-0.4, 0.45, 0.25], [0.05, 0.8, -0.08]] as const) { const b = new THREE.Mesh(ball, mat); b.position.set(x, y, z); pile.add(b); }
+  pile.traverse((o) => { o.castShadow = o.receiveShadow = true; }); scene.add(pile);
+}
 // the things at the sleigh and reindeer jobs, parked at the kerb on the far side of the ring from the road's middle
 const deer: Deer[] = [];
 for (const s of spots) {
@@ -271,7 +282,7 @@ const events: Ev[] = [];
 function emit(kind: string, b: Body, loud: number, sfx = kind) { events.push({ kind, x: b.x, y: b.y, z: b.z, loud, src: b.slot }); const d = Math.hypot(b.x - cam.position.x, b.z - cam.position.z); if (kind !== 'step' || d < (b.real ? 99 : 12)) play(sfx, b.x, b.y, b.z, loud, b.real); }
 
 // ------------------------------------------------------------------ kids
-interface Kid { i: number; x: number; y: number; z: number; yaw: number; mesh: THREE.Group; anim: KidAnim; spd: number; path: { x: number; z: number }[]; susp: Map<number, number>; stun: number; cd: number;
+interface Kid { i: number; x: number; y: number; z: number; yaw: number; mesh: THREE.Group; anim: KidAnim; spd: number; path: { x: number; z: number }[]; susp: Map<number, number>; stun: number; cd: number; balls: number;
   clue: { x: number; z: number; w: number; t: number } | null; think: number; target: number; stuck: number; bubble: THREE.Sprite | null; bubbleT: number; ring: THREE.Mesh;
   freezeCd: number; froze: Set<number> }
 const kids: Kid[] = [];
@@ -337,7 +348,7 @@ function reset() {
   for (let i = 0; i < 3; i++) {
     const p = roadPoint(); const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.85, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: KID_COL[i], depthWrite: false }));
     scene.add(ring);
-    kids.push({ i, x: p.x, y: 0, z: p.z, yaw: 0, mesh: kidMesh(i).root, anim: kidPool[i].anim, spd: 0, path: [], susp: new Map(), stun: 0, cd: 0, clue: null, think: R(0, 0.3), target: -1, stuck: 0, bubble: null, bubbleT: 0, ring, freezeCd: R(8, 16), froze: new Set() });
+    kids.push({ i, x: p.x, y: 0, z: p.z, yaw: 0, mesh: kidMesh(i).root, anim: kidPool[i].anim, spd: 0, path: [], susp: new Map(), stun: 0, cd: 0, balls: SNOWBALLS, clue: null, think: R(0, 0.3), target: -1, stuck: 0, bubble: null, bubbleT: 0, ring, freezeCd: R(8, 16), froze: new Set() });
   }
 }
 
@@ -444,10 +455,14 @@ function stepKid(k: Kid, dt: number) {
     k.think = 0.3;
     let top = -1, tv = 0; for (const [s, v] of k.susp) if (v > tv) { tv = v; top = s; }
     k.target = tv > TH * 0.5 ? top : -1; // half sure: go look. The whistle settles it; sure: throw
-    if (k.target >= 0) {
+    if (Math.hypot(PILE.x - k.x, PILE.z - k.z) <= PILE_RADIUS && k.balls < SNOWBALLS) k.balls = SNOWBALLS; // at the pile: a fresh armful
+    if (k.balls <= 0 && !(k.target >= 0 && k.freezeCd <= 0)) { // out of snowballs: off to the pile (a whistle can still be blown on the way)
+      k.target = -1;
+      if (!k.path.length || Math.hypot(k.path[k.path.length - 1].x - PILE.x, k.path[k.path.length - 1].z - PILE.z) > 1.5) k.path = route(k.x, k.z, PILE.x, PILE.z, [0, 0]);
+    } else if (k.target >= 0) {
       const b = bodies[k.target], d = Math.hypot(b.x - k.x, b.z - k.z);
       if (d < 7 && k.freezeCd <= 0 && !k.froze.has(b.slot) && tv < TH * 1.6) { k.froze.add(b.slot); startFreeze(k); }
-      else if (tv > TH && d < 9 && k.cd <= 0 && los(k.x, k.z, b.x, b.z)) { throwBall(k, b); }
+      else if (tv > TH && d < 9 && k.cd <= 0 && k.balls > 0 && los(k.x, k.z, b.x, b.z)) { throwBall(k, b); }
       else if (!k.path.length || Math.hypot(k.path[k.path.length - 1].x - b.x, k.path[k.path.length - 1].z - b.z) > 3) k.path = d < 12 ? [{ x: b.x, z: b.z }] : route(k.x, k.z, b.x, b.z, [0, 0]);
     } else if (k.clue && T - k.clue.t < 20) {
       if (!k.path.length) k.path = route(k.x, k.z, k.clue.x, k.clue.z, [0, 0]);
@@ -458,7 +473,7 @@ function stepKid(k: Kid, dt: number) {
 }
 
 function throwBall(k: Kid, b: Body) {
-  k.cd = 2.2; k.anim.throw(); const m = new THREE.Mesh(ballGeo, M.white); scene.add(m);
+  k.cd = 2.2; k.balls--; k.anim.throw(); const m = new THREE.Mesh(ballGeo, M.white); scene.add(m);
   balls.push({ m, x0: k.x, z0: k.z, x1: b.x + Math.sin(b.yaw) * b.speed * 0.5, z1: b.z + Math.cos(b.yaw) * b.speed * 0.5, t: 0, by: k });
   play('throw', k.x, k.y, k.z, 0.5);
 }
@@ -472,7 +487,7 @@ function stepBalls(dt: number) {
     const hit = bodies.filter((o) => Math.hypot(o.x - b.x1, o.z - b.z1) < 1.1 && Math.abs(o.y - 0.5) < 2).sort((p, q) => Math.hypot(p.x - b.x1, p.z - b.z1) - Math.hypot(q.x - b.x1, q.z - b.z1))[0];
     if (!hit) { say(b.by, W.missed); continue; }
     if (hit.real) { outcome = 'caught'; play('caught', 0, 0, 0, 1); say(b.by, W.found); }
-    else { emit('grumble', hit, 0.4); b.by.stun = 3; b.by.susp.set(hit.slot, -4); say(b.by, W.wasBot); }
+    else { emit('grumble', hit, 0.4); b.by.stun = WRONG_HIT_COOLDOWN; b.by.susp.set(hit.slot, -4); say(b.by, W.wasBot); }
   }
 }
 
@@ -629,7 +644,7 @@ function hudShow(left: number) {
 
 // ------------------------------------------------------------------ loop
 reset();
-(window as any).__h = { bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
+(window as any).__h = { bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
 function frame(now: number) {
