@@ -1103,13 +1103,9 @@ codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase
 codeIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') joinCode(); });
 const leaveBtn = lobbyEl.querySelector('.leave') as HTMLElement;
 leaveBtn.addEventListener('click', () => { input.unlock(); leaveNet(); toMenu(); });
-const nowBtn = lobbyEl.querySelector('.now') as HTMLElement, copyBtn = lobbyEl.querySelector('.copy') as HTMLElement;
+const nowBtn = lobbyEl.querySelector('.now') as HTMLElement;
 let startNow = false; // the host pressed start
 nowBtn.addEventListener('click', () => { if (isHost && phase === 'lobby') startNow = true; });
-copyBtn.addEventListener('click', () => {
-  const c = net?.code; if (!c) return;
-  navigator.clipboard?.writeText(c).then(() => { copyBtn.textContent = W.lobby.copied; setTimeout(() => { copyBtn.textContent = W.lobby.copy; }, 1500); }).catch(() => { /* the code is on screen */ });
-});
 let lobbyNames = 1, lobbyStartAt = 0, lobbyKey = '', roleT = 0;
 /** in the gathering: which body each other waiting person walks (mine is 0) */
 const lobbySlot = new Map<string, number>(); const LOBBY_MAX = 8;
@@ -1241,7 +1237,7 @@ function lobbyTick() {
     (lobbyEl.querySelector('.n') as HTMLElement).textContent = W.lobby.count(lobbyNames);
     (lobbyEl.querySelector('.t') as HTMLElement).textContent = code ? W.lobby.code(code) : W.lobby.sec(left);
     (lobbyEl.querySelector('.alone') as HTMLElement).textContent = !code ? W.lobby.alone : lobbyNames <= 1 ? W.lobby.tell : isHost ? W.lobby.tell : W.lobby.waitHost;
-    nowBtn.textContent = code ? W.lobby.start : W.lobby.now; copyBtn.textContent = W.lobby.copy;
+    nowBtn.textContent = code ? W.lobby.start : W.lobby.now;
     lobbyEl.classList.toggle('friends', !!code); lobbyEl.classList.toggle('solo', lobbyNames <= 1);
     lobbyEl.classList.toggle('host', isHost && (!code || lobbyNames >= 2)); } // a friends' room starts with two or more
   // quick play starts when time is up or the room is full; a friends' room when the host says (two or more)

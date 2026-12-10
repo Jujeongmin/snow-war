@@ -162,7 +162,7 @@
     #lobby .t1 { color: #7a1f16; font: 17px var(--font, system-ui); } #lobby .txt > span { font: 15px var(--font, system-ui); } #lobby .t { color: #7a1f16; }
     #lobby .alone { display: none; font: 12px var(--font-read, system-ui); opacity: .8; } #lobby.solo .alone { display: block; }
     #lobby button { display: none; margin-left: 4px; white-space: nowrap; padding: 8px 14px; border: 0; border-radius: 999px; cursor: pointer; background: linear-gradient(#cf3a30, #a82820); color: #fff; font: 15px var(--font, system-ui); box-shadow: 0 3px 0 #6e1a14; }
-    #lobby.host button.now { display: block; } #lobby.friends button.copy { display: block; background: #e3d3b0; color: #5a3f24; box-shadow: 0 3px 0 #b8864f; }
+    #lobby.host button.now { display: block; }
     #lobby button.leave { display: block; background: #e3d3b0; color: #5a3f24; box-shadow: 0 3px 0 #b8864f; }
     /* the mouse lock hint, small in the bottom-left corner (mouse and keyboard only) */
     #lockTip { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 20; display: none; padding: 5px 10px; border-radius: 10px;
@@ -205,7 +205,7 @@
     <label class="row"><span class="lSfx"></span><span class="vol"><input type="range" id="vSfx" min="0" max="100" step="5" /><b></b></span></label>
     <button type="button" class="ok"></button></div></div>
   <div id="start" class="card-wrap"><div class="felt"><h1></h1><div class="load"><i></i></div><button type="button" id="bPlay"><img src="ui/hunt/role-santa.webp" alt="" /><span><b></b><small></small></span></button><button type="button" id="bFriend"><img src="ui/hunt/human-badge.webp" alt="" /><span><b></b><small></small></span></button><div class="friend"><button type="button" class="make"></button><div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" /><button type="button" class="go"></button></div><p class="msg"></p><button type="button" class="plain back"></button></div></div></div>
-  <div id="lobby"><img src="ui/hunt/human-badge.webp" alt="" /><div class="txt"><b class="t1"></b><span><span class="n"></span> · <span class="t"></span></span><small class="alone"></small></div><button type="button" class="copy"></button><button type="button" class="now"></button><button type="button" class="leave"></button></div>
+  <div id="lobby"><img src="ui/hunt/human-badge.webp" alt="" /><div class="txt"><b class="t1"></b><span><span class="n"></span> · <span class="t"></span></span><small class="alone"></small></div><button type="button" class="now"></button><button type="button" class="leave"></button></div>
   <div id="lockTip"></div>
   <div id="role" class="card-wrap"><div class="felt"><img alt="" /><h2></h2><p class="l1"></p><p class="l2"></p></div></div>
   <div id="aim"></div>
