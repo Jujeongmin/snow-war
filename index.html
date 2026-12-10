@@ -18,7 +18,8 @@
     #hud .clock.low span { color: #b8221a; animation: tickLow 1s steps(1) infinite; } @keyframes tickLow { 50% { scale: 1.12; } }
     #hud .meter { position: relative; width: 190px; aspect-ratio: 960 / 317; background: url(ui/hunt/hud-meter.webp) center / 100% 100% no-repeat; }
     #hud .meter i { position: absolute; left: 19.8%; top: 31.2%; height: 40.1%; width: 0; max-width: 68.5%; border-radius: 999px; background: url(ui/hunt/hud-meter-fill.webp) left center / auto 100% repeat-x; transition: width .6s cubic-bezier(.3,1.4,.5,1); box-shadow: inset 0 -2px 3px rgba(60,20,10,.35); }
-    #hud .meter span { position: absolute; left: 76%; top: 51.2%; z-index: 1; padding: 3px 7px; border-radius: 999px; background: #fff4dc; box-shadow: 0 1px 0 #b8864f, inset 0 0 0 1px rgba(120,70,30,.25); color: #5a2d14; font-size: 15px; line-height: 1; white-space: nowrap; } /* a cream felt tag, readable over the presents */
+    #hud .meter span { position: absolute; left: 54%; top: 51.2%; z-index: 1; color: #fffaf0; font-size: 17px; line-height: 1; white-space: nowrap; letter-spacing: .5px;
+      text-shadow: 0 0 2px #4a1a0c, 1px 1px 0 #4a1a0c, -1px 1px 0 #4a1a0c, 1px -1px 0 #4a1a0c, -1px -1px 0 #4a1a0c, 0 2px 2px rgba(0,0,0,.4); } /* the share done, in the middle of the bar */
     #gear { position: fixed; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); z-index: 60; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
       background: #f4e8cf; box-shadow: 0 3px 0 #b8864f, 0 5px 10px rgba(0,0,0,.4); display: grid; place-items: center; touch-action: manipulation; }
     #gear svg { width: 30px; height: 30px; fill: #7a1f16; transition: transform .3s; } @media (hover: hover) { #gear:hover svg { transform: rotate(40deg); } }
@@ -92,7 +93,7 @@
 
 
     body:not(.touch) #tb, body:not(.touch) #stick { display: none; }
-    @media (max-width: 640px) { #dbg { top: auto; bottom: 230px; right: 8px; font-size: 10px; } #hud .clock { width: 66px; } #hud .clock span { font-size: 20px; } #hud .meter { width: 150px; } #hud .meter span { font-size: 14px; } }
+    @media (max-width: 640px) { #dbg { top: auto; bottom: 230px; right: 8px; font-size: 10px; } #hud .clock { width: 66px; } #hud .clock span { font-size: 20px; } #hud .meter { width: 150px; } #hud .meter span { font-size: 15px; } }
     /* coach tag: a kraft gift tag on a string, 9-sliced so the string and hole never stretch. A flat kraft fill sits
        under the middle slice so a fractional scale never shows a seam (nine-slice checklist) */
     #coach { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; top: 12px; display: none; align-items: center; gap: 10px; max-width: min(600px, calc(100vw - 24px)); min-height: 52px; box-sizing: border-box; padding: 6px 12px 6px 2px;

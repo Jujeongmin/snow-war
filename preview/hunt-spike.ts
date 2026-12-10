@@ -1055,7 +1055,7 @@ function hudShow(left: number) {
     const key = `${k.balls}|${Math.ceil(Math.max(0, k.freezeCd))}`;
     if (key !== kidPanel) { kidPanel = key; const wait = Math.ceil(Math.max(0, k.freezeCd));
       $('tasks').innerHTML = `<b>${W.kid.balls}</b><div class="balls">${[0, 1, 2].map((i) => `<img src="ui/hunt/t-snowball.webp" alt="" class="${i < k.balls ? '' : 'off'}">`).join('')}</div><ul><li class="${wait ? 'wait' : 'ready'}"><img src="ui/hunt/t-whistle.webp" alt=""><span>${wait ? W.kid.wait(wait) : W.kid.ready}</span></li></ul>`; } } }
-  if (meter !== hudMeter) { if (myRole === 'santa' && (meter >= 100) !== (hudMeter >= 100)) renderTasks(); hudMeter = meter; fillEl.style.width = `${meter / 100 * 68.5}%`; meterTxt.textContent = `${meter}/100`; centreInk(meterTxt); hudEl.setAttribute('aria-label', W.hud(Math.floor(sec / 60), String(sec % 60).padStart(2, '0'), meter)); }
+  if (meter !== hudMeter) { if (myRole === 'santa' && (meter >= 100) !== (hudMeter >= 100)) renderTasks(); hudMeter = meter; fillEl.style.width = `${meter / 100 * 68.5}%`; meterTxt.textContent = `${Math.round(meter)}%`; centreInk(meterTxt); hudEl.setAttribute('aria-label', W.hud(Math.floor(sec / 60), String(sec % 60).padStart(2, '0'), meter)); }
 }
 
 // ------------------------------------------------------------------ start: alone or together
