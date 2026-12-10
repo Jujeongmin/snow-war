@@ -92,6 +92,9 @@ function townIn(): string {
 //   messages:         'go' (the round starts), 'host' (new host), 'left' (someone left mid-round)
 export const HUNT_MAX = 8, HUNT_WAIT_MS = 20000, HUNT_BOTS = 20;
 export const isHunt = (roomId: string) => /^hunt[a-z0-9]+$/.test(roomId);
+/** a friends' room: "huntf" + a 4-letter code people type in; never picked by quick play, no timer (the host starts) */
+export const isFriendRoom = (roomId: string) => /^huntf[a-z0-9]{4}$/.test(roomId);
+const CODE_ABC = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const huntSantas = (humans: number) => Math.max(1, Math.ceil(humans / 4));
 export const huntKidSlots = (humans: number) => { const s = huntSantas(humans); return Math.max(3 * s, humans - s); };
 export interface Roles { santa: Record<string, number>; kid: Record<string, number>; bodies: number; kids: number }
@@ -233,8 +236,9 @@ export class Server {
   async onRoomCreate(roomId: string) {
     if (isTown(roomId)) return;
     if (isHunt(roomId)) {
-      await $room.updateRoomState({ host: null, names: {}, open: true, started: false, startAt: Date.now() + HUNT_WAIT_MS });
-      await $global.updateGlobalState({ [hlKey(roomId)]: { open: true, at: Date.now() } });
+      const friends = isFriendRoom(roomId);
+      await $room.updateRoomState({ host: null, names: {}, open: true, started: false, startAt: friends ? 0 : Date.now() + HUNT_WAIT_MS });
+      await $global.updateGlobalState({ [hlKey(roomId)]: { open: !friends, at: Date.now() } });
       return;
     }
     await $room.updateRoomState({ host: null, seats: {}, open: true, createdAt: Date.now() });
@@ -257,12 +261,39 @@ export class Server {
   // ---------------- the hunt ----------------
   /** a hunt room still gathering people with a free place, or a new one */
   async huntRoom(): Promise<string> {
-    const ids = (await $global.getAllRoomIds()).filter(isHunt);
+    const ids = (await $global.getAllRoomIds()).filter((id) => isHunt(id) && !isFriendRoom(id));
     if (ids.length) {
       const g: any = await $global.getGlobalState(ids.map(hlKey));
       for (const id of ids) { const l = g[hlKey(id)]; if (l?.open && (await $global.countRoomUsers(id)) < HUNT_MAX) return id; }
     }
-    return 'hunt' + Math.random().toString(36).slice(2, 10);
+    return 'huntq' + Math.random().toString(36).slice(2, 10);
+  }
+  /** a new friends' room: a code no open room uses */
+  async huntFriendNew(): Promise<string> {
+    const ids = new Set(await $global.getAllRoomIds());
+    for (let i = 0; i < 40; i++) {
+      let c = ''; for (let k = 0; k < 4; k++) c += CODE_ABC[Math.floor(Math.random() * CODE_ABC.length)];
+      if (!ids.has('huntf' + c)) return 'huntf' + c;
+    }
+    throw new Error('No free code.');
+  }
+  /** a friends' room by its code, if it is there, not playing and not full */
+  async huntFriendFind(code: unknown): Promise<string> {
+    const c = typeof code === 'string' ? code.trim().toLowerCase() : '', id = 'huntf' + c;
+    if (!isFriendRoom(id)) throw new Error('Bad code.');
+    if (!(await $global.getAllRoomIds()).includes(id)) throw new Error('No such room.');
+    if ((await $global.countRoomUsers(id)) >= HUNT_MAX) throw new Error('Full.');
+    return id;
+  }
+  /** after a round in a friends' room: open it again for the next round (the same people say hello again) */
+  async huntAgain(): Promise<void> {
+    const roomId = inRoom(); if (!isFriendRoom(roomId)) throw new Error('Not a friends room.');
+    await $lock(`room:${roomId}`, async () => {
+      const s: any = await $room.getRoomState(['started', 'host']);
+      if (!s.started) return;
+      await $room.updateRoomState({ started: false, names: {}, seed: 0 });
+      await $global.clearGlobalState([hrKey(roomId)]);
+    });
   }
   /** say hello in a hunt room: my name, and who the host is; the room's start time */
   async huntHello(name: unknown): Promise<{ host: string; startAt: number; started: boolean }> {
@@ -273,7 +304,7 @@ export class Server {
       if (s.started) throw new Error('Already started.');
       const host = s.host && users.includes(s.host) ? s.host : $sender.account;
       await $room.updateRoomState({ names: { ...(s.names ?? {}), [$sender.account]: nick }, host });
-      return { host, startAt: Number(s.startAt) || Date.now(), started: !!s.started };
+      return { host, startAt: typeof s.startAt === 'number' ? s.startAt : Date.now(), started: !!s.started };
     });
   }
   /** the host starts the round (once): the room closes and the roles are dealt. Returns every role (host only) */

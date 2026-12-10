@@ -10,6 +10,10 @@ export interface MyRole { role: 'santa' | 'kid' | 'none'; slot: number; mates: n
 export interface RoomView { host: string | null; names: Record<string, string>; startAt: number; started: boolean }
 export interface HuntNet {
   readonly account: string; readonly roomId: string; readonly local: boolean;
+  /** a friends' room: its 4-letter code (upper case), '' for quick play */
+  readonly code: string;
+  /** a friends' room after a round: open it for the next one */
+  again(): Promise<void>;
   hello(name: string): Promise<{ host: string; startAt: number }>;
   start(): Promise<Roles & { seed: number }>;
   role(): Promise<MyRole>;
@@ -26,24 +30,34 @@ const timeout = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<n
 /** can this build play online at all (a game server, or the local tab stand-in in a dev build) */
 export const canOnline = () => !!VERSE || import.meta.env.DEV;
 
-/** find a hunt room and join it; null when there is no way online right now */
-export async function joinHunt(): Promise<HuntNet | null> {
-  if (!VERSE) return import.meta.env.DEV ? new LocalNet() : null;
+/** how to get in: quick play, a new friends' room, or a friends' room by its code */
+export type Join = { quick: true } | { make: true } | { code: string };
+/** join a hunt room. null: no way online right now; 'nope': no open friends' room with that code */
+export async function joinHunt(how: Join = { quick: true }): Promise<HuntNet | 'nope' | null> {
+  if (!VERSE) {
+    if (!import.meta.env.DEV) return null;
+    if ('make' in how) return new LocalNet(newCode());
+    if ('code' in how) { const c = how.code.trim().toUpperCase(); return LocalNet.open(c) ? new LocalNet(c) : 'nope'; }
+    return new LocalNet('');
+  }
   const gs = await server(); if (!gs) return null;
   let joined = false;
   try {
-    const roomId: string = await timeout(gs.remoteFunction('huntRoom', []), 8000);
+    let roomId: string;
+    if ('code' in how) { try { roomId = await timeout(gs.remoteFunction('huntFriendFind', [how.code]), 8000); } catch { return 'nope'; } }
+    else roomId = await timeout(gs.remoteFunction('make' in how ? 'huntFriendNew' : 'huntRoom', []), 8000);
     await timeout(gs.joinRoom(roomId), 10000); joined = true;
     const call = <T>(fn: string, args: unknown[] = []) => timeout(gs.remoteFunction(fn, args) as Promise<T>, 8000);
     return {
-      account: gs.account, roomId, local: false,
+      account: gs.account, roomId, local: false, code: roomId.startsWith('huntf') ? roomId.slice(5).toUpperCase() : '',
+      again: () => call('huntAgain'),
       hello: (name) => call('huntHello', [name]),
       start: () => call('huntStart'),
       role: () => call('huntRole'),
       claim: () => call('huntClaim'),
       send: (fn, arg) => { gs.remoteFunction(fn, [arg], { needResponse: false }).catch(() => { /* the next one goes out soon */ }); },
       on: (type, cb) => gs.onRoomMessage(roomId, type, cb),
-      onRoom: (cb) => gs.subscribeRoomState(roomId, (s: any) => cb({ host: s.host ?? null, names: s.names ?? {}, startAt: Number(s.startAt) || Date.now(), started: !!s.started })),
+      onRoom: (cb) => gs.subscribeRoomState(roomId, (s: any) => cb({ host: s.host ?? null, names: s.names ?? {}, startAt: typeof s.startAt === 'number' ? s.startAt : Date.now(), started: !!s.started })),
       close: () => { try { gs.leaveRoom(); } catch { /* already gone */ } },
     };
   } catch (e) {
@@ -54,22 +68,32 @@ export async function joinHunt(): Promise<HuntNet | null> {
 }
 
 // ------------------------------------------------------------------ the local stand-in (dev builds only)
-// One room, 'huntlocal'. The room lives in localStorage (every tab reads and writes it), each tab beats a heartbeat so
+const CODE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const newCode = () => Array.from({ length: 4 }, () => CODE_ABC[Math.floor(Math.random() * CODE_ABC.length)]).join('');
+// Quick play is one room, 'huntlocal'; a friends' room is 'huntlocal-<code>'. The room lives in localStorage (every tab reads and writes it), each tab beats a heartbeat so
 // a tab that closed drops out, and messages go over a BroadcastChannel (which does not echo to the sender, so a tab
 // hands its own broadcasts to itself, as the real server does).
 const KEY = 'hunt-local-room', BEAT = 'hunt-local-beat-', WAIT = 20000, MAX = 8;
 interface LocalRoom extends RoomView { roles: Roles | null; seed: number }
 class LocalNet implements HuntNet {
-  readonly account = 'local-' + Math.random().toString(36).slice(2, 8); readonly roomId = 'huntlocal'; readonly local = true;
-  private ch = new BroadcastChannel('hunt-local');
+  readonly account = 'local-' + Math.random().toString(36).slice(2, 8); readonly roomId: string; readonly local = true;
+  private ch: BroadcastChannel; private key: string;
+  /** a friends' room with this code that someone is in and that is not full */
+  static open(code: string) {
+    let r: LocalRoom | null = null; try { r = JSON.parse(localStorage.getItem(KEY + '-' + code) ?? 'null'); } catch { /* none */ }
+    const now = Date.now(), live = r ? Object.keys(r.names).filter((a) => now - Number(localStorage.getItem(BEAT + a)) < 3500) : [];
+    return live.length > 0 && live.length < MAX;
+  }
   private subs = new Map<string, ((m: any) => void)[]>();
   private roomSubs: ((r: RoomView) => void)[] = [];
   private beat: number;
-  constructor() {
+  readonly code: string;
+  constructor(code: string) {
+    this.code = code; this.roomId = code ? 'huntlocal-' + code : 'huntlocal'; this.key = code ? KEY + '-' + code : KEY; this.ch = new BroadcastChannel(this.roomId);
     this.ch.onmessage = (e) => this.deliver(e.data.type, e.data.m);
     const tick = () => { localStorage.setItem(BEAT + this.account, String(Date.now())); this.sweep(); };
     tick(); this.beat = window.setInterval(tick, 1000);
-    addEventListener('storage', (e) => { if (e.key === KEY) this.pushRoom(); });
+    addEventListener('storage', (e) => { if (e.key === this.key) this.pushRoom(); });
     addEventListener('pagehide', () => this.close());
   }
   private users() {
@@ -79,13 +103,14 @@ class LocalNet implements HuntNet {
   }
   private read(): LocalRoom {
     const users = this.users();
-    let r: LocalRoom | null = null; try { r = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* broken: a new room */ }
+    let r: LocalRoom | null = null; try { r = JSON.parse(localStorage.getItem(this.key) ?? 'null'); } catch { /* broken: a new room */ }
     // a room nobody is in any more (or that already played) starts fresh for the next people
     if (!r || !Object.keys(r.names).some((a) => users.includes(a)) && (r.started || Date.now() > r.startAt + 60000))
-      r = { host: null, names: {}, startAt: Date.now() + WAIT, started: false, roles: null, seed: 0 };
+      r = { host: null, names: {}, startAt: this.code ? 0 : Date.now() + WAIT, started: false, roles: null, seed: 0 };
     return r;
   }
-  private write(r: LocalRoom) { localStorage.setItem(KEY, JSON.stringify(r)); this.pushRoom(); }
+  private write(r: LocalRoom) { localStorage.setItem(this.key, JSON.stringify(r)); this.pushRoom(); }
+  async again() { const r = this.read(); if (!r.started) return; r.started = false; r.names = {}; r.roles = null; r.seed = 0; this.write(r); }
   private pushRoom() { const r = this.read(); for (const cb of this.roomSubs) cb({ host: r.host, names: r.names, startAt: r.startAt, started: r.started }); }
   private deliver(type: string, m: unknown) { for (const cb of this.subs.get(type) ?? []) cb(m); }
   private broadcast(type: string, m: unknown) { this.ch.postMessage({ type, m }); queueMicrotask(() => this.deliver(type, m)); }

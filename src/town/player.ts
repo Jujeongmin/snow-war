@@ -25,6 +25,8 @@ export class Player {
   mantle: { t: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number } | null = null;
   stepT = 0;
   events: Ev[] = [];
+  /** catch ledges and pull up (off where climbing would give a player away), and the take-off speed of a jump */
+  climb = true; jumpV = P.jump;
   private t: Town;
   constructor(t: Town) { this.t = t; }
 
@@ -85,7 +87,7 @@ export class Player {
     if (jumpPressed) this.buffer = P.buffer; else this.buffer = Math.max(0, this.buffer - dt);
     this.air = this.ground ? 0 : this.air + dt;
     if (this.buffer > 0 && (this.ground || this.air < P.coyote)) {
-      this.vy = P.jump + Math.min(1.2, hv * 0.08); this.ground = false; this.air = P.coyote; this.buffer = 0;
+      this.vy = this.jumpV + Math.min(1.2, hv * 0.08); this.ground = false; this.air = P.coyote; this.buffer = 0;
       this.events.push({ e: 'jump' });
     }
 
@@ -94,7 +96,7 @@ export class Player {
     if (!this.blocked(nx, nz, this.y)) { this.x = nx; this.z = nz; }
     else {
       // a ledge ahead within reach: catch it and pull up
-      if (this.tryMantle(dx || Math.sin(this.yaw), dz || Math.cos(this.yaw), want)) return;
+      if (this.climb && this.tryMantle(dx || Math.sin(this.yaw), dz || Math.cos(this.yaw), want)) return;
       if (!this.blocked(nx, this.z, this.y)) { this.x = nx; this.vz *= 0.5; }
       else if (!this.blocked(this.x, nz, this.y)) { this.z = nz; this.vx *= 0.5; }
       else { this.vx = 0; this.vz = 0; }

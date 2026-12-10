@@ -16,7 +16,7 @@ import { makeKid, preloadKids, KidAnim } from '../src/hunt/char/kid.ts';
 import { attachSongbook } from '../src/hunt/char/songbook.ts';
 import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, FREEZE_TELL_GAP, RESCUE_SEC, SNOWBALLS, THROW_RANGE, WRONG_HIT_COOLDOWN } from '../src/hunt/rules.ts';
 import { pileSpot, jailSpot } from '../src/hunt/jail.ts';
-import { joinHunt, type HuntNet, type MyRole, type Roles } from '../src/hunt/net.ts';
+import { joinHunt, type HuntNet, type Join, type MyRole, type Roles } from '../src/hunt/net.ts';
 import { PILE_RADIUS } from '../src/hunt/tools.ts';
 import { T as W, loudWord, applyLang, FONT } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
@@ -162,6 +162,15 @@ function addSpot(kind: MK, x: number, z: number, y?: number) {
   ring.position.y = 0.06; g.add(ring); const lab = spotBadge(kind); lab.position.y = 2.7; g.add(lab); g.position.set(x, yy, z); scene.add(g);
   spots.push({ kind, x, y: yy, z, ground, cool: 0, mark: g });
 }
+/** a free spot on the ground beside the house, straight out from its middle past the chimney */
+function underChimney(h: (typeof inner)[number]) {
+  const c = h.chimney; let dx = c.x - h.cx, dz = c.z - h.cz; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+  for (let d = 0; d < 16; d += 0.25) {
+    const x = c.x + dx * d, z = c.z + dz * d;
+    if (floorAt(town, x, z) < 0.3 && !blocked(x, z, 0) && !blocked(x + dx * 0.9, z + dz * 0.9, 0)) return { x: x + dx * 0.9, z: z + dz * 0.9 };
+  }
+  return doorOf(h);
+}
 /** houses with a fire lit inside (the stocking and chimney houses): heard muffled through the wall up close */
 const hearths: { x: number; z: number }[] = [];
 {
@@ -172,8 +181,8 @@ const hearths: { x: number; z: number }[] = [];
   d = doorOf(hs[2]); addSpot('wrap', d.x, d.z);
   d = doorOf(hs[3]); addSpot('list', d.x, d.z);
   d = doorOf(hs[4]); addSpot('stocking', d.x, d.z);
-  const ch = hs[5].chimney; addSpot('chimney', ch.x + 0.9, ch.z, floorAt(town, ch.x + 0.9, ch.z));
-  const ch2 = hs[6].chimney; addSpot('chimney', ch2.x + 0.9, ch2.z, floorAt(town, ch2.x + 0.9, ch2.z));
+  // the chimney jobs: on the snow by the wall under the chimney (no one climbs roofs)
+  for (const h of [hs[5], hs[6]]) { const g = underChimney(h); addSpot('chimney', g.x, g.z); }
   addSpot('sleigh', LINES[1] + 2, 10); addSpot('sleigh', -50, LINES[2] - 2);
   addSpot('reindeer', LINES[2] - 2, -40); addSpot('reindeer', -45, LINES[1] + 2);
   const p = town.plaza; addSpot('tree', p.x + p.r + 1.2, p.z);
@@ -334,6 +343,8 @@ const BOTS = 20;
 const bodies: Body[] = [];
 const input = new Input(canvas);
 const player = new Player(town);
+// no climbing onto roofs and walls, and a jump about as high as a bot's hop: nothing a player can do that a bot never does
+player.climb = false; player.jumpV = 6.8;
 let realSlot = 0;
 let T = 0, meter = 0, outcome: '' | 'caught' | 'win' | 'timeout' | 'fled' = '';
 interface Ev { kind: string; x: number; y: number; z: number; loud: number; src: number }
@@ -765,7 +776,15 @@ const endEl = $('end'), againBtn = endEl.querySelector('button')!;
 againBtn.innerHTML = `${W.btn.again}<kbd>R</kbd>`;
 againBtn.addEventListener('click', () => again());
 /** again: alone, a new round; online, back into a new hunt room */
-function again() { leaveNet(); startOnline(); }
+async function again() {
+  const n = net;
+  if (n?.code) { // a friends' room: the same room again, the same people say hello
+    try { await n.again(); const h = await n.hello(W.reveal); if (net !== n) return; lobbyStartAt = h.startAt; isHost = h.host === n.account; enterLobby(); return; }
+    catch { /* gone: back to the start card */ }
+    leaveNet(); toMenu(); return;
+  }
+  leaveNet(); startOnline();
+}
 /** the end card: banner words, the picture of how it ended, one line */
 function showEnd() {
   const E = myRole === 'kid' ? W.endKid : W.end;
@@ -783,6 +802,8 @@ input.button($('tJump'), 'jump', 'jumpHeld');
 }
 addEventListener('keydown', (e) => {
   keys.add(e.code); audio();
+  // Tab locks or frees the mouse, in the gathering and in a round (not in a mission window or on the end card)
+  if (e.code === 'Tab' && !e.repeat && phase !== 'menu' && !mg.isOpen && !outcome) { if (document.pointerLockElement) input.unlock(); else input.lock(); }
   if (phase !== 'play') return;
   if (e.code === 'KeyE' && !e.repeat && !outcome && myRole === 'santa') openMission();
   if ((e.code === 'KeyF') && !e.repeat) kidThrow();
@@ -794,7 +815,7 @@ addEventListener('keydown', (e) => {
   if (mg.isOpen && e.code !== 'Escape') keys.delete(e.code); // the window owns the keys
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-canvas.addEventListener('click', (e) => { audio(); if (phase !== 'play' || mg.isOpen) return;
+canvas.addEventListener('click', (e) => { audio(); if (phase === 'lobby') { input.lock(); return; } if (phase !== 'play' || mg.isOpen) return;
   if (myRole === 'kid' && input.touch) { const p = pickAt(e.clientX, e.clientY); if (p >= 0) { aimSlot = p; kidThrow(); } } // a tap on a santa throws at it
   else if (myRole === 'kid' && document.pointerLockElement) kidThrow(); else input.lock(); });
 
@@ -908,7 +929,9 @@ function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
     roofSpot = spots.find((s) => s.y > 0.5 && openTask(s) && Math.hypot(s.x - me.x, s.z - me.z) < 5 && me.y < s.y - 0.5);
     if (tipOn && (tipOn.done() || (tipOn.sec && (tipT += dt) > tipOn.sec))) { seenTips.add(tipOn.id); localStorage.setItem('hunt-tips', JSON.stringify([...seenTips])); tipOn = null; }
     const first = TIPS[0]; if (tipOn !== first && !seenTips.has(first.id) && first.show()) { tipOn = first; tipT = 0; }
-    if (!tipOn) { tipOn = TIPS.find((t) => !seenTips.has(t.id) && t.show() && !t.done()) ?? null; tipT = 0; }
+    const lobbyTip = (t: Tip) => phase !== 'lobby' || t.id === 'move'; // in the gathering only walking: no jobs there yet
+    if (tipOn && !lobbyTip(tipOn)) tipOn = null;
+    if (!tipOn) { tipOn = TIPS.find((t) => lobbyTip(t) && !seenTips.has(t.id) && t.show() && !t.done()) ?? null; tipT = 0; }
     if (tipOn) { icon = tipOn.icon ?? ''; html = tipOn.text(); }
   }
   const key = icon + '|' + html; if (key === coachHtml) return; coachHtml = key; // touch the DOM only on change
@@ -963,18 +986,36 @@ function hudShow(left: number) {
 // ------------------------------------------------------------------ start: alone or together
 const startEl = $('start'), lobbyEl = $('lobby'), roleEl = $('role');
 { const [main, sub] = W.title.split(/:\s*/); const h = startEl.querySelector('h1')!; h.textContent = main; if (sub) { const sp = document.createElement('small'); sp.textContent = sub; h.append(sp); } }
-{ const b = $('bPlay'); b.querySelector('b')!.textContent = W.menu.play; b.querySelector('small')!.textContent = W.menu.playSub; }
+for (const [id, t, sub] of [['bPlay', W.menu.play, W.menu.playSub], ['bFriend', W.menu.friend, W.menu.friendSub]] as const) { const b = $(id); b.querySelector('b')!.textContent = t; b.querySelector('small')!.textContent = sub; }
 $('bPlay').addEventListener('click', () => { audio(); startOnline(); });
+// friends: make a room (and get its code), or type a friend's code
+const friendEl = startEl.querySelector('.friend') as HTMLElement, codeIn = $('code') as HTMLInputElement, friendMsg = friendEl.querySelector('.msg') as HTMLElement;
+(friendEl.querySelector('.make') as HTMLElement).textContent = W.menu.make; (friendEl.querySelector('.go') as HTMLElement).textContent = W.menu.join;
+(friendEl.querySelector('.back') as HTMLElement).textContent = W.menu.back; codeIn.placeholder = W.menu.codeHint;
+$('bFriend').addEventListener('click', () => { audio(); startEl.classList.add('friends'); friendMsg.textContent = ''; });
+friendEl.querySelector('.back')!.addEventListener('click', () => startEl.classList.remove('friends'));
+friendEl.querySelector('.make')!.addEventListener('click', () => startOnline({ make: true }));
+const joinCode = () => { const c = codeIn.value.trim().toUpperCase(); if (c.length === 4) startOnline({ code: c }); else { friendMsg.textContent = W.menu.noRoom; codeIn.focus(); } };
+friendEl.querySelector('.go')!.addEventListener('click', joinCode);
+codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); friendMsg.textContent = ''; });
+codeIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') joinCode(); });
 lobbyEl.querySelector('.t1')!.textContent = W.lobby.title; (lobbyEl.querySelector('.alone') as HTMLElement).textContent = W.lobby.alone;
-const nowBtn = lobbyEl.querySelector('button')!; nowBtn.textContent = W.lobby.now;
-nowBtn.addEventListener('click', () => { if (isHost && phase === 'lobby') lobbyStartAt = Date.now(); });
+const leaveBtn = lobbyEl.querySelector('.leave') as HTMLElement; leaveBtn.textContent = W.lobby.leave;
+leaveBtn.addEventListener('click', () => { input.unlock(); leaveNet(); toMenu(); });
+const nowBtn = lobbyEl.querySelector('.now') as HTMLElement, copyBtn = lobbyEl.querySelector('.copy') as HTMLElement;
+let startNow = false; // the host pressed start
+nowBtn.addEventListener('click', () => { if (isHost && phase === 'lobby') startNow = true; });
+copyBtn.addEventListener('click', () => {
+  const c = net?.code; if (!c) return;
+  navigator.clipboard?.writeText(c).then(() => { copyBtn.textContent = W.lobby.copied; setTimeout(() => { copyBtn.textContent = W.lobby.copy; }, 1500); }).catch(() => { /* the code is on screen */ });
+});
 let lobbyNames = 1, lobbyStartAt = 0, lobbyKey = '', roleT = 0;
 /** in the gathering: which body each other waiting person walks (mine is 0) */
 const lobbySlot = new Map<string, number>(); const LOBBY_MAX = 8;
 function toMenu() {
   phase = 'menu'; mg.close(); document.body.classList.add('menu'); document.body.classList.remove('kid', 'ended', 'frozen', 'lobby');
-  startEl.classList.add('show'); lobbyEl.classList.remove('show'); roleEl.classList.remove('show'); endEl.classList.remove('show');
-  $('tasks').innerHTML = ''; ($('bPlay') as HTMLButtonElement).disabled = false;
+  startEl.classList.add('show'); lobbyEl.classList.remove('show'); $('lockTip').classList.remove('show'); lockKey = ''; roleEl.classList.remove('show'); endEl.classList.remove('show');
+  $('tasks').innerHTML = ''; setStartBusy(false);
 }
 function leaveNet() {
   net?.close(); net = null; isHost = true; roles = null; accOfSlot.clear(); accOfKid.clear(); mates = []; starting = false; myKid = -1; lobbySlot.clear();
@@ -990,27 +1031,31 @@ function begin() {
   $('tAct').textContent = myRole === 'kid' ? W.kid.throw : W.btn.act; $('tWhistle').textContent = W.kid.whistle;
   coachHtml = ''; tipOn = null; reset();
 }
-/** start: into a gathering room, walking the town while others join; no server: straight into a round alone */
-async function startOnline() {
-  const btn = $('bPlay') as HTMLButtonElement; btn.disabled = true;
-  const n = await joinHunt();
-  if (!n) { startSolo(); return; }
+function setStartBusy(on: boolean) { for (const b of startEl.querySelectorAll('button')) (b as HTMLButtonElement).disabled = on; }
+/** start: into a gathering room, walking the town while others join; quick play with no server: a round alone.
+ * A friends' room: make one (its code to share) or join one by code */
+async function startOnline(how: Join = { quick: true }) {
+  setStartBusy(true); friendMsg.textContent = '';
+  const n = await joinHunt(how); setStartBusy(false);
+  if (n === 'nope') { friendMsg.textContent = W.menu.noRoom; return; }
+  if (!n) { if ('quick' in how) startSolo(); else friendMsg.textContent = W.menu.offline; return; }
   net = n; isHost = false; starting = false;
   n.on('st', (m: any) => { if (phase === 'lobby') onLobbySt(m); else onSt(m); }); n.on('snap', onSnap);
   n.on('act', (m: any) => { if (isHost && phase === 'play' && m?.a !== n.account) hostAct(m.a, m); });
   n.on('go', () => { if (net === n && phase === 'lobby' && !starting) { starting = true; n.role().then(goRole).catch(() => { startSolo(); }); } });
   n.on('host', (m: any) => { if (net !== n) return; const me = m?.host === n.account; if (phase !== 'play') { isHost = me; return; } if (me && !isHost) becomeHost(); else if (!me) isHost = false; });
   n.on('left', (m: any) => { if (net !== n) return; if (phase === 'lobby') lobbyGone(m?.a); else if (isHost && phase === 'play') personLeft(m?.a); });
-  n.onRoom((r) => { if (net !== n || phase === 'play') return; lobbyNames = Math.max(1, Object.keys(r.names).length); lobbyStartAt = r.startAt; isHost = r.host === n.account;
+  // room news in the gathering, and on the end card too (a friends' room fills again while people read it)
+  n.onRoom((r) => { if (net !== n || (phase === 'play' && !outcome)) return; lobbyNames = Math.max(1, Object.keys(r.names).length); lobbyStartAt = r.startAt; isHost = r.host === n.account;
     for (const a of [...lobbySlot.keys()]) if (!(a in r.names)) lobbyGone(a); });
   try {
     const h = await n.hello(W.reveal); lobbyStartAt = h.startAt; isHost = h.host === n.account;
-  } catch { if (net === n) startSolo(); return; }
+  } catch { if (net !== n) return; if (n.code) { leaveNet(); friendMsg.textContent = W.menu.noRoom; } else startSolo(); return; }
   enterLobby();
 }
 /** the gathering: my santa walks the town near the tree; the other waiting people show up as they move */
 function enterLobby() {
-  phase = 'lobby'; lobbyKey = ''; mg.close(); endEl.classList.remove('show'); roleEl.classList.remove('show'); startEl.classList.remove('show'); lobbyEl.classList.add('show');
+  phase = 'lobby'; lobbyKey = ''; starting = false; startNow = false; mg.close(); startEl.classList.remove('friends'); endEl.classList.remove('show'); roleEl.classList.remove('show'); startEl.classList.remove('show'); lobbyEl.classList.add('show');
   document.body.classList.remove('ended', 'kid', 'menu'); document.body.classList.add('lobby');
   myRole = 'santa'; nBodies = LOBBY_MAX; nKids = 0; realSlot = 0; myKid = -1; roles = null; accOfSlot.clear(); accOfKid.clear(); mates = []; lobbySlot.clear();
   reset(); tasks = []; taskDone.clear(); $('tasks').innerHTML = '';
@@ -1034,12 +1079,30 @@ function lobbyGone(acc: string) { const slot = lobbySlot.get(acc); if (slot === 
 /** a frame of the gathering: walk, ease the others, send my pose */
 /** keep the camera out of walls and roofs: walk from the head towards where the camera wants to be and stop short of
  * the first solid thing (otherwise the screen goes black inside a house) */
-function camClear(hx: number, hy: number, hz: number) {
-  const dx = camPos.x - hx, dy = camPos.y - hy, dz = camPos.z - hz, n = 24; let ok = 0;
-  for (let i = 1; i <= n; i++) { const k = i / n, x = hx + dx * k, y = hy + dy * k, z = hz + dz * k;
+/** how far (0..1) from the head towards (dx, dy, dz) the way is clear */
+function camRay(hx: number, hy: number, hz: number, dx: number, dy: number, dz: number) {
+  let ok = 0;
+  for (let i = 1; i <= 24; i++) { const k = i / 24, x = hx + dx * k, y = hy + dy * k, z = hz + dz * k;
     if (filled(town, x, z, y - 0.25, y + 0.25) || y < floorAt(town, x, z) + 0.25) break; ok = k; }
-  const k = Math.max(0, ok - 0.6 / Math.max(0.6, Math.hypot(dx, dy, dz))); camPos.set(hx + dx * k, hy + dy * k, hz + dz * k);
-  if (k < ok) cam.position.copy(camPos); // pulled in: no easing through the wall
+  return Math.max(0, ok - 0.6 / Math.max(0.6, Math.hypot(dx, dy, dz)));
+}
+let camRaised = false;
+function camClear(hx: number, hy: number, hz: number) {
+  camRaised = false; let dx = camPos.x - hx, dy = camPos.y - hy, dz = camPos.z - hz;
+  let k = camRay(hx, hy, hz, dx, dy, dz);
+  if (k * Math.hypot(dx, dy, dz) < 2.6) { // a wall right behind: look down from above the head instead of from inside the hat
+    const ux = dx * 0.35, uy = Math.max(dy, 0) + 2.6, uz = dz * 0.35, ku = camRay(hx, hy, hz, ux, uy, uz);
+    if (ku * Math.hypot(ux, uy, uz) > k * Math.hypot(dx, dy, dz)) { dx = ux; dy = uy; dz = uz; k = ku; camRaised = true; }
+  }
+  camPos.set(hx + dx * k, hy + dy * k, hz + dz * k);
+  if (k < 0.999) cam.position.lerp(camPos, 0.5); // pulled in: no slow easing through the wall
+}
+/** the small mouse-lock hint in the corner: mouse and keyboard only, not over a mission window or the end card */
+let lockKey = '';
+function lockHint() {
+  const locked = !!document.pointerLockElement, on = !input.touch && !mg.isOpen && !outcome, key = `${on}|${locked}`;
+  if (key === lockKey) return; lockKey = key; const el = $('lockTip');
+  el.classList.toggle('show', on); el.innerHTML = locked ? W.lockOff(KEY) : W.lockOn(KEY);
 }
 function lobbyWalk(dt: number, pr: Set<string>, me: Body | null) {
   if (Math.abs(input.mx) + Math.abs(input.my) > 0) moved += dt;
@@ -1056,11 +1119,18 @@ let lobbySentAt = 0;
 /** the gathering banner: how many are here and the seconds left; the host starts the round when time is up (or the room
  * is full). Nobody came: a round alone */
 function lobbyTick() {
-  const left = Math.max(0, Math.ceil((lobbyStartAt - Date.now()) / 1000)), key = `${lobbyNames}|${left}|${isHost}`;
+  const code = net?.code ?? '', left = code ? 99 : Math.max(0, Math.ceil((lobbyStartAt - Date.now()) / 1000)), key = `${lobbyNames}|${left}|${isHost}|${code}`;
   if (key !== lobbyKey) { lobbyKey = key;
-    (lobbyEl.querySelector('.n') as HTMLElement).textContent = W.lobby.count(lobbyNames); (lobbyEl.querySelector('.t') as HTMLElement).textContent = W.lobby.sec(left);
-    lobbyEl.classList.toggle('solo', lobbyNames <= 1); lobbyEl.classList.toggle('host', isHost); }
-  if (isHost && net && !starting && (left <= 0 || lobbyNames >= LOBBY_MAX)) {
+    lobbyEl.querySelector('.t1')!.textContent = code ? W.lobby.friendTitle : W.lobby.title;
+    (lobbyEl.querySelector('.n') as HTMLElement).textContent = W.lobby.count(lobbyNames);
+    (lobbyEl.querySelector('.t') as HTMLElement).textContent = code ? W.lobby.code(code) : W.lobby.sec(left);
+    (lobbyEl.querySelector('.alone') as HTMLElement).textContent = !code ? W.lobby.alone : lobbyNames <= 1 ? W.lobby.tell : isHost ? W.lobby.tell : W.lobby.waitHost;
+    nowBtn.textContent = code ? W.lobby.start : W.lobby.now; copyBtn.textContent = W.lobby.copy;
+    lobbyEl.classList.toggle('friends', !!code); lobbyEl.classList.toggle('solo', lobbyNames <= 1);
+    lobbyEl.classList.toggle('host', isHost && (!code || lobbyNames >= 2)); } // a friends' room starts with two or more
+  // quick play starts when time is up or the room is full; a friends' room when the host says (two or more)
+  if (code && lobbyNames <= 1) startNow = false;
+  if (isHost && net && !starting && (startNow || (!code && (left <= 0 || lobbyNames >= LOBBY_MAX)))) {
     if (lobbyNames <= 1) { startSolo(); return; }
     starting = true; const n = net;
     n.start().then((all) => { if (net !== n) return; const me = n.account; goRole({ role: me in all.santa ? 'santa' : 'kid', slot: me in all.santa ? all.santa[me] : all.kid[me] ?? 0, mates: Object.values(all.santa).filter((v) => v !== all.santa[me]), bodies: all.bodies, kids: all.kids, all }); })
@@ -1099,6 +1169,7 @@ function frame(now: number) {
     tree.update(dt, now / 1000, cam); sky.update(now / 1000, cam); view.update(now / 1000, cam); renderer.render(scene, cam); return;
   }
   if (roleT > 0 && (roleT -= dt) <= 0) roleEl.classList.remove('show');
+  lockHint();
   const me = bodies[realSlot] ?? null, myK = kids[myKid] ?? null;
   if (phase === 'lobby') { lobbyTick(); if (phase === 'lobby') lobbyWalk(dt, pr, me); }
   else if (!outcome) {
@@ -1185,7 +1256,8 @@ function frame(now: number) {
   const fx = Math.sin(input.yaw), fz = Math.cos(input.yaw);
   camPos.set(av.x - fx * 6 * Math.cos(input.pitch), av.y + 2.2 - Math.sin(input.pitch) * 6, av.z - fz * 6 * Math.cos(input.pitch));
   camClear(av.x, av.y + 1.6, av.z);
-  cam.position.lerp(camPos, 1 - Math.exp(-dt * 12)); cam.rotation.set(input.pitch, input.yaw + Math.PI, 0);
+  cam.position.lerp(camPos, 1 - Math.exp(-dt * 12));
+  if (camRaised) cam.lookAt(av.x + fx * 1.5, av.y + 0.6, av.z + fz * 1.5); else cam.rotation.set(input.pitch, input.yaw + Math.PI, 0);
   townBells();
   if (ac) { const l = ac.listener; l.positionX.value = cam.position.x; l.positionY.value = cam.position.y; l.positionZ.value = cam.position.z; l.forwardX.value = fx; l.forwardY.value = 0; l.forwardZ.value = fz; }
   sky.update(T, cam); view.update(T, cam);

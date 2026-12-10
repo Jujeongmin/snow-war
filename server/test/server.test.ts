@@ -177,6 +177,26 @@ describe('Town', () => {
 });
 
 describe('Hunt', () => {
+  test('friends rooms: a code to share, never in quick play, no timer, again after a round', async (server) => {
+    server.connect({ account: 'f1' });
+    const id = await server.huntFriendNew();
+    expect(/^huntf[a-z0-9]{4}$/.test(id)).toBe(true);
+    await server.simulateJoin(id, 'f1'); server.connect({ account: 'f1', roomId: id });
+    const h = await server.huntHello('Fi');
+    expect(h.startAt).toBe(0);
+    server.connect({ account: 'q' });
+    expect(await server.huntRoom() === id).toBe(false);
+    expect(await server.huntFriendFind(id.slice(5).toUpperCase())).toBe(id);
+    let bad = 0; try { await server.huntFriendFind('zzzz'); } catch (e) { bad++; }
+    expect(bad).toBe(1);
+    await server.simulateJoin(id, 'f2'); server.connect({ account: 'f2', roomId: id }); await server.huntHello('Fo');
+    server.connect({ account: 'f1', roomId: id }); await server.huntStart();
+    let late = 0; try { server.connect({ account: 'f2', roomId: id }); await server.huntHello('Fo'); } catch (e) { late++; }
+    expect(late).toBe(1);
+    await server.huntAgain();
+    const again = await server.huntHello('Fo');
+    expect(again.started).toBe(false);
+  });
   test('hunt rooms gather people and stay out of quick match', async (server) => {
     server.connect({ account: 'x' });
     const id = await server.huntRoom();

@@ -50,9 +50,9 @@ interface Words {
   /** the mission window's close button, read aloud only */
   close: string;
   /** the first card: play alone (with AI kids) or with people online */
-  menu: { play: string; playSub: string };
+  menu: { play: string; playSub: string; friend: string; friendSub: string; make: string; join: string; codeHint: string; back: string; noRoom: string; offline: string };
   /** waiting for people: how many are here, seconds to the start */
-  lobby: { title: string; count: (n: number) => string; sec: (s: number) => string; now: string; alone: string };
+  lobby: { title: string; count: (n: number) => string; sec: (s: number) => string; leave: string; now: string; alone: string; friendTitle: string; code: (c: string) => string; tell: string; waitHost: string; start: string; copy: string; copied: string };
   /** the role card at the start of an online round: [title, line] */
   role: { santa: [string, string]; santaTeam: (n: number) => string; kid: [string, string] };
   /** a kid's buttons, its panel and its first tips */
@@ -64,6 +64,8 @@ interface Words {
   endKid: { win: [string, string]; caught: (sec: number) => [string, string]; timeout: [string, string] }; fled: [string, string];
   /** over the real santas when the round ends, and over a fellow santa during it */
   reveal: string; mate: string;
+  /** the mouse lock hint (desktop): K is a key cap */
+  lockOn: (k: K) => string; lockOff: (k: K) => string;
 }
 
 const ko: Words = {
@@ -93,8 +95,8 @@ const ko: Words = {
   end: { win: ['산타 승리!', '별을 달았어요. 아무도 진짜 산타를 몰랐어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타가 들켰어요.`], timeout: ['꼬마 승리!', '시간이 다 됐어요. 선물을 다 못 돌렸어요.'] },
   click: '클릭',
   close: '닫기',
-  menu: { play: '시작하기', playSub: '마을을 돌아다니며 같이 할 사람을 기다려요' },
-  lobby: { title: '같이 할 사람 찾는 중', count: (n) => `${n}명`, sec: (s) => `${s}초`, now: '지금 시작', alone: '아무도 안 오면 혼자 시작해요' },
+  menu: { play: '시작하기', playSub: '마을을 돌아다니며 같이 할 사람을 기다려요', friend: '친구랑 하기', friendSub: '방 코드로 친구와 같이 해요', make: '방 만들기', join: '들어가기', codeHint: '코드 4자리', back: '뒤로', noRoom: '그 코드의 방을 찾을 수 없어요.', offline: '지금은 연결할 수 없어요. 잠시 뒤에 다시 해 주세요.' },
+  lobby: { title: '같이 할 사람 찾는 중', count: (n) => `${n}명`, sec: (s) => `${s}초`, leave: '나가기', now: '지금 시작', alone: '아무도 안 오면 혼자 시작해요', friendTitle: '친구 방', code: (c) => `코드 ${c}`, tell: '친구에게 코드를 알려 주세요', waitHost: '방장이 시작하면 시작해요', start: '시작', copy: '복사', copied: '복사됨' },
   role: { santa: ['당신은 진짜 산타!', '봇 산타들 사이에 숨어 선물 임무를 해요. 꼬마들에게 들키면 안 돼요.'], santaTeam: (n) => `진짜 산타는 ${n}명. 동료 머리 위에 표시가 보여요.`, kid: ['당신은 꼬마!', '산타들 속에 진짜 산타가 숨어 있어요. 소리를 듣고 찾아 눈덩이를 던져요.'] },
   kid: { throw: '던지기', whistle: '호루라기', balls: '눈덩이', ready: '호루라기 준비', wait: (s) => `호루라기 ${s}초`, pile: '눈더미에서 눈덩이를 채워요', stunned: '봇을 맞혔어요! 잠깐 멍해요',
     tipGoal: '수상한 소리를 내는 산타를 찾아요. 진짜 산타를 맞히면 이겨요.',
@@ -103,7 +105,7 @@ const ko: Words = {
   jail: { in: '잡혔어요! 눈사람 감옥에서 동료를 기다려요.', free: (a) => `감옥 옆에서 ${a} 꾹 눌러 동료를 꺼내요.`, freeing: '동료를 꺼내는 중…' },
   endKid: { win: ['산타 승리!', '별이 달렸어요. 진짜 산타를 끝내 못 찾았어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타를 찾았어요!`], timeout: ['꼬마 승리!', '시간 끝! 산타가 선물을 다 못 돌렸어요.'] },
   fled: ['꼬마 승리!', '진짜 산타가 모두 떠났어요.'],
-  reveal: '진짜 산타', mate: '동료',
+  reveal: '진짜 산타', mate: '동료', lockOn: (k) => `${k('클릭')}/${k('Tab')} 마우스 잠그기`, lockOff: (k) => `${k('Tab')} 마우스 풀기`,
 };
 
 const en: Words = {
@@ -133,8 +135,8 @@ const en: Words = {
   end: { win: ['Santa Wins!', 'The star is up. Nobody spotted the real Santa.'], caught: (s) => ['Kids Win!', `The real Santa was spotted after ${s} s.`], timeout: ['Kids Win!', "Time's up. Not every present went out."] },
   click: 'Click',
   close: 'Close',
-  menu: { play: 'Start', playSub: 'Walk around town while others join' },
-  lobby: { title: 'Finding players', count: (n) => `${n} here`, sec: (s) => `${s}s`, now: 'Start now', alone: "If nobody comes, you'll play alone" },
+  menu: { play: 'Start', playSub: 'Walk around town while others join', friend: 'Play with Friends', friendSub: 'Share a room code with friends', make: 'Make a Room', join: 'Join', codeHint: '4-letter code', back: 'Back', noRoom: 'No room with that code.', offline: "Can't connect right now. Try again soon." },
+  lobby: { title: 'Finding players', count: (n) => `${n} here`, sec: (s) => `${s}s`, leave: 'Leave', now: 'Start now', alone: "If nobody comes, you'll play alone", friendTitle: 'Friends room', code: (c) => `Code ${c}`, tell: 'Tell your friends the code', waitHost: 'Starts when the host is ready', start: 'Start', copy: 'Copy', copied: 'Copied' },
   role: { santa: ["You're the real Santa!", 'Hide among the bot Santas and do the present jobs. Don\'t let the kids find you.'], santaTeam: (n) => `${n} real Santas. A mark shows over your teammates.`, kid: ["You're a kid!", 'The real Santa is hiding among the Santas. Listen, find them and throw a snowball.'] },
   kid: { throw: 'Throw', whistle: 'Whistle', balls: 'Snowballs', ready: 'Whistle ready', wait: (s) => `Whistle ${s}s`, pile: 'Refill at the snow pile', stunned: 'That was a bot! Dazed for a bit',
     tipGoal: 'Find the Santa making the odd sounds. Hit the real one to win.',
@@ -143,7 +145,7 @@ const en: Words = {
   jail: { in: 'Caught! Wait in the snowman jail for a teammate.', free: (a) => `Hold ${a} by the jail to free your teammates.`, freeing: 'Freeing your teammates…' },
   endKid: { win: ['Santa Wins!', 'The star went up. You never found the real Santa.'], caught: (s) => ['Kids Win!', `You found the real Santa in ${s} s!`], timeout: ['Kids Win!', "Time's up! Santa didn't get the presents out."] },
   fled: ['Kids Win!', 'Every real Santa left.'],
-  reveal: 'Real Santa', mate: 'Teammate',
+  reveal: 'Real Santa', mate: 'Teammate', lockOn: (k) => `${k('Click')}/${k('Tab')} lock mouse`, lockOff: (k) => `${k('Tab')} free mouse`,
 };
 
 const ja: Words = {
@@ -173,8 +175,8 @@ const ja: Words = {
   end: { win: ['サンタの勝ち！', '星をかざったよ。だれも本物のサンタに気づかなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタが見つかった。`], timeout: ['子どもの勝ち！', '時間切れ。プレゼントを配りきれなかった。'] },
   click: 'クリック',
   close: '閉じる',
-  menu: { play: 'はじめる', playSub: '町を歩きながら仲間を待とう' },
-  lobby: { title: '仲間をさがしています', count: (n) => `${n}人`, sec: (s) => `${s}秒`, now: '今すぐ開始', alone: 'だれも来なければひとりで始まるよ' },
+  menu: { play: 'はじめる', playSub: '町を歩きながら仲間を待とう', friend: '友だちと遊ぶ', friendSub: 'ルームコードで友だちと遊ぼう', make: 'ルームを作る', join: '入る', codeHint: '4文字のコード', back: 'もどる', noRoom: 'そのコードのルームが見つかりません。', offline: '今はつながりません。少しあとでもう一度どうぞ。' },
+  lobby: { title: '仲間をさがしています', count: (n) => `${n}人`, sec: (s) => `${s}秒`, leave: 'ぬける', now: '今すぐ開始', alone: 'だれも来なければひとりで始まるよ', friendTitle: '友だちルーム', code: (c) => `コード ${c}`, tell: '友だちにコードを教えよう', waitHost: 'ホストが始めたらスタート', start: 'スタート', copy: 'コピー', copied: 'コピーした' },
   role: { santa: ['あなたは本物のサンタ！', 'ボットのサンタにまぎれてお仕事しよう。子どもに見つかっちゃだめ。'], santaTeam: (n) => `本物のサンタは${n}人。仲間の頭の上に印が見えるよ。`, kid: ['あなたは子ども！', 'サンタの中に本物がかくれているよ。音を聞いて見つけ、雪玉を投げよう。'] },
   kid: { throw: '投げる', whistle: '笛', balls: '雪玉', ready: '笛OK', wait: (s) => `笛 ${s}秒`, pile: '雪の山で雪玉を補充しよう', stunned: 'ボットだった！ちょっとぼんやり',
     tipGoal: 'あやしい音を出すサンタをさがそう。本物に当てたら勝ち。',
@@ -183,7 +185,7 @@ const ja: Words = {
   jail: { in: 'つかまった！雪だるまの牢屋で仲間を待とう。', free: (a) => `牢屋のそばで${a}長押しして仲間を出そう。`, freeing: '仲間を出しています…' },
   endKid: { win: ['サンタの勝ち！', '星がかざられた。本物のサンタは見つからなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタを見つけた！`], timeout: ['子どもの勝ち！', '時間切れ！サンタはプレゼントを配りきれなかった。'] },
   fled: ['子どもの勝ち！', '本物のサンタがみんな帰っちゃった。'],
-  reveal: '本物のサンタ', mate: '仲間',
+  reveal: '本物のサンタ', mate: '仲間', lockOn: (k) => `${k('クリック')}/${k('Tab')} マウスを固定`, lockOff: (k) => `${k('Tab')} マウスを解除`,
 };
 
 export const T: Words = { ko, en, ja }[LANG];
@@ -194,7 +196,7 @@ export function applyLang() {
   document.documentElement.lang = LANG; document.title = T.title; document.documentElement.style.setProperty('--font', FONT); document.documentElement.style.setProperty('--font-read', FONT_READ);
   // fetch the face's pieces now (it is split by unicode range): a canvas that draws before they arrive, or a line shown
   // the moment a round ends, would otherwise come out blank or in the system face
-  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.tasks, T.starTask, ...Object.values(T.mission), T.menu.play, T.menu.playSub, T.lobby.title, T.lobby.now, T.lobby.alone, T.lobby.count(8), T.lobby.sec(20), T.kid.throw, T.kid.whistle, T.reveal, T.mate, '0123456789'].join('');
+  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.tasks, T.starTask, ...Object.values(T.mission), T.menu.play, T.menu.playSub, T.menu.friend, T.menu.friendSub, T.menu.make, T.menu.join, T.menu.codeHint, T.menu.back, T.lobby.title, T.lobby.leave, T.lockOn((x) => x), T.lockOff((x) => x), T.lobby.now, T.lobby.alone, T.lobby.friendTitle, T.lobby.code('ABCDEFGHJKMNPQRSTUVWXYZ'), T.lobby.tell, T.lobby.waitHost, T.lobby.start, T.lobby.copy, T.lobby.copied, T.lobby.count(8), T.lobby.sec(20), T.kid.throw, T.kid.whistle, T.reveal, T.mate, '0123456789'].join('');
   document.fonts?.load(`700 20px ${FACE[LANG]}`, words).catch(() => {});
   document.fonts?.load(`16px ${READ[LANG]}`, words).catch(() => {});
 }
