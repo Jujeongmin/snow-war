@@ -91,6 +91,9 @@ function townIn(): string {
 //   global state:     { hl_<roomId>: { open, at } } (the hunt lobby), { hr_<roomId>: Roles }
 //   messages:         'go' (the round starts), 'host' (new host), 'left' (someone left mid-round)
 export const HUNT_MAX = 8, HUNT_WAIT_MS = 20000, HUNT_BOTS = 20;
+/** a late joiner in quick play gets at least this long before the start; a room this far past its start time with
+ * nobody starting it is dead and not matched */
+export const HUNT_JOIN_MS = 8000, HUNT_DEAD_MS = 5000;
 export const isHunt = (roomId: string) => /^hunt[a-z0-9]+$/.test(roomId);
 /** a friends' room: "huntf" + a 4-letter code people type in; never picked by quick play, no timer (the host starts) */
 export const isFriendRoom = (roomId: string) => /^huntf[a-z0-9]{4}$/.test(roomId);
@@ -237,8 +240,9 @@ export class Server {
     if (isTown(roomId)) return;
     if (isHunt(roomId)) {
       const friends = isFriendRoom(roomId);
-      await $room.updateRoomState({ host: null, names: {}, open: true, started: false, startAt: friends ? 0 : Date.now() + HUNT_WAIT_MS });
-      await $global.updateGlobalState({ [hlKey(roomId)]: { open: !friends, at: Date.now() } });
+      const startAt = friends ? 0 : Date.now() + HUNT_WAIT_MS;
+      await $room.updateRoomState({ host: null, names: {}, open: true, started: false, startAt });
+      await $global.updateGlobalState({ [hlKey(roomId)]: { open: !friends, at: Date.now(), startAt } });
       return;
     }
     await $room.updateRoomState({ host: null, seats: {}, open: true, createdAt: Date.now() });
@@ -264,7 +268,11 @@ export class Server {
     const ids = (await $global.getAllRoomIds()).filter((id) => isHunt(id) && !isFriendRoom(id));
     if (ids.length) {
       const g: any = await $global.getGlobalState(ids.map(hlKey));
-      for (const id of ids) { const l = g[hlKey(id)]; if (l?.open && (await $global.countRoomUsers(id)) < HUNT_MAX) return id; }
+      for (const id of ids) {
+        const l = g[hlKey(id)];
+        if (!l?.open || (typeof l.startAt === 'number' && Date.now() > l.startAt + HUNT_DEAD_MS)) continue; // over, or dead
+        if ((await $global.countRoomUsers(id)) < HUNT_MAX) return id;
+      }
     }
     return 'huntq' + Math.random().toString(36).slice(2, 10);
   }
@@ -303,8 +311,14 @@ export class Server {
       const s: any = await $room.getRoomState(), users: string[] = s.$users ?? [];
       if (s.started) throw new Error('Already started.');
       const host = s.host && users.includes(s.host) ? s.host : $sender.account;
-      await $room.updateRoomState({ names: { ...(s.names ?? {}), [$sender.account]: nick }, host });
-      return { host, startAt: typeof s.startAt === 'number' ? s.startAt : Date.now(), started: !!s.started };
+      let startAt = typeof s.startAt === 'number' ? s.startAt : Date.now();
+      const fresh = !(s.names ?? {})[$sender.account];
+      if (fresh && startAt > 0 && startAt < Date.now() + HUNT_JOIN_MS) { // quick play, late: a few seconds for everyone
+        startAt = Date.now() + HUNT_JOIN_MS;
+        await $global.updateGlobalState({ [hlKey(roomId)]: { open: true, at: Date.now(), startAt } });
+      }
+      await $room.updateRoomState({ names: { ...(s.names ?? {}), [$sender.account]: nick }, host, startAt });
+      return { host, startAt, started: !!s.started };
     });
   }
   /** the host starts the round (once): the room closes and the roles are dealt. Returns every role (host only) */

@@ -211,6 +211,24 @@ describe('Hunt', () => {
     expect((await server.findMatch()).startsWith('hunt')).toBe(false);
   });
 
+  test('a late joiner gets a few seconds to look around; a room whose time ran out long ago is not matched', async (server) => {
+    server.connect({ account: 'x' });
+    const id = await server.huntRoom();
+    await server.simulateJoin(id, 'h1'); server.connect({ account: 'h1', roomId: id });
+    const a = await server.huntHello('Ann');
+    const real = Date.now;
+    try {
+      Date.now = () => real() + 19000; // a second before the start
+      await server.simulateJoin(id, 'h2'); server.connect({ account: 'h2', roomId: id });
+      const b = await server.huntHello('Bo');
+      expect(b.startAt >= Date.now() + 7000).toBe(true);
+      expect(b.startAt > a.startAt).toBe(true);
+      Date.now = () => real() + 60000; // nobody started it: dead
+      server.connect({ account: 'z' });
+      expect(await server.huntRoom() === id).toBe(false);
+    } finally { Date.now = real; }
+  });
+
   test('roles are dealt in secret: one santa in four, each learns only their own', async (server) => {
     const id = 'huntabc';
     for (const a of ['p0', 'p1', 'p2', 'p3', 'p4']) { await server.simulateJoin(id, a); server.connect({ account: a, roomId: id }); await server.huntHello(a); }
