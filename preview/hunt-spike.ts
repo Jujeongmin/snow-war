@@ -256,7 +256,9 @@ function play(kind: string, x: number, y: number, z: number, loud: number, own =
 
 // ------------------------------------------------------------------ bodies
 interface Body { slot: number; real: boolean; x: number; y: number; z: number; yaw: number; speed: number; mesh: THREE.Group; body: THREE.Group; anim: Animator; tag: THREE.Sprite;
-  path: { x: number; z: number }[]; wait: number; fake: { s: Spot; beat: number; st: StepState } | null; off: [number, number]; stepT: number; stuck: number; px: number; pz: number }
+  path: { x: number; z: number }[]; wait: number; fake: { s: Spot; beat: number; st: StepState } | null; off: [number, number]; stepT: number; stuck: number; px: number; pz: number;
+  /** own walking pace, a pause in the middle of a walk, and where the head turns while standing */
+  pace: number; pause: number; look: number }
 const BOTS = 20;
 const bodies: Body[] = [];
 const input = new Input(canvas);
@@ -322,14 +324,14 @@ function freezeScreen() {
 
 function reset() {
   for (const b of bodies) { scene.remove(b.tag); }
-  for (const k of kids) { scene.remove(k.mesh); scene.remove(k.ring); if (k.bubble) scene.remove(k.bubble); }
+  for (const k of kids) { scene.remove(k.mesh); scene.remove(k.ring); k.ring.geometry.dispose(); (k.ring.material as THREE.Material).dispose(); if (k.bubble) scene.remove(k.bubble); } // rings are made per round
   for (const b of balls) scene.remove(b.m);
   bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; freezes.length = 0; myTold = -99; freezeScreen();
   bgmLevel(BGM_VOL); T = 0; meter = 0; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0; $('end').classList.remove('show'); document.body.classList.remove('ended');
   realSlot = Math.floor(rand() * (BOTS + 1));
   for (let s = 0; s <= BOTS; s++) {
     const p = roadPoint(), pl = plushPool[s] ?? (plushPool[s] = plushSanta()), tag = labelSprite('#' + s, '#cfe'); scene.add(tag); pl.anim.reset(); pl.body.position.y = -GROUND_Y * SCALE; pl.body.rotation.set(0, 0, 0);
-    bodies.push({ slot: s, real: s === realSlot, x: p.x, y: 0, z: p.z, yaw: 0, speed: 0, mesh: pl.root, body: pl.body, anim: pl.anim, tag, path: [], wait: R(0, 3), fake: null, off: [R(-2.2, 2.2), R(-2.2, 2.2)], stepT: R(0, 0.6), stuck: 0, px: p.x, pz: p.z });
+    bodies.push({ slot: s, real: s === realSlot, x: p.x, y: 0, z: p.z, yaw: 0, speed: 0, mesh: pl.root, body: pl.body, anim: pl.anim, tag, path: [], wait: R(0, 3), fake: null, off: [R(-2.2, 2.2), R(-2.2, 2.2)], stepT: R(0, 0.6), stuck: 0, px: p.x, pz: p.z, pace: R(1.9, 2.6), pause: 0, look: R(0, Math.PI * 2) });
   }
   const me = bodies[realSlot]; player.place(me.x, me.z, 0);
   for (let i = 0; i < 3; i++) {
@@ -344,11 +346,33 @@ function walkTo(o: { x: number; y: number; z: number; yaw: number; path: { x: nu
   const dx = w.x - o.x, dz = w.z - o.z, d = Math.hypot(dx, dz);
   if (d < 0.6) { o.path.shift(); return sp; }
   let nx = o.x + dx / d * sp * dt, nz = o.z + dz / d * sp * dt;
-  if (blocked(nx, nz, o.y)) { // slide along
+  if (blocked(nx, nz, o.y) && !blocked(o.x, o.z, o.y)) { // slide along (a body already inside something walks straight out)
     const sx = o.x + Math.sign(dx) * sp * dt; const sz = o.z + Math.sign(dz) * sp * dt;
     if (!blocked(sx, o.z, o.y)) { nx = sx; nz = o.z; } else if (!blocked(o.x, sz, o.y)) { nx = o.x; nz = sz; } else { o.stuck += dt; if (o.stuck > 1.5) { o.path.length = 0; o.stuck = 0; } return 0; }
   }
   o.x = nx; o.z = nz; o.y = floorAt(town, nx, nz, o.y + 0.5); o.yaw = Math.atan2(dx, dz); return sp;
+}
+
+/** a straight walk on open ground from here: 4 to 15 m, roughly towards `dir` if given (radians, 0 = +z), never
+ *  through a wall, onto a step up or out of the play area. Null when nothing fits in a few tries */
+function freeLeg(b: Body, dir?: number): { x: number; z: number }[] | null {
+  for (let n = 0; n < 10; n++) {
+    const a = dir === undefined ? R(0, Math.PI * 2) : dir + R(-0.8, 0.8), d = R(4, 18);
+    const tx = b.x + Math.sin(a) * d, tz = b.z + Math.cos(a) * d;
+    if (tx < LO - 5 || tx > HI + 5 || tz < LO - 5 || tz > HI + 5) continue;
+    let ok = true;
+    for (let k = 1, m = Math.ceil(d / 0.5); k <= m && ok; k++) {
+      const x = b.x + (tx - b.x) * k / m, z = b.z + (tz - b.z) * k / m;
+      ok = !blocked(x, z, 0) && floorAt(town, x, z, 0.4) < 0.4;
+    }
+    if (ok) return [{ x: tx, z: tz }];
+  }
+  return null;
+}
+/** standing: the head and shoulders turn slowly to where it is looking, and now and then it looks somewhere else */
+function lookAbout(b: Body, dt: number) {
+  if (rand() < dt * 0.25) b.look = b.yaw + R(-1.4, 1.4);
+  const d = Math.atan2(Math.sin(b.look - b.yaw), Math.cos(b.look - b.yaw)); b.yaw += d * Math.min(1, dt * 2.5);
 }
 
 function stepBot(b: Body, dt: number) {
@@ -363,14 +387,31 @@ function stepBot(b: Body, dt: number) {
     }
     return;
   }
+  if (b.pause > 0) { b.pause -= dt; b.speed = 0; lookAbout(b, dt); return; } // stopped mid-walk, looking about
   if (b.path.length) {
-    b.speed = walkTo(b, 2.3, dt);
-    if (b.speed > 0) { b.stepT -= dt; if (b.stepT <= 0) { b.stepT = 0.6; emit('step', b, 0.12); } }
-    if (!b.path.length) { const s = botSpots.find((s) => Math.hypot(s.x - b.x, s.z - b.z) < 1.2); if (s && rand() < 0.8) b.fake = { s, beat: R(...BOT_BEAT), st: { kind: s.kind, done: 0 } }; else b.wait = R(1, 4); }
+    b.speed = walkTo(b, b.pace, dt);
+    if (b.speed > 0) {
+      b.stepT -= dt; if (b.stepT <= 0) { b.stepT = 0.6; emit('step', b, 0.12); }
+      // people on a walk stop for a look now and then, or change their mind and head back the way they came
+      if (rand() < dt * 0.07) { b.pause = R(0.6, 2.4); b.look = b.yaw + R(-1.8, 1.8); }
+      else if (rand() < dt * 0.025) { const back = freeLeg(b, b.yaw + Math.PI); if (back) b.path = back; }
+    }
+    if (!b.path.length) {
+      const s = botSpots.find((s) => Math.hypot(s.x - b.x, s.z - b.z) < 1.2);
+      if (s && rand() < 0.8) b.fake = { s, beat: R(...BOT_BEAT), st: { kind: s.kind, done: 0 } };
+      else { b.wait = R(0.8, 4); b.look = b.yaw + R(-1.5, 1.5); }
+    }
     return;
   }
-  b.speed = 0; b.wait -= dt;
-  if (b.wait <= 0) { const near4 = [...botSpots].sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z)).slice(0, 4); const tgt = rand() < 0.5 ? near4[Math.floor(rand() * 4)] : roadPoint(); b.path = route(b.x, b.z, tgt.x, tgt.z, b.off); }
+  b.speed = 0; b.wait -= dt; lookAbout(b, dt);
+  if (b.wait > 0) return;
+  // next walk: a short stroll anywhere open (yards, kerbs, the plaza), a job spot nearby, or across town by the roads
+  b.pace = THREE.MathUtils.clamp(b.pace * R(0.92, 1.08), 1.8, 2.7);
+  const r = rand();
+  if (r < 0.15) { const near4 = [...botSpots].sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z)).slice(0, 4); const t = near4[Math.floor(rand() * 4)]; b.path = route(b.x, b.z, t.x, t.z, b.off); return; }
+  const leg = r < 0.93 ? freeLeg(b) : null; // a cross-town walk takes as long as many strolls, so keep it rare
+  if (leg) { b.path = leg; return; }
+  const t = roadPoint(); b.path = route(b.x, b.z, t.x, t.z, b.off);
 }
 
 function hear(k: Kid, e: Ev) {
@@ -588,7 +629,7 @@ function hudShow(left: number) {
 
 // ------------------------------------------------------------------ loop
 reset();
-(window as any).__h = { bodies, kids, spots, player, keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
+(window as any).__h = { bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; } };
 let last = performance.now(); let fps = 60;
 const camPos = new THREE.Vector3();
 function frame(now: number) {
