@@ -17,7 +17,7 @@ const CSS = `
 #mg { position: fixed; inset: 0; z-index: 20; display: none; background: radial-gradient(ellipse at 50% 40%, #24372c, #101a15 75%); touch-action: none; user-select: none; -webkit-user-select: none; }
 #mg.show { display: block; }
 #mg .board { position: absolute; inset: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  border-radius: 18px; background: #c18a4f url(/ui/hunt/mg-kraft.webp) center / cover; overflow: hidden;
+  border-radius: 18px; background: #c18a4f url(ui/hunt/mg-kraft.webp) center / cover; overflow: hidden;
   box-shadow: inset 0 0 0 2px rgba(255,236,200,.25), inset 0 0 28px rgba(70,40,15,.55), 0 10px 30px rgba(0,0,0,.55); }
 #mg.show .board { animation: mgIn .22s cubic-bezier(.25,1.4,.5,1); transform-origin: 50% 60%; }
 @keyframes mgIn { from { transform: scale(.92) rotate(-1.2deg); opacity: 0; } }
@@ -27,7 +27,7 @@ const CSS = `
 #mg.three .board { background: transparent; box-shadow: inset 0 0 0 9px #b8864f, inset 0 0 0 11px rgba(70,40,15,.55), inset 0 0 26px 12px rgba(20,14,8,.45), 0 0 0 100vmax #101a15; }
 #mg.paused .stage { pointer-events: none; filter: saturate(.6) brightness(.85); }
 #mg .close { position: absolute; right: 10px; top: 10px; width: 52px; height: 52px; border: 0; padding: 0; cursor: pointer; z-index: 2;
-  background: url(/ui/town/felt-red.webp) center / contain no-repeat; filter: drop-shadow(0 3px 2px rgba(0,0,0,.4)); }
+  background: url(ui/town/felt-red.webp) center / contain no-repeat; filter: drop-shadow(0 3px 2px rgba(0,0,0,.4)); }
 #mg .close::before, #mg .close::after { content: ''; position: absolute; left: 50%; top: 50%; width: 20px; height: 4px; margin: -2px 0 0 -10px; border-radius: 2px; background: #fff4e6; transform: rotate(45deg); }
 #mg .close::after { transform: rotate(-45deg); }
 #mg .close:active { transform: translateY(2px) scale(.96); }
@@ -118,7 +118,7 @@ function placeholder(kind: MissionKind) {
         done = d; if (!el) return; el.replaceChildren();
         for (let i = 0; i < STEPS[kind].steps; i++) {
           const b = document.createElement('div');
-          b.style.cssText = `width:88px;height:88px;cursor:pointer;background:url(/ui/town/felt-${i < done ? 'green' : 'cream'}.webp) center/contain no-repeat;filter:drop-shadow(0 4px 3px rgba(0,0,0,.4))`;
+          b.style.cssText = `width:88px;height:88px;cursor:pointer;background:url(ui/town/felt-${i < done ? 'green' : 'cream'}.webp) center/contain no-repeat;filter:drop-shadow(0 4px 3px rgba(0,0,0,.4))`;
           b.addEventListener('pointerdown', () => { if (i !== done) return; ctx.step(true); this.resume(done + 1); });
           el.append(b);
         }

@@ -22,7 +22,7 @@ const FACE: Record<Lang, string> = { ko: '"Gaegu"', en: '"Chewy"', ja: '"Yusei M
 const SYS = '"Malgun Gothic", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
 export const FONT = [FACE[LANG], ...Object.values(FACE).filter((f) => f !== FACE[LANG]), SYS].join(', ');
 /** the reading face for sentences (the coach tag, the end card's line): rounder and heavier, easy to read small, still
- *  soft (/fonts/read.css). The crayon faces above stay for titles, numbers and buttons */
+ *  soft (fonts/read.css). The crayon faces above stay for titles, numbers and buttons */
 const READ: Record<Lang, string> = { ko: '"Jua"', en: '"Fredoka"', ja: '"Kiwi Maru"' };
 export const FONT_READ = [READ[LANG], ...Object.values(READ).filter((f) => f !== READ[LANG]), SYS].join(', ');
 

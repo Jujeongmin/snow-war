@@ -13,7 +13,7 @@ let i = 0;
 for (const u of urls) {
   const name = `${prefix}${String(i++).padStart(3, '0')}.woff2`;
   writeFileSync(`public/fonts/f/${name}`, Buffer.from(await (await fetch(u)).arrayBuffer()));
-  css = css.split(u).join(`/fonts/f/${name}`);
+  css = css.split(u).join(`f/${name}`);
 }
 writeFileSync(out, `/* ${decodeURIComponent(query)}: SIL Open Font License 1.1, from Google Fonts, self-hosted */\n` + css);
 console.log(out, urls.length, 'files');

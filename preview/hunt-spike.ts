@@ -210,12 +210,12 @@ function audio() {
   if (ac) { if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); if (bgm.paused && !document.hidden) bgm.play().catch(() => {}); return; }
   try { (navigator as unknown as { audioSession?: { type: string } }).audioSession!.type = 'playback'; } catch { /* not Safari 16.4+ */ }
   ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination); townBus = ac.createGain(); townBus.connect(master);
-  for (const n of SAMPLES) fetch(`/sfx/hunt/${n}.ogg`).then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => { sampleBuf[n] = b; }).catch(() => {});
+  for (const n of SAMPLES) fetch(`sfx/hunt/${n}.ogg`).then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => { sampleBuf[n] = b; }).catch(() => {});
   // town wind: a short VARCO loop held in memory, straight to master (it is what is left in a freeze)
-  fetch('/sfx/hunt/town-amb.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
+  fetch('sfx/hunt/town-amb.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
     const s = ac!.createBufferSource(), g = ac!.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0.55; s.connect(g); g.connect(master); s.start(); }).catch(() => {});
   // fires: one short crackle loop, each hearth at its own speed and start so they never tick together
-  fetch('/sfx/hunt/fire.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
+  fetch('sfx/hunt/fire.ogg').then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((b) => {
     for (const h of hearths) {
       const c = ac!, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createPanner();
       s.buffer = b; s.loop = true; s.playbackRate.value = 0.9 + Math.random() * 0.2; f.type = 'lowpass'; f.frequency.value = 2400; g.gain.value = 0.7;
@@ -225,7 +225,7 @@ function audio() {
   }).catch(() => {});
   // music: a two-minute VARCO track streamed (decoded it would be ~45 MB), through town so a freeze ducks it too.
   // Its level is a GainNode: iOS ignores <audio>.volume
-  bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = '/music/hunt-bgm.ogg';
+  bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = 'music/hunt-bgm.ogg';
   bgmGain = ac.createGain(); bgmGain.gain.value = BGM_VOL; ac.createMediaElementSource(bgm).connect(bgmGain).connect(townBus);
   bgm.play().catch(() => {});
 }
@@ -477,7 +477,7 @@ againBtn.addEventListener('click', () => reset());
 function showEnd() {
   const [title, sub] = outcome === 'caught' ? W.end.caught(Math.floor(T)) : outcome === 'win' ? W.end.win : W.end.timeout;
   const ban = endEl.querySelector('.banner span') as HTMLElement; ban.textContent = title; centreInk(ban); (endEl.querySelector('.sub') as HTMLElement).textContent = sub;
-  (endEl.querySelector('.pic') as HTMLImageElement).src = `/ui/hunt/${outcome === 'win' ? 'end-santa' : outcome === 'caught' ? 'end-kid' : 'end-time'}.webp`;
+  (endEl.querySelector('.pic') as HTMLImageElement).src = `ui/hunt/${outcome === 'win' ? 'end-santa' : outcome === 'caught' ? 'end-kid' : 'end-time'}.webp`;
   bgmLevel(BGM_VOL * 0.4); endEl.classList.add('show'); document.body.classList.add('ended'); if (document.pointerLockElement) document.exitPointerLock();
 }
 input.button($('tJump'), 'jump', 'jumpHeld');
@@ -543,7 +543,7 @@ function coach(dt: number, spot: Spot | undefined, near: Spot | undefined) {
   }
   const key = icon + '|' + html; if (key === coachHtml) return; coachHtml = key; // touch the DOM only on change
   const el = $('coach'); el.classList.toggle('show', !!html);
-  el.innerHTML = html ? (icon ? `<img src="/ui/hunt/${icon}.webp" alt="" onerror="this.onerror=null;this.src='/ui/hunt/t-carol.webp'">` : '') + `<span>${sentences(html)}</span>` : '';
+  el.innerHTML = html ? (icon ? `<img src="ui/hunt/${icon}.webp" alt="" onerror="this.onerror=null;this.src='ui/hunt/t-carol.webp'">` : '') + `<span>${sentences(html)}</span>` : '';
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
 }
 
