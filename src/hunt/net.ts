@@ -46,7 +46,9 @@ export async function joinHunt(how: Join = { quick: true }): Promise<HuntNet | '
     let roomId: string;
     if ('code' in how) { try { roomId = await timeout(gs.remoteFunction('huntFriendFind', [how.code]), 8000); } catch { return 'nope'; } }
     else roomId = await timeout(gs.remoteFunction('make' in how ? 'huntFriendNew' : 'huntRoom', []), 8000);
-    await timeout(gs.joinRoom(roomId), 10000); joined = true;
+    // the room connection now and then fails once on the first try: one more go before giving up
+    try { await timeout(gs.joinRoom(roomId), 10000); } catch { await new Promise((r) => setTimeout(r, 600)); await timeout(gs.joinRoom(roomId), 10000); }
+    joined = true;
     const call = <T>(fn: string, args: unknown[] = []) => timeout(gs.remoteFunction(fn, args) as Promise<T>, 8000);
     return {
       account: gs.account, roomId, local: false, code: roomId.startsWith('huntf') ? roomId.slice(5).toUpperCase() : '',
