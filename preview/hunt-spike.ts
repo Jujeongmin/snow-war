@@ -401,20 +401,26 @@ function walkTo(o: { x: number; y: number; z: number; yaw: number; path: { x: nu
 
 /** a straight walk on open ground from here: 4 to 15 m, roughly towards `dir` if given (radians, 0 = +z), never
  *  through a wall, onto a step up or out of the play area. Null when nothing fits in a few tries */
-function freeLeg(b: Body, dir?: number): { x: number; z: number }[] | null {
+function freeLeg(b: { x: number; z: number }, dir?: number, far = 18): { x: number; z: number }[] | null {
   for (let n = 0; n < 10; n++) {
-    const a = dir === undefined ? R(0, Math.PI * 2) : dir + R(-0.8, 0.8), d = R(4, 18);
+    const a = dir === undefined ? R(0, Math.PI * 2) : dir + R(-0.8, 0.8), d = R(4, far);
     const tx = b.x + Math.sin(a) * d, tz = b.z + Math.cos(a) * d;
     if (tx < LO - 5 || tx > HI + 5 || tz < LO - 5 || tz > HI + 5) continue;
-    let ok = true;
-    for (let k = 1, m = Math.ceil(d / 0.5); k <= m && ok; k++) {
-      const x = b.x + (tx - b.x) * k / m, z = b.z + (tz - b.z) * k / m;
-      ok = !blocked(x, z, 0) && floorAt(town, x, z, 0.4) < 0.4;
-    }
-    if (ok) return [{ x: tx, z: tz }];
+    if (clearWay(b.x, b.z, tx, tz)) return [{ x: tx, z: tz }];
   }
   return null;
 }
+/** a straight walk from a to b on open ground: nothing in the way, nothing to climb */
+function clearWay(ax: number, az: number, bx: number, bz: number) {
+  const d = Math.hypot(bx - ax, bz - az);
+  for (let k = 1, m = Math.ceil(d / 0.5); k <= m; k++) {
+    const x = ax + (bx - ax) * k / m, z = az + (bz - az) * k / m;
+    if (blocked(x, z, 0) || floorAt(town, x, z, 0.4) >= 0.4) return false;
+  }
+  return true;
+}
+/** to a point: straight there when the way is open (between houses, across yards), else by the roads */
+const goTo = (o: { x: number; z: number }, x: number, z: number) => (clearWay(o.x, o.z, x, z) ? [{ x, z }] : route(o.x, o.z, x, z, [0, 0]));
 /** standing: the head and shoulders turn slowly to where it is looking, and now and then it looks somewhere else */
 function lookAbout(b: Body, dt: number) {
   if (rand() < dt * 0.25) b.look = b.yaw + R(-1.4, 1.4);
@@ -503,11 +509,14 @@ function stepKid(k: Kid, dt: number) {
       const b = bodies[k.target], d = Math.hypot(b.x - k.x, b.z - k.z);
       if (d < 7 && k.freezeCd <= 0 && !k.froze.has(b.slot) && tv < TH * 1.6) { k.froze.add(b.slot); startFreeze(k); }
       else if (tv > TH && d < 9 && k.cd <= 0 && k.balls > 0 && los(k.x, k.z, b.x, b.z)) { throwBall(k, b); }
-      else if (!k.path.length || Math.hypot(k.path[k.path.length - 1].x - b.x, k.path[k.path.length - 1].z - b.z) > 3) k.path = d < 12 ? [{ x: b.x, z: b.z }] : route(k.x, k.z, b.x, b.z, [0, 0]);
+      else if (!k.path.length || Math.hypot(k.path[k.path.length - 1].x - b.x, k.path[k.path.length - 1].z - b.z) > 3) k.path = d < 12 ? [{ x: b.x, z: b.z }] : goTo(k, b.x, b.z);
     } else if (k.clue && T - k.clue.t < 20) {
-      if (!k.path.length) k.path = route(k.x, k.z, k.clue.x, k.clue.z, [0, 0]);
+      if (!k.path.length) k.path = goTo(k, k.clue.x, k.clue.z);
       if (Math.hypot(k.clue.x - k.x, k.clue.z - k.z) < 2) k.clue = null;
-    } else if (!k.path.length) { const p = roadPoint(); k.path = route(k.x, k.z, p.x, p.z, [0, 0]); }
+    } else if (!k.path.length) { // patrol: mostly free walks anywhere open (yards, between houses); sometimes across town by road
+      const leg = rand() < 0.75 ? freeLeg(k, undefined, 24) : null;
+      if (leg) k.path = leg; else { const p = roadPoint(); k.path = route(k.x, k.z, p.x, p.z, [0, 0]); }
+    }
   }
   k.spd = walkTo(k, k.target >= 0 ? 3.6 : 3.0, dt);
 }
