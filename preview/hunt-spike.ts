@@ -298,11 +298,14 @@ let townBus: GainNode;
  *  fails to load) the synth below plays instead */
 const KINDS = ['list', 'wrap', 'stocking', 'chimney', 'sleigh', 'reindeer', 'tree'] as const;
 /** every sound in the game is a VARCO clip (V8 sfx_generate, cut by tools/sfx-trim.py): no synth */
-const CUES = ['step', 'kstep', 'throw', 'grumble', 'caught', 'star', 'last', 'scrub-chimney', 'cap-chimney', 'brush-reindeer', 'hay-reindeer', 'tick-sleigh', 'seat-star', 'plug-star'];
+const CUES = ['snow-1', 'snow-2', 'snow-3', 'snow-4', 'kstep', 'throw', 'grumble', 'caught', 'star', 'last', 'scrub-chimney', 'cap-chimney', 'brush-reindeer', 'hay-reindeer', 'tick-sleigh', 'seat-star', 'plug-star'];
 const SAMPLES = ['whistle', 'whistle-end', 'crunch', 'bells-far', 'bells-near', ...CUES, ...KINDS.flatMap((k) => [`${k}-work`, `${k}-slip`])];
-const sampleOf = (kind: string) => kind.startsWith('slip-') ? kind.slice(5) + '-slip' : (KINDS as readonly string[]).includes(kind) ? kind + '-work' : kind;
+/** a santa's step is a boot in the snow: one of four crunches, never the same one twice running */
+let lastSnow = 0;
+const snowStep = () => { let n = 1 + Math.floor(Math.random() * 3); if (n >= lastSnow) n++; lastSnow = n; return 'snow-' + n; };
+const sampleOf = (kind: string) => kind === 'step' ? snowStep() : kind.startsWith('slip-') ? kind.slice(5) + '-slip' : (KINDS as readonly string[]).includes(kind) ? kind + '-work' : kind;
 /** the files are all cut to the same peak: a work sound sits well under a slip */
-const GAIN: Record<string, number> = { step: 0.3, kstep: 0.3, throw: 0.6, grumble: 0.8, 'scrub-chimney': 0.5, 'brush-reindeer': 0.6, 'hay-reindeer': 0.6, 'tick-sleigh': 0.5, 'seat-star': 0.7, 'plug-star': 0.6 };
+const GAIN: Record<string, number> = { 'snow-1': 0.4, 'snow-2': 0.4, 'snow-3': 0.46, 'snow-4': 0.42, kstep: 0.3, throw: 0.6, grumble: 0.8, 'scrub-chimney': 0.5, 'brush-reindeer': 0.6, 'hay-reindeer': 0.6, 'tick-sleigh': 0.5, 'seat-star': 0.7, 'plug-star': 0.6 };
 const sampleGain = (name: string) => GAIN[name] ?? (name.endsWith('-work') ? 0.45 : 1);
 const sampleBuf: Record<string, AudioBuffer> = {};
 /** made and woken on any gesture (iOS: touchend and click count, touchstart may not; after a call or alarm the
@@ -369,6 +372,8 @@ function play(kind: string, x: number, y: number, z: number, loud: number, own =
   if (!ac) return; const name = sampleOf(kind), sample = sampleBuf[name], freeze = name === 'whistle' || name === 'whistle-end' || name === 'crunch';
   if (!sample) return; // still loading (or failed): silence, never a made-up sound
   const v = 0.25 + loud * 0.75, s = ac.createBufferSource(), g = ac.createGain(); s.buffer = sample; g.gain.value = v * sampleGain(name); s.connect(g);
+  // steps: each a little higher or lower (a crowd of the same four crunches would tick), my own a touch nearer
+  if (kind === 'step' || kind === 'kstep') { s.playbackRate.value = 0.9 + Math.random() * 0.2; if (own) g.gain.value *= 1.5; }
   // caught: the round's end, heard flat, not from a place
   const p = name === 'caught' ? null : panner(x, y + 1, z, own || freeze ? master : townBus); g.connect(p ?? master);
   s.onended = () => { s.disconnect(); g.disconnect(); p?.disconnect(); }; s.start();
@@ -1503,6 +1508,7 @@ function mySteps(dt: number, me: Body) {
   if ((myStepT -= dt) > 0) return 0;
   myStepT = run ? 0.34 : 0.6; const l = run ? 0.22 : 0.12; myStepLog.push([performance.now(), l]); if (myStepLog.length > 40) myStepLog.shift(); return l;
 }
+let myKStepT = 0;
 /** a landing thumps like a bot's (0.3), except inside a freeze where bots land silently too */
 const landed = (me: Body) => (player.events.some((e) => e.e === 'land') && !frozen(me) ? 0.3 : 0);
 /** the town's edge: a little past the outer streets and no further (the snow field beyond is scenery) */
@@ -1692,7 +1698,12 @@ function frame(now: number) {
       me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw; me.air = player.ground ? 0 : 1;
       const loud = landed(me) || mySteps(dt, me); if (loud) mySound('step', loud);
       watchMe(!open && (Math.abs(input.mx) + Math.abs(input.my) > 0 || pr.has('jump')));
-    } else if (myK) { myK.spd = Math.hypot(myK.x - player.x, myK.z - player.z) / dt; myK.x = player.x; myK.y = player.y; myK.z = player.z; myK.yaw = player.yaw; }
+    } else if (myK) {
+      myK.spd = Math.hypot(myK.x - player.x, myK.z - player.z) / dt; myK.x = player.x; myK.y = player.y; myK.z = player.z; myK.yaw = player.yaw;
+      // my own kid's boots in the snow, heard only here (the kids' steps the santas hear are the AI's and the host's)
+      if (!player.ground || myK.spd < 0.5) myKStepT = Math.min(myKStepT, 0.15);
+      else if ((myKStepT -= dt) <= 0) { myKStepT = myK.spd > 5.2 ? 0.3 : 0.48; play('kstep', myK.x, myK.y, myK.z, 0.3, true); }
+    }
     player.events.length = 0;
     if (open && mgDoneAt >= 0 && T - mgDoneAt > 0.6) mg.close();
     for (const s of spots) s.cool -= dt;
