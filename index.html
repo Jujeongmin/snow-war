@@ -304,7 +304,8 @@
     #count .santa b { color: #b3261e; } #count .kid b { color: #2f6b3a; }
     body.menu #count, body.lobby #count { display: none; }
     @media (min-width: 1201px) { body:not(.lobby) #coach { top: calc(max(10px, env(safe-area-inset-top)) + 46px); } }
-    @media (min-width: 641px) and (max-width: 900px) { #count { left: calc(50vw + 116px); } } /* centred between the meter and the gear, not over the meter */
+    @media (min-width: 641px) and (max-width: 900px) and (orientation: landscape) { #count { left: calc(50vw + 116px); } } /* centred between the meter and the gear, not over the meter */
+    @media (min-width: 641px) and (max-width: 900px) and (orientation: portrait) { #count { top: calc(max(10px, env(safe-area-inset-top)) + 100px); } } /* a tall screen: in the middle, just under the meter */
     @media (max-width: 640px) { #count { top: calc(max(8px, env(safe-area-inset-top)) + 138px); font-size: 13px; } #count img { width: 22px; height: 22px; } #coach { top: 188px; } } /* under the clock, the meter and the list */
     /* the kid's two skills: a bar at the bottom (mouse and keyboard), cooldowns over the round buttons (touch) */
     #skills { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 15; display: none; gap: 10px; pointer-events: none; }
