@@ -10,6 +10,9 @@ export interface Hub {
   readonly account: string;
   send(p: HubState): void;
   on(cb: (a: string, p: HubState) => void): void;
+  /** a chat line to everyone in this lobby room (the server's 'act' relay) */
+  say(m: { k: 'chat'; t: string; n: string }): void;
+  onSay(cb: (m: { a: string; t: string; n: string }) => void): void;
   close(): Promise<void>;
 }
 const timeout = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
@@ -27,6 +30,11 @@ export async function joinHub(): Promise<Hub | null> {
         const p = m?.p;
         if (!open || typeof m?.a !== 'string' || !p || !Array.isArray(p.s) || p.s.length !== 6 || p.s.some((v: unknown) => !Number.isFinite(Number(v)))) return;
         cb(m.a, { s: p.s.map(Number), n: String(p.n ?? '').slice(0, 12), w: Number(p.w) | 0 });
+      }),
+      say: (m) => { if (open) gs.remoteFunction('act', [m], { needResponse: false }).catch(() => { /* lost: chat is a bonus */ }); },
+      onSay: (cb) => gs.onRoomMessage(roomId, 'act', (m: any) => {
+        if (!open || m?.k !== 'chat' || typeof m.a !== 'string' || typeof m.t !== 'string') return;
+        cb({ a: m.a, t: m.t.slice(0, 60), n: String(m.n ?? '').slice(0, 12) });
       }),
       close: async () => { open = false; try { await gs.leaveRoom(); } catch { /* already gone */ } },
     };

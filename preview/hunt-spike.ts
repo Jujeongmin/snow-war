@@ -934,7 +934,7 @@ input.button($('tJump'), 'jump', 'jumpHeld');
 }
 addEventListener('keydown', (e) => {
   if (setEl.classList.contains('show')) return; // the settings card owns the keys (Escape closes it)
-  if (e.code === 'Enter' && !e.repeat && net && phase !== 'menu' && !mg.isOpen) { e.preventDefault(); chatOpen(true); return; }
+  if (e.code === 'Enter' && !e.repeat && chatLine() && phase !== 'menu' && !mg.isOpen) { e.preventDefault(); chatOpen(true); return; }
   keys.add(e.code); audio();
   // Tab locks or frees the mouse, in the gathering and in a round (not in a mission window or on the end card)
   if (e.code === 'Tab' && !e.repeat && phase !== 'menu' && !mg.isOpen && !outcome) { if (document.pointerLockElement) input.unlock(); else input.lock(); }
@@ -1291,7 +1291,7 @@ async function enterHub() {
   const job = (async () => {
     const h = await joinHub();
     if (gen !== hubGen || !hubMode) { await h?.close(); return; } // left the lobby while joining: out again, before any round's room is joined
-    hub = h; h?.on(onHubP);
+    hub = h; h?.on(onHubP); h?.onSay(chatShow); document.body.classList.toggle('talk', !!h);
   })();
   hubJoining = job; try { await job; } finally { if (hubJoining === job) hubJoining = null; }
 }
@@ -1302,7 +1302,7 @@ async function leaveHub(): Promise<void> {
   // a join still on its way finishes and leaves by itself first: the server holds one room at a time, and a late
   // leaveRoom would otherwise take us out of the round's room joined after it
   if (hubJoining) await hubJoining;
-  const h = hub; hub = null; if (h) await h.close();
+  const h = hub; hub = null; document.body.classList.remove('talk'); if (!net) { chatLog.replaceChildren(); chatOpen(false); } if (h) await h.close();
 }
 function onHubP(a: string, p: HubState) {
   if (!hubMode || phase !== 'lobby' || !hub || a === hub.account) return;
@@ -1368,7 +1368,8 @@ function toMenu() {
   $('tasks').innerHTML = ''; setStartBusy(false);
 }
 // ---------------------------------------------------------------- chat with the people in the room
-// It rides the 'act' relay ({ k: 'chat', t, o }), so the server needs nothing new. Each line shows the speaker's
+// It rides the 'act' relay ({ k: 'chat', t, o, n }), so the server needs nothing new: in a round's room, or in the
+// lobby (the town room everyone walks in before a round). Each line shows the speaker's
 // nickname (the one they joined the room with; P1..P8 in the order people came in until it is known). A kid who is out sees the real santas,
 // so what the out say reaches only the others who are out until the round ends.
 const chatEl = $('chat'), chatLog = chatEl.querySelector('.log') as HTMLElement, chatIn = $('chatIn') as HTMLInputElement;
@@ -1376,28 +1377,30 @@ const CHAT_COLORS = ['#ffd35a', '#8fd3ff', '#ff9f8f', '#b6f08a', '#e2a8ff', '#ff
 let roomOrder: string[] = [], chatAt = 0, roomNick: Record<string, string> = {};
 const chatWho = (acc: string) => { let i = roomOrder.indexOf(acc); if (i < 0) i = roomOrder.push(acc) - 1; return i; };
 const amOut = () => myRole === 'kid' && !!kids[myKid]?.out;
+/** where a chat line goes: the round's room, else the lobby's */
+const chatLine = () => net ? { acc: net.account, send: (m: object) => net!.send('act', m) } : hub && hubMode ? { acc: hub.account, send: (m: object) => hub!.say(m as { k: 'chat'; t: string; n: string }) } : null;
 function chatShow(m: any) {
-  if (!net || typeof m?.t !== 'string' || typeof m.a !== 'string') return;
+  const line = chatLine(); if (!line || typeof m?.t !== 'string' || typeof m.a !== 'string') return;
   const t = m.t.slice(0, 60).trim(); if (!t) return;
-  const ghost = !!m.o, mine = m.a === net.account;
+  const ghost = !!m.o && !!net, mine = m.a === line.acc;
   if (ghost && !mine && phase === 'play' && !outcome && !amOut()) return;
   const i = chatWho(m.a), ln = document.createElement('div'), who = document.createElement('b'); ln.className = 'ln';
-  who.textContent = roomNick[m.a] || `P${i + 1}`; who.style.color = CHAT_COLORS[i % CHAT_COLORS.length]; ln.append(who);
+  who.textContent = roomNick[m.a] || (typeof m.n === 'string' && m.n.trim().slice(0, 12)) || `P${i + 1}`; who.style.color = CHAT_COLORS[i % CHAT_COLORS.length]; ln.append(who);
   if (ghost) { const g = document.createElement('i'); g.textContent = W.chat.out; ln.append(g); }
   ln.append(t); chatLog.append(ln);
   while (chatLog.children.length > 8) chatLog.firstElementChild!.remove();
   setTimeout(() => ln.classList.add('old'), 10000);
 }
 function chatOpen(on: boolean) {
-  if (on && !net) return;
+  if (on && !chatLine()) return;
   chatEl.classList.toggle('open', on);
   if (on) { keys.clear(); input.keys.clear(); if (document.pointerLockElement) input.unlock(); chatIn.focus(); }
   else { chatIn.value = ''; chatIn.blur(); }
 }
 function chatSend() {
   const t = chatIn.value.trim().slice(0, 60); chatOpen(false);
-  if (!t || !net || performance.now() - chatAt < 800) return;
-  chatAt = performance.now(); net.send('act', { k: 'chat', t, o: amOut() ? 1 : 0 });
+  const line = chatLine(); if (!t || !line || performance.now() - chatAt < 800) return;
+  chatAt = performance.now(); line.send({ k: 'chat', t, o: amOut() ? 1 : 0, n: myName });
 }
 function chatReset() { roomOrder = []; roomNick = {}; chatLog.replaceChildren(); chatOpen(false); document.body.classList.remove('net'); }
 chatIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); chatSend(); } else if (e.key === 'Escape') chatOpen(false); });

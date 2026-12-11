@@ -113,7 +113,7 @@
     @media (max-width: 640px) { #alert { top: max(200px, calc(var(--coachB, 0px) + 10px)); } #alert > span { font-size: 13px; padding: 5px 12px; } #alert > span em { font-size: 18px; } }
     /* chat with the room: the last 8 lines stay on screen (older ones a little dimmer); Enter (or the button on a phone) opens the box */
     #chat { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: 46px; z-index: 55; width: min(360px, 62vw); display: none; flex-direction: column; gap: 3px; pointer-events: none; }
-    body.net #chat { display: flex; }
+    body.net #chat, body.talk #chat { display: flex; }
     body.touch #chat { bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 150px); }
     #chat .log { display: flex; flex-direction: column; gap: 3px; }
     #chat .ln { align-self: flex-start; max-width: 100%; padding: 3px 9px; border-radius: 10px; background: rgba(20,14,30,.55); color: #fff6e6; font: 600 14px/1.35 system-ui, sans-serif; text-shadow: 0 1px 2px #0008; overflow-wrap: anywhere; transition: opacity .6s; }
@@ -124,7 +124,7 @@
     #chat .row button:active { transform: translateY(2px); box-shadow: none; }
     #chat input { flex: 1; min-width: 0; pointer-events: auto; height: 34px; padding: 0 12px; border: 2px solid #e7c78f; border-radius: 17px; background: rgba(255,248,236,.95); color: #3a2414; font: 600 15px system-ui, sans-serif; outline: none; }
     #chatBtn { display: none; position: fixed; right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 58px); z-index: 60; height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: rgba(60,30,20,.72); color: #fff3df; font: 700 13px system-ui, sans-serif; cursor: pointer; }
-    body.touch.net:not(.mg) #chatBtn { display: block; }
+    body.touch.net:not(.mg) #chatBtn, body.touch.talk:not(.mg) #chatBtn { display: block; }
     body.spect #skills, body.spect #tAct, body.spect #tWhistle { display: none !important; }
     /* a kid's crosshair: the middle of the screen, where a throw goes (dim while the next snowball is not ready) */
     #xhair { display: none; position: fixed; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; pointer-events: none; z-index: 15; transition: opacity .15s, transform .15s; filter: drop-shadow(0 0 1px #1e1010) drop-shadow(0 0 1.5px rgba(30,16,16,.8)); }
