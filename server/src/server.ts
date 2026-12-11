@@ -5,6 +5,7 @@
  *   wins   - match points added up over the week (win in an online match 3, bot match 1..2)
  *   target - best target challenge score of the week
  *   raid   - best Krampus raid wave of the week
+ *   hunt   - "Too Many Santas: the hunt": rounds won this week (as a santa or a kid), one at a time
  *   stealth - best run of "Operation Silent Night" this week: stars * 10000 + (9999 - seconds), so more stars win
  *            and, with the same stars, the faster run
  *
@@ -25,9 +26,9 @@
  *   weekly board 'town': deliveries this week (counted here on each claim, never sent by the client)
  */
 
-type BoardId = 'wins' | 'target' | 'raid' | 'stealth' | 'town';
-const BOARDS: BoardId[] = ['wins', 'target', 'raid', 'stealth', 'town'];
-const LIMITS: Record<BoardId, number> = { wins: 3, target: 20000, raid: 50, stealth: 39999, town: 0 }; // most a single game can add / score
+type BoardId = 'wins' | 'target' | 'raid' | 'stealth' | 'town' | 'hunt';
+const BOARDS: BoardId[] = ['wins', 'target', 'raid', 'stealth', 'town', 'hunt'];
+const LIMITS: Record<BoardId, number> = { wins: 3, target: 20000, raid: 50, stealth: 39999, town: 0, hunt: 1 }; // most a single game can add / score
 
 interface Entry { account: string; nickname: string; value: number; updatedAt: number }
 
@@ -90,7 +91,7 @@ function townIn(): string {
 //   hunt room state:  { host, names: { [account]: name }, open, startAt, started, seed }
 //   global state:     { hl_<roomId>: { open, at } } (the hunt lobby), { hr_<roomId>: Roles }
 //   messages:         'go' (the round starts), 'host' (new host), 'left' (someone left mid-round)
-export const HUNT_MAX = 8, HUNT_WAIT_MS = 20000, HUNT_BOTS = 20;
+export const HUNT_MAX = 8, HUNT_WAIT_MS = 20000, HUNT_BOTS = 30;
 /** a late joiner in quick play gets at least this long before the start; a room this far past its start time with
  * nobody starting it is dead and not matched */
 export const HUNT_JOIN_MS = 8000, HUNT_DEAD_MS = 5000;
@@ -460,7 +461,7 @@ export class Server {
     return $lock(`board:${c}:${$sender.account}`, async () => {
       const mine = await this.myEntry(c);
       let next: number, updated = true;
-      if (b === 'wins') next = (mine?.value ?? 0) + v;
+      if (b === 'wins' || b === 'hunt') next = (mine?.value ?? 0) + v; // wins add up (the hunt: a round won, as a santa or a kid)
       else if (mine && mine.value >= v) { next = mine.value; updated = false; }
       else next = v;
       const entry = await $global.addCollectionItem(c, { account: $sender.account, nickname: name, value: next, updatedAt: Date.now() }, { id: $sender.account });

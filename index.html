@@ -35,6 +35,14 @@
     #settings .seg button.on { background: linear-gradient(#3f8a4c, #2b6b37); border-color: #1b4423; color: #fff; }
     #settings .vol { display: flex; align-items: center; gap: 10px; } #settings .vol b { width: 3ch; text-align: right; font: 16px var(--font-read, system-ui); color: #5a3f24; }
     #settings input[type=range] { flex: 1; height: 28px; accent-color: #c8382a; cursor: pointer; }
+    #settings .quit { display: none; margin: 14px auto 0; padding: 6px 18px; border: 0; border-radius: 12px; cursor: pointer; background: #e3d3b0; color: #7a1f16; box-shadow: 0 2px 0 #b8864f; font: 16px var(--font, system-ui); } #settings.inGame .quit { display: block; }
+    #settings .btns { display: flex; justify-content: center; gap: 10px; margin-top: 18px; } #settings .btns .ok { margin: 0; }
+    #settings .keysBtn { padding: 8px 18px; border: 2px solid #b8864f; border-radius: 14px; cursor: pointer; background: #fffaf0; color: #5a3f24; font: 18px var(--font, system-ui); box-shadow: 0 4px 0 #b8864f; }
+    #keys { z-index: 72; } #keys .felt { width: min(460px, 92vw); max-height: 88vh; overflow-y: auto; text-align: left; } #keys h2 { text-align: center; }
+    #keys table { width: 100%; border-collapse: collapse; font: 15px/1.35 var(--font-read, system-ui); color: #2b1a0e; }
+    #keys td { padding: 5px 4px; border-bottom: 1px dashed rgba(120,90,50,.3); vertical-align: middle; } #keys td:first-child { width: 1%; white-space: nowrap; padding-right: 12px; }
+    #keys kbd { display: inline-block; min-width: 1.4em; padding: 2px 8px; border-radius: 7px; background: #fffaf0; box-shadow: 0 0 0 2px #b8864f, 0 2px 0 2px #b8864f; color: #5a3f24; font: 15px var(--font, system-ui); text-align: center; }
+    #keys .ok { display: block; margin: 16px auto 0; padding: 8px 30px; border: 0; border-radius: 14px; cursor: pointer; color: #fff; background: linear-gradient(#d4483a, #a8281c); box-shadow: 0 4px 0 #6e1610; font: 20px var(--font, system-ui); }
     #settings .ok { display: block; margin: 18px auto 0; padding: 8px 30px; border: 0; border-radius: 14px; cursor: pointer; color: #fff; background: linear-gradient(#d4483a, #a8281c); box-shadow: 0 4px 0 #6e1610; font: 20px var(--font, system-ui); }
     body.mg #gear { display: none; }
     /* a kid who is out: a small leave button beside the gear; no skills, no throw buttons */
@@ -42,7 +50,44 @@
       background: rgba(43,26,14,.82); color: #fff6e4; font: 15px var(--font, system-ui); box-shadow: 0 0 0 2px #b8864f, 0 3px 0 rgba(0,0,0,.35); }
     #leave:hover { background: rgba(120,40,24,.9); }
     body.spect:not(.ended) #leave { display: block; }
-        /* the last kid's news in the middle, in the end card's dress: a bobbing picture over the red ribbon, the words on its front
+        /* the lobby everyone walks in: round felt buttons along the top (an icon on the felt, the word on a cream strip under
+       it), my name on a red tag at the top left with how many are here, the wave by the corner, the weekly board on ruled paper */
+    #hub { display: none; position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top)); z-index: 30; transform: translateX(-50%); gap: 14px; align-items: flex-start; }
+    body.hub #hub { display: flex; } body.hub #lobby { display: none !important; }
+    #hub button { display: flex; flex-direction: column; align-items: center; gap: 0; width: 84px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; transition: transform .16s cubic-bezier(.3,1.6,.5,1); }
+    #hub button i { display: flex; align-items: center; justify-content: center; width: 70px; height: 70px; background: url(ui/town/felt-cream.webp) center / contain no-repeat; filter: drop-shadow(0 4px 3px rgba(0,0,0,.4)); }
+    #hub button img { width: 46px; height: 46px; object-fit: contain; filter: drop-shadow(0 2px 2px rgba(0,0,0,.3)); }
+    #hub button span { position: relative; z-index: 1; margin-top: -8px; padding: 3px 10px; border-radius: 10px; background: #f4e8cf; color: #4a2c16; font: 17px/1.15 var(--font, system-ui); white-space: nowrap; box-shadow: 0 0 0 2px #b8864f, 0 3px 6px rgba(0,0,0,.35); }
+    #hub .go i { width: 84px; height: 84px; background-image: url(ui/town/felt-red.webp); } #hub .go img { width: 56px; height: 56px; } #hub .go span { background: #7a1f16; color: #fff4d8; box-shadow: 0 0 0 2px #e7c78f, 0 3px 6px rgba(0,0,0,.35); }
+    #hub .fr i { background-image: url(ui/town/felt-green.webp); } #hub .rk i { background-image: url(ui/town/felt-gold.webp); }
+    #hub button:active { transform: translateY(3px) scale(.96); } @media (hover: hover) { #hub button:hover { transform: translateY(-3px) scale(1.04); } }
+    #hubMe { display: none; position: fixed; left: max(10px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); z-index: 30; flex-direction: row; align-items: center; gap: 0; } /* the head count beside the tag, so the pair is one row */
+    body.hub #hubMe { display: flex; }
+    #hubMe label { display: flex; align-items: center; height: 50px; padding: 0 20px 0 64px; box-sizing: border-box; border-style: solid; border-width: 0 7px 0 52px; border-image: url(ui/town/tag-red.webp) 0 20 0 160 fill / 0 7px 0 52px; background: linear-gradient(#a8261c, #a8261c) 52px 3px / calc(100% - 59px) calc(100% - 6px) no-repeat border-box; padding-left: 10px; filter: drop-shadow(0 3px 3px rgba(0,0,0,.4)); cursor: text; }
+    #hubMe input { width: 9.5em; border: 0; border-bottom: 2px dashed rgba(255,244,216,.55); background: none; color: #fff4d8; font: 19px var(--font, system-ui); outline: none; padding: 2px 0; }
+    #hubMe input:focus { border-bottom-color: #ffd35a; }
+    #hubMe small { margin-left: 8px; padding: 3px 10px; border-radius: 10px; background: rgba(20,14,30,.55); color: #fff6e6; font: 14px var(--font-read, system-ui); }
+    #hWave { display: none; position: fixed; right: calc(max(10px, env(safe-area-inset-right)) + 6px); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 14px); z-index: 30; width: 88px; height: 88px; border: 0; padding: 0; cursor: pointer; background: url(ui/town/felt-cream.webp) center / contain no-repeat; filter: drop-shadow(0 4px 3px rgba(0,0,0,.4));
+      flex-direction: column; align-items: center; justify-content: center; color: #4a2c16; font: 14px/1.1 var(--font, system-ui); }
+    #hWave b { font-size: 30px; line-height: 1; } #hWave kbd { margin-top: 2px; padding: 0 5px; border-radius: 5px; background: #e3d3b0; font: 12px var(--font, system-ui); box-shadow: 0 1px 0 #b8864f; }
+    body.hub #hWave { display: flex; } body.touch #hWave { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 150px); } body.touch #hWave kbd { display: none; }
+    #hWave:active { transform: translateY(3px) scale(.96); }
+    #rank { position: fixed; inset: 0; z-index: 70; display: none; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 45%, rgba(10,16,32,.3), rgba(6,10,22,.75)); }
+    #rank.show { display: flex; } #rank.show .sheet { animation: cardIn .45s cubic-bezier(.3,1.5,.5,1); }
+    #rank .sheet { position: relative; width: min(380px, 86vw); aspect-ratio: 760 / 1039; max-height: 86vh; box-sizing: border-box; padding: 9% 8% 7% 14%; background: url(ui/town/ledger.webp) center / 100% 100% no-repeat; filter: drop-shadow(0 12px 18px rgba(0,0,0,.55)); transform: rotate(-1deg); display: flex; flex-direction: column; color: #2b1a0e; }
+    #rank h2 { margin: 0; color: #7a1f16; font: 28px/1.1 var(--font, system-ui); text-align: center; } #rank .sub { margin: 4px 0 10px; font: 13px/1.3 var(--font-read, system-ui); color: #6a4c2c; text-align: center; }
+    #rank ol { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; scrollbar-width: thin; }
+    #rank li { display: flex; align-items: center; gap: 8px; height: 34px; font: 17px var(--font, system-ui); border-bottom: 1px dashed rgba(120,90,50,.25); }
+    #rank li .n { width: 30px; text-align: center; color: #7a5a34; flex: none; } #rank li img { width: 30px; height: 30px; flex: none; }
+    #rank li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #rank li .w { color: #7a1f16; }
+    #rank li.me { background: rgba(255,211,90,.35); border-radius: 8px; } #rank li.gap { height: 10px; border: 0; }
+    #rank .msg { margin: 30px 0; font: 16px/1.4 var(--font-read, system-ui); text-align: center; color: #6a4c2c; }
+    #rank .x { position: absolute; right: -12px; top: -12px; width: 56px; height: 56px; border: 0; cursor: pointer; background: url(ui/town/felt-red.webp) center / contain no-repeat; color: #fff; font: 15px var(--font, system-ui); filter: drop-shadow(0 3px 3px rgba(0,0,0,.4)); }
+    @media (max-width: 1139px) and (min-width: 641px) { #hub { top: calc(max(14px, env(safe-area-inset-top)) + 62px); } } /* not room beside my tag: under it */
+    @media (max-width: 640px) { #hub { gap: 6px; top: calc(max(14px, env(safe-area-inset-top)) + 54px); } #hub button { width: 64px; } #hub button i { width: 54px; height: 54px; } #hub button img { width: 34px; height: 34px; } #hub .go i { width: 64px; height: 64px; } #hub .go img { width: 42px; height: 42px; } #hub button span { font-size: 12px; padding: 2px 6px; }
+      #hubMe label { height: 42px; padding: 0 16px 0 8px; border-width: 0 6px 0 44px; border-image-width: 0 6px 0 44px; background-position: 44px 3px; background-size: calc(100% - 50px) calc(100% - 6px); } #hubMe input { font-size: 16px; width: 7.5em; } }
+    body.hub #hud, body.hub #tasks, body.hub #arrows, body.hub #tAct, body.hub #count, body.hub #coach { display: none; }
+    /* the last kid's news in the middle, in the end card's dress: a bobbing picture over the red ribbon, the words on its front
        band (40% down, as on the end card), the detail on a stitched cream strip under it */
     #alert { position: fixed; left: 50%; top: 20vh; z-index: 50; width: min(470px, 86vw); display: none; flex-direction: column; align-items: center; transform: translateX(-50%); pointer-events: none; filter: drop-shadow(0 8px 12px rgba(0,0,0,.5)); }
     #alert.show { display: flex; animation: alertIn .45s cubic-bezier(.3,1.5,.5,1); }
@@ -73,6 +118,22 @@
        again button. Banner words sit on the ribbon's front band (measured: 40% down the picture) */
     #end { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 45%, rgba(10,16,32,.35), rgba(6,10,22,.8)); }
     #end.show { display: flex; } #end.show .card { animation: cardIn .45s cubic-bezier(.3,1.5,.5,1); }
+    /* loading: the picture of the game in a felt frame, its name, a candy-cane bar with what is being made, a tip */
+    #boot { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; box-sizing: border-box;
+      background: radial-gradient(ellipse at 50% 40%, #1d2a4a, #0a0f1e 75%); color: #fff4d8; transition: opacity .5s; }
+    #boot.done { opacity: 0; pointer-events: none; }
+    #boot .art { width: min(40vh, 70vw); aspect-ratio: 1; border-radius: 20px; background: url(ui/hunt/boot-art.webp) center / cover; box-shadow: 0 0 0 4px #f4e8cf, 0 0 0 7px #b8864f, 0 14px 30px rgba(0,0,0,.6); transform: rotate(-1.5deg); animation: bootBob 3s ease-in-out infinite; }
+    @keyframes bootBob { 50% { transform: rotate(1deg) translateY(-6px); } }
+    #boot h1 { margin: 6px 0 0; text-align: center; color: #fff4d8; font: clamp(30px, 6vw, 46px)/1.05 var(--font, system-ui); text-shadow: 0 3px 0 #7a1f16, 0 5px 10px rgba(0,0,0,.5); }
+    #boot h1 small { display: block; margin-top: 4px; color: #ffd35a; font-size: .55em; text-shadow: 0 2px 0 #4a2c16; }
+    #boot .bar { position: relative; width: min(420px, 80vw); height: 22px; border-radius: 99px; background: #f4e8cf; box-shadow: 0 0 0 3px #b8864f, inset 0 2px 4px rgba(90,60,30,.4); overflow: hidden; }
+    #boot .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 99px; transition: width .25s;
+      background: repeating-linear-gradient(-45deg, #c8382a 0 12px, #fff4d8 12px 24px); background-size: 34px 100%; animation: bootCane 1s linear infinite; }
+    @keyframes bootCane { to { background-position: 34px 0; } }
+    #boot .what { display: flex; justify-content: space-between; width: min(420px, 80vw); font: 16px var(--font, system-ui); color: #e8dcc0; }
+    #boot .tip { max-width: min(460px, 86vw); min-height: 2.8em; margin: 4px 0 0; text-align: center; font: 15px/1.4 var(--font-read, system-ui); color: #cfc4ad; }
+    #boot .tip b { color: #ffd35a; font-weight: normal; }
+    @media (max-height: 520px) { #boot .art { width: 30vh; } #boot { gap: 8px; } }
     @keyframes cardIn { from { transform: translateY(30px) rotate(-3deg) scale(.9); opacity: 0; } }
     #end .card { position: relative; width: min(360px, 78vw); aspect-ratio: 575 / 720; background: url(ui/hunt/end-card.webp) center / 100% 100% no-repeat; filter: drop-shadow(0 10px 18px rgba(0,0,0,.55)); display: flex; flex-direction: column; align-items: center; transform: rotate(-1deg); }
     #end .banner { position: absolute; left: -16%; right: -16%; top: -9%; aspect-ratio: 1100 / 339; background: url(ui/hunt/end-banner.webp) center / 100% 100% no-repeat; }
@@ -80,7 +141,8 @@
     #end .pic { width: 62%; margin-top: 25%; aspect-ratio: 1; object-fit: contain; filter: drop-shadow(0 6px 6px rgba(60,30,10,.35)); }
     #end .sub { position: relative; z-index: 1; margin: 3% 0 0; padding: 0 10%; width: 100%; box-sizing: border-box; color: #4a2c16; font: clamp(15px, 4.2vw, 19px)/1.38 var(--font-read, system-ui); text-align: center; text-wrap: balance; }
     /* (z-index: the filtered picture above paints as its own layer and, as one line, the sentence came out hidden under it) */
-    #end .again { margin-top: auto; margin-bottom: 7%; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    #end .again { margin-top: auto; margin-bottom: 7%; display: flex; flex-direction: row; align-items: center; gap: 14px; }
+    #end button.lobby { background-image: url(ui/town/felt-green.webp); }
     #end button { width: 88px; height: 88px; border: 0; padding: 0 14px; cursor: pointer; background: url(ui/town/felt-red.webp) center / contain no-repeat; color: #fff; font: 19px/1.05 var(--font, system-ui); word-break: keep-all; filter: drop-shadow(0 4px 3px rgba(0,0,0,.4)); }
     #end button { position: relative; transition: transform .16s cubic-bezier(.3,1.6,.5,1), filter .16s; }
     #end button:active { transform: translateY(3px) scale(.96); transition-duration: .05s; }
@@ -142,7 +204,7 @@
     #coach kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: #f4ead2; color: #2b2016; font: 700 13px var(--font, system-ui); box-shadow: 0 2px 0 #7d5a34; vertical-align: 1px; }
     #coach .s { display: inline-block; } /* one sentence stays on its line; the next drops down whole */
     #coach .tk { display: inline-block; padding: 0 8px; border-radius: 999px; background: #2f6b3a; color: #fff; font-size: 13px; }
-    @media (min-width: 641px) and (max-width: 1200px) { body:not(.lobby) #coach { top: calc(max(8px, env(safe-area-inset-top)) + 96px); } } /* under the clock and meter when they would meet */
+    @media (min-width: 641px) and (max-width: 1200px) { body:not(.lobby) #coach { top: calc(max(8px, env(safe-area-inset-top)) + 96px); left: calc(max(10px, env(safe-area-inset-left)) + 186px); right: 10px; max-width: min(600px, calc(100vw - 206px)); } } /* under the clock and meter, right of the task list */
     @media (max-width: 640px) { #coach { top: 140px; font-size: 14px; border-left-width: 60px; padding: 5px 8px 5px 0; background-size: calc(100% - 76px) calc(100% - 20px); background-position: 60px 10px; } #coach img { width: 32px; height: 32px; } }
     /* line breaking per language (html lang is set by i18n.ts): Korean keeps words whole, Japanese breaks between
        phrases, English between words; pretty wrapping avoids a lone word on the last line. Long tokens still break
@@ -186,7 +248,7 @@
     #lobby { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%; z-index: 30; display: none; align-items: center; gap: 10px; transform: translateX(-50%) rotate(-.6deg);
       padding: 8px 10px 8px 12px; border-radius: 18px; background: #f4e8cf; color: #2b1a0e; white-space: nowrap;
       box-shadow: 0 0 0 3px #b8864f, inset 0 0 0 5px #f4e8cf, inset 0 0 0 7px rgba(184,134,79,.45), 0 8px 18px rgba(0,0,0,.45); }
-    @media (min-width: 641px) { #lobby { top: calc(max(10px, env(safe-area-inset-top)) + 78px); } } /* under the tip tag */
+    @media (min-width: 641px) { #lobby { top: calc(max(10px, env(safe-area-inset-top)) + var(--coachB, 78px)); } } /* under the tip tag, however many lines it has (the page measures it) */
     #lobby.show { display: flex; animation: cardIn .45s cubic-bezier(.3,1.5,.5,1); }
     #lobby > img { width: 40px; height: 40px; animation: tBob 1.4s ease-in-out infinite; }
     #lobby .txt { display: flex; flex-direction: column; line-height: 1.25; }
@@ -223,6 +285,7 @@
     #count .santa b { color: #b3261e; } #count .kid b { color: #2f6b3a; }
     body.menu #count, body.lobby #count { display: none; }
     @media (min-width: 1201px) { body:not(.lobby) #coach { top: calc(max(10px, env(safe-area-inset-top)) + 46px); } }
+    @media (min-width: 641px) and (max-width: 900px) { #count { left: calc(50vw + 116px); } } /* centred between the meter and the gear, not over the meter */
     @media (max-width: 640px) { #count { top: calc(max(8px, env(safe-area-inset-top)) + 138px); font-size: 13px; } #count img { width: 22px; height: 22px; } #coach { top: 188px; } } /* under the clock, the meter and the list */
     /* the kid's two skills: a bar at the bottom (mouse and keyboard), cooldowns over the round buttons (touch) */
     #skills { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 15; display: none; gap: 10px; pointer-events: none; }
@@ -252,12 +315,16 @@
   <div id="hud"><div class="clock"><span></span></div><div class="meter"><i></i><span></span></div></div>
   <div id="tasks"></div><div id="arrows"></div>
   <div id="dbg"></div>
-  <div id="end"><div class="card"><div class="banner"><span></span></div><img class="pic" alt="" /><p class="sub"></p><div class="again"><button type="button"></button></div></div></div>
+  <div id="end"><div class="card"><div class="banner"><span></span></div><img class="pic" alt="" /><p class="sub"></p><div class="again"><button type="button"></button><button type="button" class="lobby"></button></div></div></div>
   <div id="freeze"></div>
   <div id="coach"></div>
   <div id="stick" class="home"><i></i></div>
   <div id="tb"><div class="tbtn" id="tJump"></div><div class="tbtn" id="tAct"></div><div class="tbtn" id="tWhistle"></div></div>
   <button id="leave" type="button"></button>
+  <div id="hub"><button type="button" class="go" id="hStart"><i><img src="ui/hunt/role-santa.webp" alt="" /></i><span></span></button><button type="button" class="fr" id="hFriend"><i><img src="ui/hunt/human-badge.webp" alt="" /></i><span></span></button><button type="button" id="hSolo"><i><img src="ui/hunt/ai-badge.webp" alt="" /></i><span></span></button><button type="button" class="rk" id="hRank"><i><img src="ui/town/icon-medal-1.webp" alt="" /></i><span></span></button></div>
+  <div id="hubMe"><label><input id="hName" maxlength="12" autocomplete="off" spellcheck="false" /></label><small></small></div>
+  <button id="hWave" type="button"><b>&#x1F44B;</b><span></span><kbd>F</kbd></button>
+  <div id="rank"><div class="sheet"><button type="button" class="x"></button><h2></h2><p class="sub"></p><ol></ol></div></div>
   <div id="alert"><img alt="" /><div class="rib"><b></b></div><span></span></div>
   <div id="chat"><div class="log"></div><input id="chatIn" type="text" maxlength="60" autocomplete="off" enterkeyhint="send" /></div>
   <button id="chatBtn" type="button"></button>
@@ -266,7 +333,10 @@
     <div class="row"><span class="lLang"></span><div class="seg"><button type="button" data-l="ko">한국어</button><button type="button" data-l="en">English</button><button type="button" data-l="ja">日本語</button></div></div>
     <label class="row"><span class="lMusic"></span><span class="vol"><input type="range" id="vMusic" min="0" max="100" step="5" /><b></b></span></label>
     <label class="row"><span class="lSfx"></span><span class="vol"><input type="range" id="vSfx" min="0" max="100" step="5" /><b></b></span></label>
-    <button type="button" class="ok"></button></div></div>
+    <label class="row"><span class="lSens"></span><span class="vol"><input type="range" id="vSens" min="20" max="250" step="10" /><b></b></span></label>
+    <div class="btns"><button type="button" class="keysBtn"></button><button type="button" class="ok"></button></div><button type="button" class="quit"></button></div></div>
+  <div id="keys" class="card-wrap"><div class="felt"><h2></h2><table></table><button type="button" class="ok"></button></div></div>
+  <div id="boot"><div class="art"></div><h1></h1><div class="bar"><i></i></div><div class="what"><span></span><span class="pc">0%</span></div><p class="tip"></p></div>
   <div id="start" class="card-wrap"><div class="felt"><h1></h1><div class="load"><i></i></div><button type="button" id="bPlay"><img src="ui/hunt/role-santa.webp" alt="" /><span><b></b><small></small></span></button><button type="button" id="bFriend"><img src="ui/hunt/human-badge.webp" alt="" /><span><b></b><small></small></span></button><div class="friend"><button type="button" class="make"></button><div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" lang="en" inputmode="url" /><button type="button" class="go"></button></div><p class="msg"></p><button type="button" class="plain back"></button></div></div></div>
   <div id="skills"><div class="sk throw"><img src="ui/hunt/t-snowball.webp" alt="" /><div><b></b><small></small><div class="pips"></div></div><i class="cd"></i><span class="cdt"></span></div><div class="sk whistle"><img src="ui/hunt/t-whistle.webp" alt="" /><div><b></b><small></small></div><i class="cd"></i><span class="cdt"></span></div></div>
   <div id="count"><img src="ui/hunt/role-santa.webp" alt="" /><span class="santa"></span><i class="sep"></i><img src="ui/hunt/role-kid.webp" alt="" /><span class="kid"></span></div>

@@ -1,7 +1,7 @@
 // Numbers for one round of Real Santa Hunt, the head-count formula and the mission table. Everything here can be
 // tuned; the balance tool (tools/hunt-balance.ts) is how to check a change.
 
-export const ROUND_SEC = 300, BOTS = 20, MATCH_WAIT_SEC = 20;
+export const ROUND_SEC = 300, BOTS = 30, MATCH_WAIT_SEC = 20;
 export const SNOWBALLS = 3, TRAPS_PER_KID = 2, WRONG_HIT_COOLDOWN = 5, FREEZE_COOLDOWN = 30, FREEZE_RADIUS = 10;
 /** the freeze whistle: how long a freeze lasts (random between), the grace to stop after the whistle, and at most one
  *  heard move per santa per FREEZE_TELL_GAP seconds */

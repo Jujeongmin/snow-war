@@ -239,7 +239,7 @@ describe('Hunt', () => {
     const all = await server.huntStart();
     expect(Object.keys(all.santa)).toHaveLength(2);
     expect(Object.keys(all.kid)).toHaveLength(3);
-    expect(all.bodies).toBe(22);
+    expect(all.bodies).toBe(32);
     expect(all.kids).toBe(6);
     const slots = Object.values(all.santa) as number[];
     expect(slots[0] !== slots[1]).toBe(true);
