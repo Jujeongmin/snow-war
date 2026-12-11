@@ -861,6 +861,7 @@ input.button($('tJump'), 'jump', 'jumpHeld');
 }
 addEventListener('keydown', (e) => {
   if (setEl.classList.contains('show')) return; // the settings card owns the keys (Escape closes it)
+  if (e.code === 'Enter' && !e.repeat && net && phase !== 'menu' && !mg.isOpen) { e.preventDefault(); chatOpen(true); return; }
   keys.add(e.code); audio();
   // Tab locks or frees the mouse, in the gathering and in a round (not in a mission window or on the end card)
   if (e.code === 'Tab' && !e.repeat && phase !== 'menu' && !mg.isOpen && !outcome) { if (document.pointerLockElement) input.unlock(); else input.lock(); }
@@ -1192,7 +1193,44 @@ function toMenu() {
   startEl.classList.add('show'); lobbyEl.classList.remove('show'); $('lockTip').classList.remove('show'); lockKey = ''; roleEl.classList.remove('show'); endEl.classList.remove('show');
   $('tasks').innerHTML = ''; setStartBusy(false);
 }
+// ---------------------------------------------------------------- chat with the people in the room
+// It rides the 'act' relay ({ k: 'chat', t, o }), so the server needs nothing new. Names are P1..P8 in the order people
+// came in (everyone is "the real santa" here, so a nickname would mean nothing). A kid who is out sees the real santas,
+// so what the out say reaches only the others who are out until the round ends.
+const chatEl = $('chat'), chatLog = chatEl.querySelector('.log') as HTMLElement, chatIn = $('chatIn') as HTMLInputElement;
+const CHAT_COLORS = ['#ffd35a', '#8fd3ff', '#ff9f8f', '#b6f08a', '#e2a8ff', '#ffc58a', '#8af0d8', '#f0f08a'];
+let roomOrder: string[] = [], chatAt = 0;
+const chatWho = (acc: string) => { let i = roomOrder.indexOf(acc); if (i < 0) i = roomOrder.push(acc) - 1; return i; };
+const amOut = () => myRole === 'kid' && !!kids[myKid]?.out;
+function chatShow(m: any) {
+  if (!net || typeof m?.t !== 'string' || typeof m.a !== 'string') return;
+  const t = m.t.slice(0, 60).trim(); if (!t) return;
+  const ghost = !!m.o, mine = m.a === net.account;
+  if (ghost && !mine && phase === 'play' && !outcome && !amOut()) return;
+  const i = chatWho(m.a), ln = document.createElement('div'), who = document.createElement('b'); ln.className = 'ln';
+  who.textContent = `P${i + 1}`; who.style.color = CHAT_COLORS[i % CHAT_COLORS.length]; ln.append(who);
+  if (ghost) { const g = document.createElement('i'); g.textContent = W.chat.out; ln.append(g); }
+  ln.append(t); chatLog.append(ln);
+  while (chatLog.children.length > 8) chatLog.firstElementChild!.remove();
+  setTimeout(() => ln.classList.add('old'), 10000);
+}
+function chatOpen(on: boolean) {
+  if (on && !net) return;
+  chatEl.classList.toggle('open', on);
+  if (on) { keys.clear(); input.keys.clear(); if (document.pointerLockElement) input.unlock(); chatIn.focus(); }
+  else { chatIn.value = ''; chatIn.blur(); }
+}
+function chatSend() {
+  const t = chatIn.value.trim().slice(0, 60); chatOpen(false);
+  if (!t || !net || performance.now() - chatAt < 800) return;
+  chatAt = performance.now(); net.send('act', { k: 'chat', t, o: amOut() ? 1 : 0 });
+}
+function chatReset() { roomOrder = []; chatLog.replaceChildren(); chatOpen(false); document.body.classList.remove('net'); }
+chatIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); chatSend(); } else if (e.key === 'Escape') chatOpen(false); });
+chatIn.addEventListener('keyup', (e) => e.stopPropagation());
+$('chatBtn').addEventListener('click', () => { if (chatEl.classList.contains('open')) chatSend(); else chatOpen(true); });
 function leaveNet() {
+  chatReset();
   net?.close(); net = null; isHost = true; roles = null; accOfSlot.clear(); accOfKid.clear(); mates = []; starting = false; myKid = -1; lobbySlot.clear();
 }
 /** a round alone: me as the one real santa among the bots, three AI kids */
@@ -1218,12 +1256,14 @@ async function startOnline(how: Join = { quick: true }) {
   if (!n) { if ('quick' in how) startSolo(); else friendMsg.textContent = W.menu.offline; return; }
   net = n; isHost = false; starting = false;
   n.on('st', (m: any) => { if (phase === 'lobby') onLobbySt(m); else onSt(m); }); n.on('snap', onSnap);
-  n.on('act', (m: any) => { if (isHost && phase === 'play' && m?.a !== n.account) hostAct(m.a, m); });
+  document.body.classList.add('net');
+  n.on('act', (m: any) => { if (m?.k === 'chat') { chatShow(m); return; } if (isHost && phase === 'play' && m?.a !== n.account) hostAct(m.a, m); });
   n.on('go', () => { if (net === n && phase === 'lobby' && !starting) { starting = true; n.role().then(goRole).catch(() => { startSolo(); }); } });
   n.on('host', (m: any) => { if (net !== n) return; const me = m?.host === n.account; if (phase !== 'play') { isHost = me; return; } if (me && !isHost) becomeHost(); else if (!me) isHost = false; });
   n.on('left', (m: any) => { if (net !== n) return; if (phase === 'lobby') lobbyGone(m?.a); else if (isHost && phase === 'play') personLeft(m?.a); });
   // room news in the gathering, and on the end card too (a friends' room fills again while people read it)
-  n.onRoom((r) => { if (net !== n || (phase === 'play' && !outcome)) return; lobbyNames = Math.max(1, Object.keys(r.names).length); lobbyStartAt = r.startAt; isHost = r.host === n.account;
+  n.onRoom((r) => { if (net === n) for (const a of Object.keys(r.names)) chatWho(a);
+    if (net !== n || (phase === 'play' && !outcome)) return; lobbyNames = Math.max(1, Object.keys(r.names).length); lobbyStartAt = r.startAt; isHost = r.host === n.account;
     for (const a of [...lobbySlot.keys()]) if (!(a in r.names)) lobbyGone(a); });
   try {
     const h = await n.hello(W.reveal); lobbyStartAt = h.startAt; isHost = h.host === n.account;
@@ -1402,7 +1442,7 @@ function relabel() {
   for (const [id, t, sub] of [['bPlay', W.menu.play, W.menu.playSub], ['bFriend', W.menu.friend, W.menu.friendSub]] as const) { const b = $(id); b.querySelector('b')!.textContent = t; b.querySelector('small')!.textContent = sub; }
   (friendEl.querySelector('.make') as HTMLElement).textContent = W.menu.make; (friendEl.querySelector('.go') as HTMLElement).textContent = W.menu.join;
   (friendEl.querySelector('.back') as HTMLElement).textContent = W.menu.back; codeIn.placeholder = W.menu.codeHint;
-  (lobbyEl.querySelector('.alone') as HTMLElement).textContent = W.lobby.alone; leaveBtn.textContent = W.lobby.leave; $('leave').textContent = W.lobby.leave; friendMsg.textContent = '';
+  (lobbyEl.querySelector('.alone') as HTMLElement).textContent = W.lobby.alone; leaveBtn.textContent = W.lobby.leave; $('leave').textContent = W.lobby.leave; $('chatBtn').textContent = W.chat.btn; chatIn.placeholder = W.chat.ph; friendMsg.textContent = '';
   // lines kept until they change: forget them so the next frame writes them in the new language
   lobbyKey = ''; lockKey = ''; coachHtml = ''; kidPanel = ''; hudSec = -1; hudMeter = -1;
   if (roleEl.classList.contains('show')) roleWords();

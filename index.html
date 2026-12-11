@@ -42,6 +42,18 @@
       background: rgba(43,26,14,.82); color: #fff6e4; font: 15px var(--font, system-ui); box-shadow: 0 0 0 2px #b8864f, 0 3px 0 rgba(0,0,0,.35); }
     #leave:hover { background: rgba(120,40,24,.9); }
     body.spect:not(.ended) #leave { display: block; }
+    /* chat with the room: the lines fade after a while; Enter (or the button on a phone) opens the box */
+    #chat { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: 46px; z-index: 55; width: min(360px, 62vw); display: none; flex-direction: column; gap: 3px; pointer-events: none; }
+    body.net #chat { display: flex; }
+    body.touch #chat { bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 150px); }
+    #chat .log { display: flex; flex-direction: column; gap: 3px; }
+    #chat .ln { align-self: flex-start; max-width: 100%; padding: 3px 9px; border-radius: 10px; background: rgba(20,14,30,.55); color: #fff6e6; font: 600 14px/1.35 system-ui, sans-serif; text-shadow: 0 1px 2px #0008; overflow-wrap: anywhere; transition: opacity .6s; }
+    #chat .ln.old { opacity: 0; } #chat.open .ln.old { opacity: .85; }
+    #chat .ln b { margin-right: 6px; } #chat .ln i { font-style: normal; font-size: 11px; margin-right: 5px; padding: 0 5px; border-radius: 6px; background: #7b7b88; }
+    #chat input { display: none; pointer-events: auto; margin-top: 4px; height: 34px; padding: 0 12px; border: 2px solid #e7c78f; border-radius: 17px; background: rgba(255,248,236,.95); color: #3a2414; font: 600 15px system-ui, sans-serif; outline: none; }
+    #chat.open input { display: block; }
+    #chatBtn { display: none; position: fixed; right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 58px); z-index: 60; height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: rgba(60,30,20,.72); color: #fff3df; font: 700 13px system-ui, sans-serif; cursor: pointer; }
+    body.touch.net:not(.mg) #chatBtn { display: block; }
     body.spect #skills, body.spect #tAct, body.spect #tWhistle { display: none !important; }
     #dbg { position: fixed; right: 12px; top: 12px; color: #cfe; font: 12px monospace; background: rgba(0,0,0,.55); padding: 8px 10px; border-radius: 6px; pointer-events: none; white-space: pre; }
     /* the end card: a stitched felt sheet with a ribbon banner, the picture of how it ended, one line, and the felt
@@ -233,6 +245,8 @@
   <div id="stick" class="home"><i></i></div>
   <div id="tb"><div class="tbtn" id="tJump"></div><div class="tbtn" id="tAct"></div><div class="tbtn" id="tWhistle"></div></div>
   <button id="leave" type="button"></button>
+  <div id="chat"><div class="log"></div><input id="chatIn" type="text" maxlength="60" autocomplete="off" enterkeyhint="send" /></div>
+  <button id="chatBtn" type="button"></button>
   <button id="gear" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.3 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.3 2.6h4l.3-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
   <div id="settings" class="card-wrap"><div class="felt"><h2></h2>
     <div class="row"><span class="lLang"></span><div class="seg"><button type="button" data-l="ko">한국어</button><button type="button" data-l="en">English</button><button type="button" data-l="ja">日本語</button></div></div>
