@@ -325,6 +325,26 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
   return material;
 }
 
+// the eyes' look, made once and shared by every santa (never disposed per santa) ------------------------
+let beadM: THREE.MeshStandardMaterial | null = null, beadG: THREE.SphereGeometry | null = null;
+function beadEye() {
+  if (beadM) return beadM;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d')!;
+  const e = (x: number, y: number, w: number, h: number, f: string | CanvasGradient) => { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, w, h, 0, 0, 7); c.fill(); };
+  const g = c.createLinearGradient(0, 20, 0, 250); g.addColorStop(0, '#1a0f0c'); g.addColorStop(0.5, '#24150f'); g.addColorStop(1, '#4a2110'); c.fillStyle = g; c.fillRect(0, 0, 256, 256);
+  const q = c.createRadialGradient(128, 214, 8, 128, 204, 84); q.addColorStop(0, '#a8582a'); q.addColorStop(0.3, '#a8582a99'); q.addColorStop(1, '#a8582a00'); c.fillStyle = q; c.fillRect(0, 0, 256, 256);
+  e(92, 82, 30, 34, '#fff'); e(168, 176, 12, 13, 'rgba(255,255,255,.8)');
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return (beadM = new THREE.MeshStandardMaterial({ map: t, roughness: 0.12, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.12 }));
+}
+/** a sphere with its picture laid on from the front (u, v from x, y), so the catch-light sits where it is drawn */
+function beadEyeGeo() {
+  if (beadG) return beadG;
+  const g = new THREE.SphereGeometry(1, 28, 20), p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 + p.getX(i) * 0.5, 0.5 + p.getY(i) * 0.5);
+  return (beadG = g);
+}
+
 // helpers -------------------------------------------------------------------------------------------
 const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 function marchHead(x: number, y: number) { // face surface point + normal under (x, y) in the neutral head frame
@@ -441,11 +461,10 @@ export function buildPlushSanta(step = 0.015, envMap: THREE.Texture | null = nul
   if (!pose.rest) headPivot.rotation.set(pose.head.pitch, pose.head.yaw, pose.head.roll, 'YXZ');
   const hg = new THREE.Group(); hg.position.set(-NECK[0], -NECK[1], -NECK[2]); headPivot.add(hg);
 
-  // ----- eyes: soft matte porcelain whites with glossy black bead pupils (key art), seated on the face -----
-  const white = new THREE.MeshPhysicalMaterial({ color: 0xeeeae5, roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.45 });
-  const iris = new THREE.MeshPhysicalMaterial({ color: 0x07070a, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.14 });
-  const gaze = pose.gaze || [0, -0.1];
-  const W: Vec3 = [0.132, 0.176, 0.105], P: Vec3 = [0.058, 0.064, 0.03];
+  // ----- eyes: the kids' kind (hunt/char/build.ts softTex): one glossy dark-brown bead, a warm glow low in it and a
+  // big catch-light high on the outside, a little self-lit so they read at night; seated on the face -----
+  const eyeM = beadEye(), eyeG = beadEyeGeo();
+  const W: Vec3 = [0.112, 0.15, 0.1];
   const eyeGroups: THREE.Group[] = [];
   for (const [ex, ey] of EYES) {
     const hit = marchHead(ex, ey);
@@ -453,17 +472,8 @@ export function buildPlushSanta(step = 0.015, envMap: THREE.Texture | null = nul
     const eye = new THREE.Group();
     eye.position.copy(hit.p).addScaledVector(fwd, -W[2] * 0.36);
     eye.quaternion.setFromUnitVectors(V3(0, 0, 1), fwd);
-    const w = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), white); w.scale.set(...W); eye.add(w);
+    const w = new THREE.Mesh(eyeG, eyeM); w.scale.set(...W); eye.add(w); // (both catch-lights high on the left, as on the kids)
     hg.add(eye); eyeGroups.push(eye);
-    // pupil: where the (slightly converging) gaze meets the white, half sunk along the surface normal
-    const gz = fwd.clone().add(V3(gaze[0] - Math.sign(ex) * 0.05, gaze[1], 0)).normalize();
-    const lg = gz.clone().applyQuaternion(eye.quaternion.clone().invert());
-    const k = 1 / Math.hypot(lg.x / W[0], lg.y / W[1], lg.z / W[2]);
-    const sp = lg.clone().multiplyScalar(k);
-    const sn = V3(sp.x / W[0] ** 2, sp.y / W[1] ** 2, sp.z / W[2] ** 2).normalize();
-    const bead = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 24), iris); bead.scale.set(...P);
-    bead.position.copy(sp).addScaledVector(sn, -P[2] * 0.4);
-    bead.quaternion.setFromUnitVectors(V3(0, 0, 1), sn); eye.add(bead);
   }
 
   // ----- gold buckle on the belt (satin gold, no glare) -----
