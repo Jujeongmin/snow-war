@@ -466,6 +466,7 @@ function markBody(b: Body, text: string, color: string) { dropMark(b); b.mark = 
 function dropMark(b: Body) { if (!b.mark) return; scene.remove(b.mark); const m = b.mark.material as THREE.SpriteMaterial; m.map?.dispose(); m.dispose(); b.mark = null; }
 
 function reset() {
+  spectEnd();
   for (const b of bodies) { scene.remove(b.tag); dropMark(b); }
   for (const k of kids) { scene.remove(k.mesh); scene.remove(k.ring); k.ring.geometry.dispose(); (k.ring.material as THREE.Material).dispose(); if (k.bubble) scene.remove(k.bubble); } // rings are made per round
   for (const b of balls) scene.remove(b.m);
@@ -761,7 +762,7 @@ function sendSnap() {
   for (const o of bodies) b.push(r2(o.x), r2(o.y + o.hop), r2(o.z), r2(o.yaw), r2(o.speed), o.hop > 0 || o.air ? 1 : 0);
   for (const o of kids) k.push(r2(o.x), r2(o.y), r2(o.z), r2(o.yaw), r2(o.spd), r2(Math.max(0, o.stun)), o.balls, r2(Math.max(0, o.freezeCd)), r2(Math.max(0, o.cd)), o.out ? 1 : 0);
   net!.send('snap', { T: r2(T), m: meter, o: outcome, b, k, f: freezes.map((f) => [r2(f.x), r2(f.z), r2(f.t), r2(f.end), f.by.i]), j: bodies.filter((o) => o.jailed).map((o) => o.slot), e: netEv.splice(0),
-    r: outcome ? bodies.filter((o) => o.real).map((o) => o.slot) : undefined });
+    r: outcome || kids.some((o) => o.out && o.human) ? bodies.filter((o) => o.real).map((o) => o.slot) : undefined });
 }
 function onSnap(s: any) {
   if (isHost || phase !== 'play' || !s || !Array.isArray(s.b)) return;
@@ -774,6 +775,7 @@ function onSnap(s: any) {
     else if (e[0] === 'b') { const k = kids[e[1]]; if (k) ballFly(k, e[2], e[3], e[4], e[5], true); }
     else if (e[0] === 'y') { const k = kids[e[1]]; if (k && ['whistleSay', 'missed', 'found', 'wasBot'].includes(e[2])) sayLocal(k, e[2]); }
   }
+  if (Array.isArray(s.r)) realSeen = s.r;
   if (s.o && !outcome) { outcome = s.o; if (outcome === 'win') starUp(); reveal(s.r ?? []); mg.close(); showEnd(); }
 }
 function onSt(m: { a: string; s: number[] }) {
@@ -784,6 +786,22 @@ function onSt(m: { a: string; s: number[] }) {
   else if (s[0] === 1) { const k = kids[s[1]]; if (k && accOfKid.get(s[1]) === m.a) { k.t = pose; k.spd = pose.spd; } }
 }
 /** the end of an online round: the real santas get a gold tag */
+// a kid who is out watches the rest of the round from a free camera, with the real santas marked
+let spect = false, realSeen: number[] = []; const specPos = new THREE.Vector3();
+function spectStep(dt: number) {
+  const myK = kids[myKid];
+  if (!spect && myK?.out && !outcome) { spect = true; specPos.copy(cam.position); document.body.classList.add('spect'); input.pitch = Math.min(input.pitch, -0.35); }
+  if (!spect) return;
+  const real = isHost ? bodies.filter((b) => b.real).map((b) => b.slot) : realSeen;
+  for (const n of real) { const b = bodies[n]; if (b && !b.mark) markBody(b, W.reveal, '#ffd35a'); }
+  // fly: move along where I look, Space up, C down (touch: the stick, the jump button up)
+  const fx = Math.sin(input.yaw), fz = Math.cos(input.yaw), sp = (input.sprint ? 26 : 14) * dt;
+  specPos.x += (fx * input.my + fz * input.mx * -1) * sp; specPos.z += (fz * input.my - fx * input.mx * -1) * sp;
+  specPos.y += ((input.jumpHeld ? 1 : 0) - (input.downHeld ? 1 : 0)) * sp;
+  specPos.x = Math.max(LO - 30, Math.min(HI + 30, specPos.x)); specPos.z = Math.max(LO - 30, Math.min(HI + 30, specPos.z)); specPos.y = Math.max(1.5, Math.min(45, specPos.y));
+  cam.position.lerp(specPos, 1 - Math.exp(-dt * 10)); cam.rotation.set(input.pitch, input.yaw + Math.PI, 0);
+}
+function spectEnd() { spect = false; realSeen = []; document.body.classList.remove('spect'); }
 function reveal(slots: number[]) { if (net) for (const n of slots) if (bodies[n] && n !== realSlot) markBody(bodies[n], W.reveal, '#ffd35a'); }
 /** someone left in the middle: their santa becomes a bot, their kid an AI kid; no santa left: the kids win */
 function personLeft(acc: string) {
@@ -1152,6 +1170,7 @@ function qwerty(v: string) {
   return o.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 codeIn.addEventListener('input', (e) => { if ((e as InputEvent).isComposing) return; codeIn.value = qwerty(codeIn.value).slice(0, 4); friendMsg.textContent = ''; });
+$('leave').addEventListener('click', () => { leaveNet(); toMenu(); });
 codeIn.addEventListener('compositionend', () => { codeIn.value = qwerty(codeIn.value).slice(0, 4); });
 codeIn.addEventListener('keydown', (e) => {
   e.stopPropagation(); if (e.key === 'Enter') { joinCode(); return; }
@@ -1168,6 +1187,7 @@ let lobbyNames = 1, lobbyStartAt = 0, lobbyKey = '', roleT = 0;
 /** in the gathering: which body each other waiting person walks (mine is 0) */
 const lobbySlot = new Map<string, number>(); const LOBBY_MAX = 8;
 function toMenu() {
+  spectEnd();
   phase = 'menu'; mg.close(); document.body.classList.add('menu'); document.body.classList.remove('kid', 'ended', 'frozen', 'lobby');
   startEl.classList.add('show'); lobbyEl.classList.remove('show'); $('lockTip').classList.remove('show'); lockKey = ''; roleEl.classList.remove('show'); endEl.classList.remove('show');
   $('tasks').innerHTML = ''; setStartBusy(false);
@@ -1382,7 +1402,7 @@ function relabel() {
   for (const [id, t, sub] of [['bPlay', W.menu.play, W.menu.playSub], ['bFriend', W.menu.friend, W.menu.friendSub]] as const) { const b = $(id); b.querySelector('b')!.textContent = t; b.querySelector('small')!.textContent = sub; }
   (friendEl.querySelector('.make') as HTMLElement).textContent = W.menu.make; (friendEl.querySelector('.go') as HTMLElement).textContent = W.menu.join;
   (friendEl.querySelector('.back') as HTMLElement).textContent = W.menu.back; codeIn.placeholder = W.menu.codeHint;
-  (lobbyEl.querySelector('.alone') as HTMLElement).textContent = W.lobby.alone; leaveBtn.textContent = W.lobby.leave; friendMsg.textContent = '';
+  (lobbyEl.querySelector('.alone') as HTMLElement).textContent = W.lobby.alone; leaveBtn.textContent = W.lobby.leave; $('leave').textContent = W.lobby.leave; friendMsg.textContent = '';
   // lines kept until they change: forget them so the next frame writes them in the new language
   lobbyKey = ''; lockKey = ''; coachHtml = ''; kidPanel = ''; hudSec = -1; hudMeter = -1;
   if (roleEl.classList.contains('show')) roleWords();
@@ -1507,7 +1527,7 @@ function frame(now: number) {
     const k = Math.min(4, 1 + Math.max(0, Math.hypot(cam.position.x - s.x, cam.position.z - s.z) - 15) / 5); lab.scale.set((lab.userData.sx ?? 1.5) * k, 1.5 * k, 1);
     lab.position.y = 2.7 + 0.75 * (k - 1) + Math.sin(now / 420 + s.x) * 0.08; }
   taskArrows();
-  if (myRole === 'kid') aim(now); else aimRing.visible = false;
+  if (myRole === 'kid' && !spect) aim(now); else aimRing.visible = false;
   const left = Math.max(0, 300 - T);
   hudShow(left);
   coach(dt, spot, near);
@@ -1517,10 +1537,13 @@ function frame(now: number) {
   }).join('\n') : '';
   // camera
   const fx = Math.sin(input.yaw), fz = Math.cos(input.yaw);
-  camPos.set(av.x - fx * 6 * Math.cos(input.pitch), av.y + 2.2 - Math.sin(input.pitch) * 6, av.z - fz * 6 * Math.cos(input.pitch));
-  camClear(av.x, av.y + 1.6, av.z);
-  cam.position.lerp(camPos, 1 - Math.exp(-dt * 12));
-  if (camRaised) cam.lookAt(av.x + fx * 4, av.y + 1.2, av.z + fz * 4); else cam.rotation.set(input.pitch, input.yaw + Math.PI, 0);
+  spectStep(dt);
+  if (!spect) {
+    camPos.set(av.x - fx * 6 * Math.cos(input.pitch), av.y + 2.2 - Math.sin(input.pitch) * 6, av.z - fz * 6 * Math.cos(input.pitch));
+    camClear(av.x, av.y + 1.6, av.z);
+    cam.position.lerp(camPos, 1 - Math.exp(-dt * 12));
+    if (camRaised) cam.lookAt(av.x + fx * 4, av.y + 1.2, av.z + fz * 4); else cam.rotation.set(input.pitch, input.yaw + Math.PI, 0);
+  }
   townBells();
   if (ac) { const l = ac.listener; l.positionX.value = cam.position.x; l.positionY.value = cam.position.y; l.positionZ.value = cam.position.z; l.forwardX.value = fx; l.forwardY.value = 0; l.forwardZ.value = fz; }
   sky.update(T, cam); view.update(T, cam);
