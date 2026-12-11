@@ -262,7 +262,9 @@ function renderTasks() {
 // an arrow on the screen's edge for each open task out of sight, pointing the way, with the task's icon
 const arrowEls: { el: HTMLElement; tip: HTMLElement; img: HTMLImageElement; k: string }[] = [], ARV = new THREE.Vector3();
 function taskArrows() {
-  const open = outcome || mg.isOpen ? [] : spots.filter(openTask), w = innerWidth, h = innerHeight, pad = 40;
+  const open = outcome || mg.isOpen ? [] : spots.filter(openTask), w = innerWidth, h = innerHeight, pad = innerHeight <= 520 ? 28 : 40;
+  // an arrow on the left edge would sit on the task list: it goes just right of the list instead
+  const tl = open.length ? $('tasks').getBoundingClientRect() : null;
   open.forEach((s, i) => {
     let a = arrowEls[i];
     if (!a) { const el = document.createElement('div'); el.className = 'tarrow'; el.innerHTML = '<i></i><img alt="">'; $('arrows').append(el); a = { el, tip: el.firstElementChild as HTMLElement, img: el.lastElementChild as HTMLImageElement, k: '' }; arrowEls.push(a); }
@@ -270,7 +272,9 @@ function taskArrows() {
     const behind = ARV.z > 1; let x = ARV.x, y = ARV.y; if (behind) { x = -x; y = -y; if (Math.abs(y) < 0.3) y = -1; }
     if (!behind && Math.abs(x) < 0.94 && Math.abs(y) < 0.9) { a.el.style.display = 'none'; return; } // in sight: its ring and name say it
     const sx = (x * w) / 2, sy = (-y * h) / 2, k = Math.min((w / 2 - pad) / Math.max(1e-6, Math.abs(sx)), (h / 2 - pad) / Math.max(1e-6, Math.abs(sy)));
-    a.el.style.display = ''; a.el.style.transform = `translate(${(w / 2 + sx * k).toFixed(1)}px,${(h / 2 + sy * k).toFixed(1)}px)`;
+    let px = w / 2 + sx * k; const py = h / 2 + sy * k;
+    if (tl && tl.width && py > tl.top - pad && py < tl.bottom + pad && px < tl.right + pad) px = tl.right + pad;
+    a.el.style.display = ''; a.el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`;
     a.tip.style.transform = `rotate(${Math.atan2(sy, sx).toFixed(3)}rad)`;
     const kind = s.kind === 'tree' ? 'm-star' : 'm-' + s.kind; if (a.k !== kind) { a.k = kind; a.img.src = `ui/hunt/${kind}.webp`; }
   });
