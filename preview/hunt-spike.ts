@@ -17,7 +17,7 @@ import { attachSongbook } from '../src/hunt/char/songbook.ts';
 import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, FREEZE_TELL_GAP, RESCUE_SEC, SNOWBALLS, THROW_RANGE, WRONG_HIT_COOLDOWN } from '../src/hunt/rules.ts';
 import { jailSpot } from '../src/hunt/jail.ts';
 import { joinHunt, type HuntNet, type Join, type MyRole, type Roles } from '../src/hunt/net.ts';
-import { joinHub, addWin, topWins, type Hub, type HubState } from '../src/hunt/hub.ts';
+import { joinHub, addWin, topWins, renameOnBoard, type Hub, type HubState } from '../src/hunt/hub.ts';
 import { T as W, loudWord, applyLang, FONT, LANG, setLang, type Lang } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
 import { TownTree } from '../src/town/tree.ts';
@@ -1255,8 +1255,17 @@ nameIn.value = myName;
 const myTag = () => { const me = bodies[realSlot]; if (me) dropMark(me); }; // my own name is on the tag up in the corner, not over my head
 nameIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') nameIn.blur(); });
 nameIn.addEventListener('keyup', (e) => e.stopPropagation());
-nameIn.addEventListener('focus', () => { keys.clear(); input.keys.clear(); if (document.pointerLockElement) input.unlock(); });
-nameIn.addEventListener('change', () => { const v = nameIn.value.trim().slice(0, 12); if (v) { myName = v; localStorage.setItem('hunt-name', v); } nameIn.value = myName; myTag(); });
+nameIn.addEventListener('focus', () => { keys.clear(); input.keys.clear(); if (document.pointerLockElement) input.unlock(); hubMeEl.classList.add('editing'); });
+nameIn.addEventListener('blur', () => hubMeEl.classList.remove('editing'));
+nameIn.addEventListener('change', () => {
+  const v = nameIn.value.trim().slice(0, 12);
+  if (v && v !== myName) { myName = v; localStorage.setItem('hunt-name', v); renameOnBoard(v); hubMeEl.classList.remove('saved'); void hubMeEl.offsetWidth; hubMeEl.classList.add('saved'); }
+  nameIn.value = myName; myTag();
+});
+// the pencil: start editing (all of the name selected); while editing it is a tick that saves
+const penEl = hubMeEl.querySelector('.pen') as HTMLButtonElement;
+penEl.addEventListener('mousedown', (e) => e.preventDefault()); // keep the focus where it is, so the click decides
+penEl.addEventListener('click', () => { audio(); if (document.activeElement === nameIn) nameIn.blur(); else { nameIn.focus(); nameIn.select(); } });
 /** into the lobby (from loading, the end card, a leave button): the town by the tree, then the room in the background */
 async function enterHub() {
   leaveNet(); rankEl.classList.remove('show'); startEl.classList.remove('friends', 'show');
@@ -1311,8 +1320,12 @@ async function showRank() {
   const rows = await topWins(); if (!rankEl.classList.contains('show')) return;
   if (!rows) { note(W.hub.rankOff); return; } if (!rows.length) { note(W.hub.rankEmpty); return; }
   ol.replaceChildren();
-  rows.forEach((r, i) => {
-    if (i === 20) { const g = document.createElement('li'); g.className = 'gap'; ol.append(g); }
+  // as many as the window holds (a row is 40 px; the title, the margins and my own row below take the rest), at most 10
+  const fit = Math.max(3, Math.min(10, Math.floor((innerHeight * 0.9 - 150) / 40) - 1));
+  const meAt = rows.findIndex((r) => r.me), shown = rows.slice(0, fit);
+  if (meAt >= fit) shown.push(rows[meAt]);
+  shown.forEach((r, i) => {
+    if (i === fit) { const g = document.createElement('li'); g.className = 'gap'; ol.append(g); }
     const li = document.createElement('li'); li.classList.toggle('me', r.me);
     const n = r.rank <= 3 ? Object.assign(document.createElement('img'), { src: `ui/town/icon-medal-${r.rank}.webp`, alt: String(r.rank) }) : Object.assign(document.createElement('span'), { className: 'n', textContent: String(r.rank) });
     const nm = Object.assign(document.createElement('span'), { className: 'nm', textContent: r.name }), w = Object.assign(document.createElement('span'), { className: 'w', textContent: W.hub.wins(r.wins) });
@@ -1579,6 +1592,7 @@ function relabel() {
   againBtn.innerHTML = `${W.btn.again}<kbd>R</kbd>`; lobbyEndBtn.textContent = W.hub.lobby;
   for (const [id, t] of [['hStart', W.hub.start], ['hFriend', W.hub.friend], ['hSolo', W.hub.solo], ['hRank', W.hub.rank]] as const) $(id).querySelector('span')!.textContent = t;
   $('hWave').querySelector('span')!.textContent = W.hub.wave; nameIn.placeholder = W.hub.name; hubKey = '';
+  penEl.title = W.hub.rename; penEl.setAttribute('aria-label', W.hub.rename);
   rankEl.querySelector('h2')!.textContent = W.hub.rankTitle; rankEl.querySelector('.sub')!.textContent = W.hub.rankSub; rankEl.querySelector('.x')!.textContent = W.hub.close;
   gearEl.setAttribute('aria-label', W.set.open); mg.label(W.close);
   setEl.querySelector('h2')!.textContent = W.set.title; setEl.querySelector('.lLang')!.textContent = W.set.lang;

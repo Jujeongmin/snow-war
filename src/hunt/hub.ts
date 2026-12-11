@@ -43,6 +43,14 @@ export async function addWin(name: string) {
   const gs = await server(); if (!gs) return;
   try { await gs.remoteFunction('submitScore', ['hunt', 1, name.slice(0, 12) || 'Santa']); } catch { /* the board is a bonus */ }
 }
+/** a new name: shown on this week's board at once if I am on it (adds 0 wins, the server keeps the new nickname) */
+export async function renameOnBoard(name: string) {
+  const gs = await server(); if (!gs) return;
+  try {
+    const mine = await timeout(gs.remoteFunction('getMyRank', ['hunt']) as Promise<{ entry: Entry | null }>, 8000);
+    if (mine.entry) await gs.remoteFunction('submitScore', ['hunt', 0, name.slice(0, 12)]);
+  } catch { /* the next win carries it */ }
+}
 /** this week's top 20 and my own place (null: no server) */
 export async function topWins(): Promise<RankRow[] | null> {
   const gs = await server(); if (!gs) return null;

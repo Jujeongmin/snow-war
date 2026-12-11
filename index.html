@@ -64,8 +64,12 @@
     #hubMe { display: none; position: fixed; left: max(10px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); z-index: 30; flex-direction: row; align-items: center; gap: 0; } /* the head count beside the tag, so the pair is one row */
     body.hub #hubMe { display: flex; }
     #hubMe label { display: flex; align-items: center; height: 50px; padding: 0 20px 0 64px; box-sizing: border-box; border-style: solid; border-width: 0 7px 0 52px; border-image: url(ui/town/tag-red.webp) 0 20 0 160 fill / 0 7px 0 52px; background: linear-gradient(#a8261c, #a8261c) 52px 3px / calc(100% - 59px) calc(100% - 6px) no-repeat border-box; padding-left: 10px; filter: drop-shadow(0 3px 3px rgba(0,0,0,.4)); cursor: text; }
-    #hubMe input { width: 9.5em; border: 0; border-bottom: 2px dashed rgba(255,244,216,.55); background: none; color: #fff4d8; font: 19px var(--font, system-ui); outline: none; padding: 2px 0; }
+    #hubMe input { width: 8em; border: 0; border-bottom: 2px dashed rgba(255,244,216,.55); cursor: text; background: none; color: #fff4d8; font: 19px var(--font, system-ui); outline: none; padding: 2px 0; }
     #hubMe input:focus { border-bottom-color: #ffd35a; }
+    #hubMe .pen { flex: none; width: 34px; height: 34px; margin-left: 8px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; background: #f4e8cf; box-shadow: 0 0 0 2px #b8864f, 0 2px 3px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; transition: transform .15s; }
+    #hubMe .pen svg { width: 20px; height: 20px; fill: none; stroke: #7a1f16; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; } #hubMe .pen .ok { display: none; stroke: #2f6b3a; stroke-width: 3; }
+    #hubMe.editing .pen { background: #d9f2c8; box-shadow: 0 0 0 2px #2f6b3a, 0 2px 3px rgba(0,0,0,.35); } #hubMe.editing .pen .p { display: none; } #hubMe.editing .pen .ok { display: block; }
+    #hubMe .pen:hover { transform: scale(1.1); } #hubMe.saved label { animation: tagSaved .6s; } @keyframes tagSaved { 40% { filter: drop-shadow(0 0 8px #ffd35a) brightness(1.15); } }
     #hubMe small { margin-left: 8px; padding: 3px 10px; border-radius: 10px; background: rgba(20,14,30,.55); color: #fff6e6; font: 14px var(--font-read, system-ui); }
     #hWave { display: none; position: fixed; right: calc(max(10px, env(safe-area-inset-right)) + 6px); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 14px); z-index: 30; width: 88px; height: 88px; border: 0; padding: 0; cursor: pointer; background: url(ui/town/felt-cream.webp) center / contain no-repeat; filter: drop-shadow(0 4px 3px rgba(0,0,0,.4));
       flex-direction: column; align-items: center; justify-content: center; color: #4a2c16; font: 14px/1.1 var(--font, system-ui); }
@@ -74,10 +78,10 @@
     #hWave:active { transform: translateY(3px) scale(.96); }
     #rank { position: fixed; inset: 0; z-index: 70; display: none; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 45%, rgba(10,16,32,.3), rgba(6,10,22,.75)); }
     #rank.show { display: flex; } #rank.show .sheet { animation: cardIn .45s cubic-bezier(.3,1.5,.5,1); }
-    #rank .sheet { position: relative; width: min(400px, 88vw); aspect-ratio: 760 / 1039; max-height: 86vh; box-sizing: border-box; padding: 9% 7% 8% 13%; background: url(ui/town/ledger.webp) center / 100% 100% no-repeat; filter: drop-shadow(0 12px 18px rgba(0,0,0,.55)); transform: rotate(-1deg); display: flex; flex-direction: column; color: #2b1a0e; }
+    #rank .sheet { position: relative; width: min(400px, 88vw); min-height: min(420px, 70vh); max-height: 90vh; box-sizing: border-box; padding: 38px 26px 34px 50px; background: url(ui/town/ledger.webp) center / 100% 100% no-repeat; transform: rotate(-1deg); display: flex; flex-direction: column; color: #2b1a0e; border-radius: 12px; box-shadow: 0 16px 28px -8px rgba(0,0,0,.6); } /* box-shadow, not a drop-shadow filter: the filter dropped the title on phones */
     #rank h2 { margin: 0; color: #7a1f16; font: 28px/1.1 var(--font, system-ui); text-align: center; } #rank .sub { margin: 4px 0 10px; font: 13px/1.3 var(--font-read, system-ui); color: #6a4c2c; text-align: center; }
-    #rank ol { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; scrollbar-width: thin; }
-    #rank li { display: flex; align-items: center; gap: 10px; height: 38px; margin: 0 0 5px; padding: 0 12px 0 6px; border-radius: 10px; background: rgba(255,250,240,.92); box-shadow: 0 1px 0 rgba(150,110,60,.35); font: 19px var(--font, system-ui); }
+    #rank ol { list-style: none; margin: 0; padding: 0; overflow: hidden; } /* as many rows as the window holds (showRank counts them): never a scrollbar */
+    #rank li { display: flex; align-items: center; gap: 10px; height: 36px; margin: 0 0 4px; padding: 0 12px 0 6px; border-radius: 10px; background: rgba(255,250,240,.92); box-shadow: 0 1px 0 rgba(150,110,60,.35); font: 19px var(--font, system-ui); }
     #rank li .n { width: 32px; text-align: center; color: #7a5a34; flex: none; font-size: 18px; } #rank li img { width: 32px; height: 32px; flex: none; }
     #rank li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #rank li .w { flex: none; color: #7a1f16; font-size: 20px; }
     #rank li.me { background: #ffe9a8; box-shadow: 0 0 0 2px #d9a63a; } #rank li.gap { height: 6px; background: none; box-shadow: none; }
@@ -85,7 +89,7 @@
     #rank .x { position: absolute; right: -12px; top: -12px; width: 56px; height: 56px; border: 0; cursor: pointer; background: url(ui/town/felt-red.webp) center / contain no-repeat; color: #fff; font: 15px var(--font, system-ui); filter: drop-shadow(0 3px 3px rgba(0,0,0,.4)); }
     @media (max-width: 1139px) and (min-width: 641px) { #hub { top: calc(max(14px, env(safe-area-inset-top)) + 62px); } } /* not room beside my tag: under it */
     @media (max-width: 640px) { #hub { gap: 6px; top: calc(max(14px, env(safe-area-inset-top)) + 54px); } #hub button { width: 64px; } #hub button i { width: 54px; height: 54px; } #hub button img { width: 34px; height: 34px; } #hub .go i { width: 64px; height: 64px; } #hub .go img { width: 42px; height: 42px; } #hub button span { font-size: 12px; padding: 2px 6px; }
-      #hubMe label { height: 42px; padding: 0 16px 0 8px; border-width: 0 6px 0 44px; border-image-width: 0 6px 0 44px; background-position: 44px 3px; background-size: calc(100% - 50px) calc(100% - 6px); } #hubMe input { font-size: 16px; width: 7.5em; } }
+      #hubMe label { height: 42px; padding: 0 16px 0 8px; border-width: 0 6px 0 44px; border-image-width: 0 6px 0 44px; background-position: 44px 3px; background-size: calc(100% - 50px) calc(100% - 6px); } #hubMe input { font-size: 16px; width: 6.2em; } #hubMe .pen { width: 30px; height: 30px; margin-left: 6px; } #hubMe .pen svg { width: 17px; height: 17px; } #hubMe small { font-size: 12px; padding: 2px 7px; margin-left: 6px; } }
     body.hub #hud, body.hub #tasks, body.hub #arrows, body.hub #tAct, body.hub #count, body.hub #coach { display: none; }
     /* the last kid's news in the middle, in the end card's dress: a bobbing picture over the red ribbon, the words on its front
        band (40% down, as on the end card), the detail on a stitched cream strip under it */
@@ -322,7 +326,7 @@
   <div id="tb"><div class="tbtn" id="tJump"></div><div class="tbtn" id="tAct"></div><div class="tbtn" id="tWhistle"></div></div>
   <button id="leave" type="button"></button>
   <div id="hub"><button type="button" class="go" id="hStart"><i><img src="ui/hunt/role-santa.webp" alt="" /></i><span></span></button><button type="button" class="fr" id="hFriend"><i><img src="ui/hunt/human-badge.webp" alt="" /></i><span></span></button><button type="button" id="hSolo"><i><img src="ui/hunt/ai-badge.webp" alt="" /></i><span></span></button><button type="button" class="rk" id="hRank"><i><img src="ui/town/icon-medal-1.webp" alt="" /></i><span></span></button></div>
-  <div id="hubMe"><label><input id="hName" maxlength="12" autocomplete="off" spellcheck="false" /></label><small></small></div>
+  <div id="hubMe"><label><input id="hName" maxlength="12" autocomplete="off" spellcheck="false" /><button type="button" class="pen"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p" d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5zM14 6.5l3.5 3.5"/><path class="ok" d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></label><small></small></div>
   <button id="hWave" type="button"><b>&#x1F44B;</b><span></span><kbd>F</kbd></button>
   <div id="rank"><div class="sheet"><button type="button" class="x"></button><h2></h2><p class="sub"></p><ol></ol></div></div>
   <div id="alert"><img alt="" /><div class="rib"><b></b></div><span></span></div>
