@@ -47,7 +47,7 @@ interface Words {
   act: (touch: boolean, key: K) => string;
   tip: { freeze: string; goal: string; move: (touch: boolean, key: K) => string; find: string; loud: string; kid: string; run: (touch: boolean, key: K) => string; jump: (touch: boolean, key: K) => string };
   /** the end card: [banner title, line under the picture] */
-  end: { win: [string, string]; caught: (sec: number) => [string, string]; timeout: [string, string] };
+  end: { win: [string, string]; caught: (sec: number) => [string, string]; timeout: [string, string]; out: [string, string] };
   click: string;
   /** the mission window's close button, read aloud only */
   close: string;
@@ -65,7 +65,7 @@ interface Words {
   /** a caught santa in the snowman jail, and a teammate who can free them */
   jail: { in: string; free: (act: string) => string; freeing: string };
   /** the end card seen by a kid, and the one when every santa left */
-  endKid: { win: [string, string]; caught: (sec: number) => [string, string]; timeout: [string, string] }; fled: [string, string];
+  endKid: { win: [string, string]; caught: (sec: number) => [string, string]; timeout: [string, string]; out: [string, string] }; fled: [string, string];
   /** over the real santas when the round ends, and over a fellow santa during it */
   reveal: string; mate: string;
   /** the head count at the top centre: real santas still free (and how many are caught) and kids */
@@ -96,25 +96,25 @@ const ko: Words = {
     move: (t, k) => t ? '화면 왼쪽을 끌어서 걸어요. 오른쪽을 끌면 둘러봐요.' : `${k('W')}${k('A')}${k('S')}${k('D')}로 걸어요. 마우스를 끌어서 둘러봐요. ${k('Tab')}을 누르면 마우스가 잠겨요.`,
     find: '땅에 빛나는 <b>노란 고리</b>가 임무 자리예요. 다른 산타들처럼 천천히 가 보세요.',
     loud: '임무마다 소리가 나요. <b>큰 소리</b>는 멀리 들리니 봇 산타가 많은 곳에서 하세요.',
-    kid: '<b>꼬마</b>가 가까이 있어요! 꼬마는 소리를 듣고 진짜 산타를 찾아요. 잠깐 봇처럼 걸어요.',
+    kid: '<b>꼬마</b>가 가까이 있어요! 임무 소리와 뛰는 소리는 꼬마에게 들려요. 지나갈 때까지 뛰지 말고 <b>걷기만</b> 해요.',
     run: (t, k) => (t ? '스틱을 끝까지 밀면 뛰어요.' : `${k('Shift')}를 누르면 뛰어요.`) + ' 빠르지만 <b>봇은 뛰지 않아서</b> 눈에 띄어요.',
     jump: (t, k) => (t ? '<b class="tk">점프</b> 버튼으로' : `${k('Space')}로`) + ' 점프해서 지붕 위 굴뚝 임무도 할 수 있어요.',
   },
-  end: { win: ['산타 승리!', '별을 달았어요. 아무도 진짜 산타를 몰랐어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타가 들켰어요.`], timeout: ['꼬마 승리!', '시간이 다 됐어요. 선물을 다 못 돌렸어요.'] },
+  end: { win: ['산타 승리!', '별을 달았어요. 아무도 진짜 산타를 몰랐어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타가 들켰어요.`], timeout: ['꼬마 승리!', '시간이 다 됐어요. 선물을 다 못 돌렸어요.'], out: ['산타 승리!', '꼬마들이 눈덩이를 다 써 버렸어요.'] },
   click: '클릭',
   close: '닫기',
   set: { title: '설정', lang: '언어', music: '음악', sfx: '효과음', done: '확인', open: '설정 열기' },
   menu: { play: '시작하기', playSub: '마을을 돌아다니며 같이 할 사람을 기다려요', friend: '친구랑 하기', friendSub: '방 코드로 친구와 같이 해요', make: '방 만들기', join: '들어가기', codeHint: '코드 4자리', back: '뒤로', noRoom: '그 코드의 방을 찾을 수 없어요.', offline: '지금은 연결할 수 없어요. 잠시 뒤에 다시 해 주세요.' },
   lobby: { title: '같이 할 사람 찾는 중', count: (n) => `${n}명`, sec: (s) => `${s}초`, leave: '나가기', now: '지금 시작', alone: '아무도 안 오면 혼자 시작해요', friendTitle: '친구 방', code: (c) => `코드 ${c}`, tell: '친구에게 코드를 알려 주세요', waitHost: '방장이 시작하면 시작해요', start: '시작' },
   role: { santa: ['당신은 진짜 산타!', '봇 산타들 사이에 숨어 선물 임무를 해요. 꼬마들에게 들키면 안 돼요.'], santaTeam: (n) => `진짜 산타는 ${n}명. 동료 머리 위에 표시가 보여요.`, kid: ['당신은 꼬마!', '산타들 속에 진짜 산타가 숨어 있어요. 소리를 듣고 찾아 눈덩이를 던져요.'] },
-  kid: { throw: '던지기', whistle: '호루라기', balls: '눈덩이', ready: '호루라기 준비', wait: (s) => `호루라기 ${s}초`, pile: '눈더미에서 눈덩이를 채워요', stunned: '봇을 맞혔어요! 잠깐 멍해요',
+  kid: { throw: '던지기', whistle: '호루라기', balls: '눈덩이', ready: '호루라기 준비', wait: (s) => `호루라기 ${s}초`, pile: '눈덩이를 다 썼어요. <b>탈락!</b> 친구들을 지켜봐요', stunned: '봇을 맞혔어요! 잠깐 멍해요',
     tipGoal: '수상한 소리를 내는 산타를 찾아요. 진짜 산타를 맞히면 이겨요.',
     tipThrow: (t, k) => t ? '산타를 톡 눌러 고르면 빨간 원이 따라다녀요. <b>던지기</b>로 던져요. 겹쳐 있으면 한 번 더 눌러 다음 산타로.' : `산타 쪽을 보면 빨간 원이 생겨요. ${k('휠')}이나 ${k('C')}로 다음 산타, ${k('F')}로 던져요.`,
     tipWhistle: (t, k) => t ? '<b>호루라기</b>를 불면 근처 산타가 모두 멈춰요. 움직이는 산타가 진짜예요.' : `${k('Q')} 호루라기를 불면 근처 산타가 모두 멈춰요. 움직이는 산타가 진짜예요.` },
   jail: { in: '잡혔어요! 눈사람 감옥에서 동료를 기다려요.', free: (a) => `감옥 옆에서 ${a} 꾹 눌러 동료를 꺼내요.`, freeing: '동료를 꺼내는 중…' },
-  endKid: { win: ['산타 승리!', '별이 달렸어요. 진짜 산타를 끝내 못 찾았어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타를 찾았어요!`], timeout: ['꼬마 승리!', '시간 끝! 산타가 선물을 다 못 돌렸어요.'] },
+  endKid: { win: ['산타 승리!', '별이 달렸어요. 진짜 산타를 끝내 못 찾았어요.'], caught: (s) => ['꼬마 승리!', `${s}초 만에 진짜 산타를 찾았어요!`], timeout: ['꼬마 승리!', '시간 끝! 산타가 선물을 다 못 돌렸어요.'], out: ['산타 승리!', '눈덩이를 다 썼는데 진짜 산타를 못 맞혔어요.'] },
   fled: ['꼬마 승리!', '진짜 산타가 모두 떠났어요.'],
-  reveal: '진짜 산타', mate: '동료', sk: { throw: '눈덩이', throwDesc: '고른 산타에게 던져요 · C 다른 산타', whistle: '호루라기', whistleDesc: '10m 안 산타가 모두 멈춰요', refill: '눈더미에서 채워요', stun: (s) => `봇을 맞혀 멍 ${s}초` }, count: { santa: (n, c) => `진짜 산타 ${n}명${c ? ` (${c}명 갇힘)` : ''}`, kid: (n) => `꼬마 ${n}명` }, lockOn: (k) => `드래그로 둘러보기 · ${k('Tab')} 마우스 잠그기`, lockOff: (k) => `${k('Tab')} 마우스 풀기`,
+  reveal: '진짜 산타', mate: '동료', sk: { throw: '눈덩이', throwDesc: '고른 산타에게 던져요 · C 다른 산타', whistle: '호루라기', whistleDesc: '10m 안 산타가 모두 멈춰요', refill: '다 썼어요 · 탈락', stun: (s) => `봇을 맞혀 멍 ${s}초` }, count: { santa: (n, c) => `진짜 산타 ${n}명${c ? ` (${c}명 갇힘)` : ''}`, kid: (n) => `꼬마 ${n}명` }, lockOn: (k) => `드래그로 둘러보기 · ${k('Tab')} 마우스 잠그기`, lockOff: (k) => `${k('Tab')} 마우스 풀기`,
 };
 
 const en: Words = {
@@ -137,25 +137,25 @@ const en: Words = {
     move: (t, k) => t ? 'Drag the left side of the screen to walk. Drag the right side to look around.' : `Walk with ${k('W')}${k('A')}${k('S')}${k('D')}. Drag the mouse to look around. ${k('Tab')} locks the mouse.`,
     find: 'The glowing <b>yellow rings</b> on the ground are gift jobs. Stroll over like the other Santas.',
     loud: 'Every job makes a sound. <b>Loud</b> ones carry far, so do them where lots of bot Santas are.',
-    kid: 'A <b>kid</b> is close! Kids listen for the real Santa. Walk like a bot for a bit.',
+    kid: 'A <b>kid</b> is close! Kids hear mission sounds and running. <b>Just walk</b> until they pass.',
     run: (t, k) => (t ? 'Push the stick all the way to run.' : `Hold ${k('Shift')} to run.`) + ' It’s fast, but <b>bots never run</b>, so you stand out.',
     jump: (t, k) => (t ? 'Tap <b class="tk">Jump</b>' : `Press ${k('Space')}`) + ' to jump up onto roofs for the chimney jobs.',
   },
-  end: { win: ['Santa Wins!', 'The star is up. Nobody spotted the real Santa.'], caught: (s) => ['Kids Win!', `The real Santa was spotted after ${s} s.`], timeout: ['Kids Win!', "Time's up. Not every present went out."] },
+  end: { win: ['Santa Wins!', 'The star is up. Nobody spotted the real Santa.'], caught: (s) => ['Kids Win!', `The real Santa was spotted after ${s} s.`], timeout: ['Kids Win!', "Time's up. Not every present went out."], out: ['Santa Wins!', 'The kids ran out of snowballs.'] },
   click: 'Click',
   close: 'Close',
   set: { title: 'Settings', lang: 'Language', music: 'Music', sfx: 'Sound effects', done: 'Done', open: 'Open settings' },
   menu: { play: 'Start', playSub: 'Walk around town while others join', friend: 'Play with Friends', friendSub: 'Share a room code with friends', make: 'Make a Room', join: 'Join', codeHint: '4-letter code', back: 'Back', noRoom: 'No room with that code.', offline: "Can't connect right now. Try again soon." },
   lobby: { title: 'Finding players', count: (n) => `${n} here`, sec: (s) => `${s}s`, leave: 'Leave', now: 'Start now', alone: "If nobody comes, you'll play alone", friendTitle: 'Friends room', code: (c) => `Code ${c}`, tell: 'Tell your friends the code', waitHost: 'Starts when the host is ready', start: 'Start' },
   role: { santa: ["You're the real Santa!", 'Hide among the bot Santas and do the present jobs. Don\'t let the kids find you.'], santaTeam: (n) => `${n} real Santas. A mark shows over your teammates.`, kid: ["You're a kid!", 'The real Santa is hiding among the Santas. Listen, find them and throw a snowball.'] },
-  kid: { throw: 'Throw', whistle: 'Whistle', balls: 'Snowballs', ready: 'Whistle ready', wait: (s) => `Whistle ${s}s`, pile: 'Refill at the snow pile', stunned: 'That was a bot! Dazed for a bit',
+  kid: { throw: 'Throw', whistle: 'Whistle', balls: 'Snowballs', ready: 'Whistle ready', wait: (s) => `Whistle ${s}s`, pile: 'Out of snowballs. <b>You\'re out!</b> Watch your friends', stunned: 'That was a bot! Dazed for a bit',
     tipGoal: 'Find the Santa making the odd sounds. Hit the real one to win.',
     tipThrow: (t, k) => t ? 'Tap a Santa to pick it: the red ring follows it. <b>Throw</b> to throw. In a crowd, tap again for the next one.' : `Face a Santa and a red ring appears. ${k('Wheel')} or ${k('C')} for the next Santa, ${k('F')} to throw.`,
     tipWhistle: (t, k) => t ? 'Blow the <b>Whistle</b>: every Santa nearby stops. The one still moving is real.' : `Press ${k('Q')} to whistle: every Santa nearby stops. The one still moving is real.` },
   jail: { in: 'Caught! Wait in the snowman jail for a teammate.', free: (a) => `Hold ${a} by the jail to free your teammates.`, freeing: 'Freeing your teammates…' },
-  endKid: { win: ['Santa Wins!', 'The star went up. You never found the real Santa.'], caught: (s) => ['Kids Win!', `You found the real Santa in ${s} s!`], timeout: ['Kids Win!', "Time's up! Santa didn't get the presents out."] },
+  endKid: { win: ['Santa Wins!', 'The star went up. You never found the real Santa.'], caught: (s) => ['Kids Win!', `You found the real Santa in ${s} s!`], timeout: ['Kids Win!', "Time's up! Santa didn't get the presents out."], out: ['Santa Wins!', 'All snowballs gone, and no real Santa hit.'] },
   fled: ['Kids Win!', 'Every real Santa left.'],
-  reveal: 'Real Santa', mate: 'Teammate', sk: { throw: 'Snowball', throwDesc: 'Throw at the picked Santa · C next', whistle: 'Whistle', whistleDesc: 'Santas within 10 m freeze', refill: 'Refill at the snow pile', stun: (s) => `Hit a bot: dazed ${s}s` }, count: { santa: (n, c) => `${n} real Santa${n === 1 ? '' : 's'}${c ? ` (${c} caught)` : ''}`, kid: (n) => `${n} kid${n === 1 ? '' : 's'}` }, lockOn: (k) => `Drag to look · ${k('Tab')} lock mouse`, lockOff: (k) => `${k('Tab')} free mouse`,
+  reveal: 'Real Santa', mate: 'Teammate', sk: { throw: 'Snowball', throwDesc: 'Throw at the picked Santa · C next', whistle: 'Whistle', whistleDesc: 'Santas within 10 m freeze', refill: 'All gone · out', stun: (s) => `Hit a bot: dazed ${s}s` }, count: { santa: (n, c) => `${n} real Santa${n === 1 ? '' : 's'}${c ? ` (${c} caught)` : ''}`, kid: (n) => `${n} kid${n === 1 ? '' : 's'}` }, lockOn: (k) => `Drag to look · ${k('Tab')} lock mouse`, lockOff: (k) => `${k('Tab')} free mouse`,
 };
 
 const ja: Words = {
@@ -178,25 +178,25 @@ const ja: Words = {
     move: (t, k) => t ? '画面の左側をドラッグして歩こう。右側をドラッグすると見回せるよ。' : `${k('W')}${k('A')}${k('S')}${k('D')}で歩こう。マウスをドラッグして見回そう。${k('Tab')}でマウスを固定できるよ。`,
     find: '地面に光る<b>黄色い輪</b>がお仕事の場所。ほかのサンタのようにゆっくり行ってみよう。',
     loud: 'お仕事には音がするよ。<b>大きな音</b>は遠くまで聞こえるので、ボットのサンタが多い場所でやろう。',
-    kid: '<b>子ども</b>が近くにいるよ！子どもは音を聞いて本物のサンタを探すよ。しばらくボットのふりをして歩こう。',
+    kid: '<b>子ども</b>が近くにいるよ！任務の音や走る音は聞こえちゃう。通り過ぎるまで走らずに<b>歩くだけ</b>にしよう。',
     run: (t, k) => (t ? 'スティックを端まで倒すと走れるよ。' : `${k('Shift')}を押すと走れるよ。`) + '速いけど、<b>ボットは走らない</b>ので目立つよ。',
     jump: (t, k) => (t ? '<b class="tk">ジャンプ</b>ボタンで' : `${k('Space')}で`) + 'ジャンプして、屋根の上のえんとつのお仕事もできるよ。',
   },
-  end: { win: ['サンタの勝ち！', '星をかざったよ。だれも本物のサンタに気づかなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタが見つかった。`], timeout: ['子どもの勝ち！', '時間切れ。プレゼントを配りきれなかった。'] },
+  end: { win: ['サンタの勝ち！', '星をかざったよ。だれも本物のサンタに気づかなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタが見つかった。`], timeout: ['子どもの勝ち！', '時間切れ。プレゼントを配りきれなかった。'], out: ['サンタの勝ち！', '子どもたちが雪玉を使い切った。'] },
   click: 'クリック',
   close: '閉じる',
   set: { title: '設定', lang: '言語', music: '音楽', sfx: '効果音', done: 'OK', open: '設定を開く' },
   menu: { play: 'はじめる', playSub: '町を歩きながら仲間を待とう', friend: '友だちと遊ぶ', friendSub: 'ルームコードで友だちと遊ぼう', make: 'ルームを作る', join: '入る', codeHint: '4文字のコード', back: 'もどる', noRoom: 'そのコードのルームが見つかりません。', offline: '今はつながりません。少しあとでもう一度どうぞ。' },
   lobby: { title: '仲間をさがしています', count: (n) => `${n}人`, sec: (s) => `${s}秒`, leave: 'ぬける', now: '今すぐ開始', alone: 'だれも来なければひとりで始まるよ', friendTitle: '友だちルーム', code: (c) => `コード ${c}`, tell: '友だちにコードを教えよう', waitHost: 'ホストが始めたらスタート', start: 'スタート' },
   role: { santa: ['あなたは本物のサンタ！', 'ボットのサンタにまぎれてお仕事しよう。子どもに見つかっちゃだめ。'], santaTeam: (n) => `本物のサンタは${n}人。仲間の頭の上に印が見えるよ。`, kid: ['あなたは子ども！', 'サンタの中に本物がかくれているよ。音を聞いて見つけ、雪玉を投げよう。'] },
-  kid: { throw: '投げる', whistle: '笛', balls: '雪玉', ready: '笛OK', wait: (s) => `笛 ${s}秒`, pile: '雪の山で雪玉を補充しよう', stunned: 'ボットだった！ちょっとぼんやり',
+  kid: { throw: '投げる', whistle: '笛', balls: '雪玉', ready: '笛OK', wait: (s) => `笛 ${s}秒`, pile: '雪玉を使い切った。<b>脱落！</b>仲間を見守ろう', stunned: 'ボットだった！ちょっとぼんやり',
     tipGoal: 'あやしい音を出すサンタをさがそう。本物に当てたら勝ち。',
     tipThrow: (t, k) => t ? 'サンタをタップで選ぶと赤い輪がついていくよ。<b>投げる</b>で投げよう。重なっていたらもう一度タップで次のサンタへ。' : `サンタの方を向くと赤い輪が出るよ。${k('ホイール')}か${k('C')}で次のサンタ、${k('F')}で投げよう。`,
     tipWhistle: (t, k) => t ? '<b>笛</b>を吹くと近くのサンタがみんな止まる。動いたら本物だよ。' : `${k('Q')}で笛を吹くと近くのサンタがみんな止まる。動いたら本物だよ。` },
   jail: { in: 'つかまった！雪だるまの牢屋で仲間を待とう。', free: (a) => `牢屋のそばで${a}長押しして仲間を出そう。`, freeing: '仲間を出しています…' },
-  endKid: { win: ['サンタの勝ち！', '星がかざられた。本物のサンタは見つからなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタを見つけた！`], timeout: ['子どもの勝ち！', '時間切れ！サンタはプレゼントを配りきれなかった。'] },
+  endKid: { win: ['サンタの勝ち！', '星がかざられた。本物のサンタは見つからなかった。'], caught: (s) => ['子どもの勝ち！', `${s}秒で本物のサンタを見つけた！`], timeout: ['子どもの勝ち！', '時間切れ！サンタはプレゼントを配りきれなかった。'], out: ['サンタの勝ち！', '雪玉を使い切って、本物のサンタに当てられなかった。'] },
   fled: ['子どもの勝ち！', '本物のサンタがみんな帰っちゃった。'],
-  reveal: '本物のサンタ', mate: '仲間', sk: { throw: '雪玉', throwDesc: '選んだサンタに投げる · C 次へ', whistle: 'ホイッスル', whistleDesc: '10m以内のサンタが止まる', refill: '雪山で補充しよう', stun: (s) => `ボットに当てた ぼーっ${s}秒` }, count: { santa: (n, c) => `本物のサンタ ${n}人${c ? `（${c}人つかまった）` : ''}`, kid: (n) => `子ども ${n}人` }, lockOn: (k) => `ドラッグで見回す · ${k('Tab')} マウスを固定`, lockOff: (k) => `${k('Tab')} マウスを解除`,
+  reveal: '本物のサンタ', mate: '仲間', sk: { throw: '雪玉', throwDesc: '選んだサンタに投げる · C 次へ', whistle: 'ホイッスル', whistleDesc: '10m以内のサンタが止まる', refill: '使い切った · 脱落', stun: (s) => `ボットに当てた ぼーっ${s}秒` }, count: { santa: (n, c) => `本物のサンタ ${n}人${c ? `（${c}人つかまった）` : ''}`, kid: (n) => `子ども ${n}人` }, lockOn: (k) => `ドラッグで見回す · ${k('Tab')} マウスを固定`, lockOff: (k) => `${k('Tab')} マウスを解除`,
 };
 
 export let T: Words = { ko, en, ja }[LANG];

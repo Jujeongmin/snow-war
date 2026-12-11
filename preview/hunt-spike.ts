@@ -15,9 +15,8 @@ import { optimizeSanta, furLod } from '../src/render/characters.ts';
 import { makeKid, preloadKids, KidAnim } from '../src/hunt/char/kid.ts';
 import { attachSongbook } from '../src/hunt/char/songbook.ts';
 import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, FREEZE_TELL_GAP, RESCUE_SEC, SNOWBALLS, THROW_RANGE, WRONG_HIT_COOLDOWN } from '../src/hunt/rules.ts';
-import { pileSpot, jailSpot } from '../src/hunt/jail.ts';
+import { jailSpot } from '../src/hunt/jail.ts';
 import { joinHunt, type HuntNet, type Join, type MyRole, type Roles } from '../src/hunt/net.ts';
-import { PILE_RADIUS } from '../src/hunt/tools.ts';
 import { T as W, loudWord, applyLang, FONT, LANG, setLang, type Lang } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
 import { TownTree } from '../src/town/tree.ts';
@@ -238,15 +237,6 @@ function taskArrows() {
   });
   for (let i = open.length; i < arrowEls.length; i++) arrowEls[i].el.style.display = 'none';
 }
-// the snow pile where kids fill up on snowballs (3 each; a wrong hit spends one, so a kid can't throw at everyone)
-const PILE = pileSpot(town);
-{
-  const mat = new THREE.MeshStandardMaterial({ color: 0xf4f7fc, roughness: 0.85 }), pile = new THREE.Group(); pile.position.set(PILE.x, 0, PILE.z);
-  const mound = new THREE.Mesh(new THREE.SphereGeometry(1.1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat); mound.scale.set(1, 0.55, 0.85); pile.add(mound);
-  const ball = new THREE.SphereGeometry(0.16, 20, 12);
-  for (const [x, y, z] of [[0.2, 0.62, 0.1], [-0.15, 0.6, -0.05], [0.0, 0.66, -0.25], [0.35, 0.5, -0.3], [-0.4, 0.45, 0.25], [0.05, 0.8, -0.08]] as const) { const b = new THREE.Mesh(ball, mat); b.position.set(x, y, z); pile.add(b); }
-  pile.traverse((o) => { o.castShadow = o.receiveShadow = true; }); scene.add(pile);
-}
 // the things at the sleigh and reindeer jobs, parked at the kerb on the far side of the ring from the road's middle
 const deer: Deer[] = [];
 for (const s of spots) {
@@ -405,6 +395,8 @@ function mySound(kind: string, loud: number, sfx = kind) {
 interface Kid { i: number; x: number; y: number; z: number; yaw: number; mesh: THREE.Group; anim: KidAnim; spd: number; path: { x: number; z: number }[]; susp: Map<number, number>; stun: number; cd: number; balls: number;
   clue: { x: number; z: number; w: number; t: number } | null; think: number; target: number; stuck: number; bubble: THREE.Sprite | null; bubbleT: number; ring: THREE.Mesh;
   freezeCd: number; froze: Set<number>;
+  /** out of the round: every snowball thrown (3 a round, none come back) */
+  out: boolean;
   /** a person plays this kid (no AI); mine: me; t: its pose from the network */
   human: boolean; mine: boolean; t: Pose | null }
 const kids: Kid[] = [];
@@ -484,7 +476,7 @@ function reset() {
   for (let i = 0; i < nKids; i++) {
     const p = roadPoint(); const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.85, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: KID_COL[i % KID_COL.length], depthWrite: false }));
     scene.add(ring); const mine = i === myKid, human = mine || accOfKid.has(i);
-    kids.push({ i, x: p.x, y: 0, z: p.z, yaw: 0, mesh: kidMesh(i).root, anim: kidPool[i].anim, spd: 0, path: [], susp: new Map(), stun: 0, cd: 0, balls: SNOWBALLS, clue: null, think: R(0, 0.3), target: -1, stuck: 0, bubble: null, bubbleT: 0, ring, freezeCd: human ? 10 : R(8, 16), froze: new Set(),
+    kids.push({ i, x: p.x, y: 0, z: p.z, yaw: 0, mesh: kidMesh(i).root, anim: kidPool[i].anim, spd: 0, path: [], susp: new Map(), stun: 0, cd: 0, balls: SNOWBALLS, clue: null, think: R(0, 0.3), target: -1, stuck: 0, bubble: null, bubbleT: 0, ring, freezeCd: human ? 10 : R(8, 16), froze: new Set(), out: false,
       human, mine, t: null });
   }
   const av = bodies[realSlot] ?? kids[myKid];
@@ -591,6 +583,7 @@ function hear(k: Kid, e: Ev) {
 function stepKid(k: Kid, dt: number) {
   k.cd -= dt; k.freezeCd -= dt;
   for (const [s, v] of k.susp) k.susp.set(s, v * Math.pow(0.97, dt));
+  if (k.out || k.balls <= 0) { k.spd = 0; k.path = []; return; } // every snowball gone: out of the round
   if (k.stun > 0) { k.stun -= dt; return; }
   if (freezes.some((f) => f.by === k)) { k.spd = 0; return; } // whistling: stand and listen
   // eyes: running Santas and Santas up on roofs stand out
@@ -604,11 +597,7 @@ function stepKid(k: Kid, dt: number) {
     k.think = 0.3;
     let top = -1, tv = 0; for (const [s, v] of k.susp) if (v > tv) { tv = v; top = s; }
     k.target = tv > TH * 0.5 && !bodies[top]?.jailed ? top : -1; // half sure: go look. The whistle settles it; sure: throw
-    if (Math.hypot(PILE.x - k.x, PILE.z - k.z) <= PILE_RADIUS && k.balls < SNOWBALLS) k.balls = SNOWBALLS; // at the pile: a fresh armful
-    if (k.balls <= 0 && !(k.target >= 0 && k.freezeCd <= 0)) { // out of snowballs: off to the pile (a whistle can still be blown on the way)
-      k.target = -1;
-      if (!k.path.length || Math.hypot(k.path[k.path.length - 1].x - PILE.x, k.path[k.path.length - 1].z - PILE.z) > 1.5) k.path = route(k.x, k.z, PILE.x, PILE.z, [0, 0]);
-    } else if (k.target >= 0) {
+    if (k.target >= 0) {
       const b = bodies[k.target], d = Math.hypot(b.x - k.x, b.z - k.z);
       if (d < 7 && k.freezeCd <= 0 && !k.froze.has(b.slot) && tv < TH * 1.6) { k.froze.add(b.slot); startFreeze(k); }
       else if (tv > TH && d < 9 && k.cd <= 0 && k.balls > 0 && los(k.x, k.z, b.x, b.z)) { throwBall(k, b); }
@@ -730,15 +719,17 @@ function hostAct(acc: string, a: any) {
   else if (a.k === 'star' && b && !b.jailed && meter >= 100 && Math.hypot(b.x - treeSpot.x, b.z - treeSpot.z) < 3.5) {
     outcome = 'win'; noise('star', b.x, b.y + 3, b.z, 1); starUp();
   } else if (a.k === 'free' && b && !b.jailed && Math.hypot(b.x - JAIL.x, b.z - JAIL.z) < 3) freeJail();
-  else if (a.k === 'throw' && k?.human && k.balls > 0 && k.cd <= 0 && k.stun <= 0) {
+  else if (a.k === 'throw' && k?.human && !k.out && k.balls > 0 && k.cd <= 0 && k.stun <= 0) {
     const t = bodies[Number(a.slot) | 0]; if (t && !t.jailed && Math.hypot(t.x - k.x, t.z - k.z) <= THROW_RANGE + 1) throwBall(k, t);
-  } else if (a.k === 'whistle' && k?.human && k.freezeCd <= 0 && k.stun <= 0) startFreeze(k);
+  } else if (a.k === 'whistle' && k?.human && !k.out && k.freezeCd <= 0 && k.stun <= 0) startFreeze(k);
 }
 function starUp() { tree.starLit = true; tree.set({ lv: 6, n: 0, goal: 20 }, true); }
-/** a person's kid on the host: its clocks, and a fresh armful at the pile */
-function stepHumanKid(k: Kid, dt: number) {
-  k.cd -= dt; k.freezeCd -= dt; if (k.stun > 0) k.stun -= dt;
-  if (k.balls < SNOWBALLS && Math.hypot(PILE.x - k.x, PILE.z - k.z) <= PILE_RADIUS) k.balls = SNOWBALLS;
+/** a person's kid on the host: its clocks */
+function stepHumanKid(k: Kid, dt: number) { k.cd -= dt; k.freezeCd -= dt; if (k.stun > 0) k.stun -= dt; }
+/** a kid whose last snowball has landed is out of the round; with every kid out the santas win */
+function kidsOut() {
+  for (const k of kids) if (!k.out && k.balls <= 0 && !balls.some((b) => b.by === k)) { k.out = true; k.path = []; k.spd = 0; k.target = -1; }
+  if (!outcome && kids.length && kids.every((k) => k.out)) outcome = 'out';
 }
 /** ease a body or a kid towards its pose from the network (a jump of more than 8 m is a teleport) */
 function follow(o: { x: number; y: number; z: number; yaw: number; t: Pose | null }, dt: number) {
@@ -750,7 +741,7 @@ function follow(o: { x: number; y: number; z: number; yaw: number; t: Pose | nul
 function sendSnap() {
   const b: number[] = [], k: number[] = [];
   for (const o of bodies) b.push(r2(o.x), r2(o.y + o.hop), r2(o.z), r2(o.yaw), r2(o.speed), o.hop > 0 || o.air ? 1 : 0);
-  for (const o of kids) k.push(r2(o.x), r2(o.y), r2(o.z), r2(o.yaw), r2(o.spd), r2(Math.max(0, o.stun)), o.balls, r2(Math.max(0, o.freezeCd)), r2(Math.max(0, o.cd)));
+  for (const o of kids) k.push(r2(o.x), r2(o.y), r2(o.z), r2(o.yaw), r2(o.spd), r2(Math.max(0, o.stun)), o.balls, r2(Math.max(0, o.freezeCd)), r2(Math.max(0, o.cd)), o.out ? 1 : 0);
   net!.send('snap', { T: r2(T), m: meter, o: outcome, b, k, f: freezes.map((f) => [r2(f.x), r2(f.z), r2(f.t), r2(f.end), f.by.i]), j: bodies.filter((o) => o.jailed).map((o) => o.slot), e: netEv.splice(0),
     r: outcome ? bodies.filter((o) => o.real).map((o) => o.slot) : undefined });
 }
@@ -758,7 +749,7 @@ function onSnap(s: any) {
   if (isHost || phase !== 'play' || !s || !Array.isArray(s.b)) return;
   lastSnapAt = performance.now(); snapT = s.T; meter = s.m;
   bodies.forEach((o, i) => { o.jailed = s.j.includes(o.slot); if (o.mine) return; const q = i * 6; o.t = { x: s.b[q], y: s.b[q + 1], z: s.b[q + 2], yaw: s.b[q + 3], spd: s.b[q + 4], air: s.b[q + 5] }; o.speed = s.b[q + 4]; o.air = s.b[q + 5]; o.hop = 0; });
-  kids.forEach((o, i) => { const q = i * 9; o.stun = s.k[q + 5]; o.balls = s.k[q + 6]; o.freezeCd = s.k[q + 7]; o.cd = s.k[q + 8]; if (o.mine) return; o.t = { x: s.k[q], y: s.k[q + 1], z: s.k[q + 2], yaw: s.k[q + 3], spd: s.k[q + 4], air: 0 }; o.spd = s.k[q + 4]; });
+  kids.forEach((o, i) => { const q = i * 10; o.out = !!s.k[q + 9]; o.stun = s.k[q + 5]; o.balls = s.k[q + 6]; o.freezeCd = s.k[q + 7]; o.cd = s.k[q + 8]; if (o.mine) return; o.t = { x: s.k[q], y: s.k[q + 1], z: s.k[q + 2], yaw: s.k[q + 3], spd: s.k[q + 4], air: 0 }; o.spd = s.k[q + 4]; });
   freezes.length = 0; for (const f of s.f) freezes.push({ by: kids[f[4]] ?? kids[0], x: f[0], z: f[1], t: f[2], end: f[3] });
   for (const e of s.e as any[]) {
     if (e[0] === 's') { if (realSlot >= 0 && e[6] === realSlot) continue; heard(e[1], e[2], e[3], e[4], e[5], e[6]); }
@@ -820,9 +811,9 @@ async function again() {
 /** the end card: banner words, the picture of how it ended, one line */
 function showEnd() {
   const E = myRole === 'kid' ? W.endKid : W.end;
-  const [title, sub] = outcome === 'fled' ? W.fled : outcome === 'caught' ? E.caught(Math.floor(T)) : outcome === 'win' ? E.win : E.timeout;
+  const [title, sub] = outcome === 'fled' ? W.fled : outcome === 'caught' ? E.caught(Math.floor(T)) : outcome === 'win' ? E.win : outcome === 'out' ? E.out : E.timeout;
   const ban = endEl.querySelector('.banner span') as HTMLElement; ban.textContent = title; centreInk(ban); (endEl.querySelector('.sub') as HTMLElement).textContent = sub;
-  (endEl.querySelector('.pic') as HTMLImageElement).src = `ui/hunt/${outcome === 'win' ? 'end-santa' : outcome === 'timeout' ? 'end-time' : 'end-kid'}.webp`;
+  (endEl.querySelector('.pic') as HTMLImageElement).src = `ui/hunt/${outcome === 'win' || outcome === 'out' ? 'end-santa' : outcome === 'timeout' ? 'end-time' : 'end-kid'}.webp`;
   bgmLevel(BGM_VOL * 0.4); endEl.classList.add('show'); document.body.classList.add('ended'); if (document.pointerLockElement) document.exitPointerLock();
 }
 input.button($('tJump'), 'jump', 'jumpHeld');
@@ -925,11 +916,11 @@ function tapAt(cx: number, cy: number) {
   aimSlot = aimHold = i < 0 ? l[0] : l[(i + 1) % l.length]; return true;
 }
 function kidThrow() {
-  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || aimSlot < 0 || k.balls <= 0 || k.cd > 0 || k.stun > 0) return;
+  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || aimSlot < 0 || k.out || k.balls <= 0 || k.cd > 0 || k.stun > 0) return;
   kidThrew = true; doAct({ k: 'throw', slot: aimSlot });
 }
 function kidWhistle() {
-  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || k.freezeCd > 0 || k.stun > 0) return;
+  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || k.out || k.freezeCd > 0 || k.stun > 0) return;
   kidWhistled = true; doAct({ k: 'whistle' });
 }
 /** a santa freeing the jail: hold the mission key next to it for RESCUE_SEC */
@@ -1017,7 +1008,7 @@ const kidStepT = new Map<Kid, number>();
 function kidSteps(dt: number) {
   const me = cam.position;
   for (const k of kids) {
-    if (k.spd < 0.5) continue;
+    if (k.out || k.spd < 0.5) continue;
     const t = (kidStepT.get(k) ?? 0) - dt; if (t > 0) { kidStepT.set(k, t); continue; }
     kidStepT.set(k, k.spd > 3.3 ? 0.36 : 0.44);
     const d = Math.hypot(k.x - me.x, k.z - me.z); if (d > 14) continue;
@@ -1081,9 +1072,9 @@ const countSanta = $('count').querySelector('.santa') as HTMLElement, countKid =
 /** the head count at the top centre, for everyone: the real santas (bodies past the bots; a guest is not told who)
  *  still free and how many sit in the jail, and the kids */
 function countShow() {
-  const total = Math.max(1, nBodies - BOTS), caught = bodies.filter((b) => b.jailed).length, key = `${LANG}|${total}|${caught}|${nKids}`;
+  const total = Math.max(1, nBodies - BOTS), caught = bodies.filter((b) => b.jailed).length, kidsIn = kids.length ? kids.filter((k) => !k.out).length : nKids, key = `${LANG}|${total}|${caught}|${kidsIn}`;
   if (key === countKey) return; countKey = key;
-  countSanta.innerHTML = W.count.santa(total - caught, caught).replace(/(\d+)/, '<b>$1</b>'); countKid.innerHTML = W.count.kid(nKids).replace(/(\d+)/, '<b>$1</b>');
+  countSanta.innerHTML = W.count.santa(total - caught, caught).replace(/(\d+)/, '<b>$1</b>'); countKid.innerHTML = W.count.kid(kidsIn).replace(/(\d+)/, '<b>$1</b>');
 }
 function hudShow(left: number) {
   countShow();
@@ -1369,7 +1360,7 @@ function relabel() {
   if (endEl.classList.contains('show')) showEnd();
 }
 relabel();
-(window as any).__h = { get tasks() { return tasks; }, myStepLog, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, PILE, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
+(window as any).__h = { get tasks() { return tasks; }, myStepLog, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
   startSolo, startOnline, hostAct, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
 /** the town behind the first card. While loading it holds still (the loader's heavy steps would make a turning
@@ -1408,7 +1399,7 @@ function frame(now: number) {
     if (isHost) T += dt; else T = Math.min(snapT + (performance.now() - lastSnapAt) / 1000, snapT + 0.5);
     // my santa caught (or freed): into the jail (out of it)
     if (me && me.jailed !== wasJailed) { wasJailed = me.jailed; if (me.jailed) { mg.close(); player.place(me.x, me.z, player.yaw); } else player.place(JAIL.x + 2.6, JAIL.z + 1.5, player.yaw); }
-    const open = mg.isOpen, lock = open || !!me?.jailed || !!(myK && myK.stun > 0); // the mission window, the jail or a daze holds me in place
+    const open = mg.isOpen, lock = open || !!me?.jailed || !!(myK && (myK.stun > 0 || myK.out)); // the mission window, the jail or a daze holds me in place
     if (!lock && Math.abs(input.mx) + Math.abs(input.my) > 0) moved += dt;
     player.step(dt, lock ? 0 : input.mx, lock ? 0 : input.my, input.yaw, !lock && input.sprint, !lock && pr.has('jump'));
     if (me) {
@@ -1427,7 +1418,7 @@ function frame(now: number) {
       events.length = 0;
       for (const k of kids) { if (k.human) { if (!k.mine) follow(k, dt); stepHumanKid(k, dt); } else stepKid(k, dt); }
       stepFreezes();
-      stepBalls(dt);
+      stepBalls(dt); kidsOut();
       if (T >= 300 && !outcome) outcome = 'timeout';
       if (outcome) { if (outcome === 'win') starUp(); reveal(bodies.filter((b) => b.real).map((b) => b.slot)); mg.close(); showEnd(); }
     } else {
@@ -1461,7 +1452,7 @@ function frame(now: number) {
   tree.update(dt, T, cam); for (const d of deer) stepDeer(d, dt);
   freezeScreen();
   for (const k of kids) {
-    k.mesh.position.set(k.x, k.y, k.z); k.mesh.rotation.y = k.yaw; k.anim.update(dt, k.stun > 0 ? 0 : k.spd, k.stun > 0);
+    k.mesh.visible = !k.out; k.mesh.position.set(k.x, k.y, k.z); k.mesh.rotation.y = k.yaw; k.anim.update(dt, k.stun > 0 ? 0 : k.spd, k.stun > 0);
     k.bubbleT -= dt; if (k.bubble && k.bubbleT <= 0) { scene.remove(k.bubble); k.bubble = null; }
     if (k.bubble) k.bubble.position.set(k.x, k.y + 1.8, k.z);
     const t = k.target >= 0 ? bodies[k.target] : null; k.ring.visible = dbg && !!t; if (t) k.ring.position.set(t.x, t.y + 0.05 + k.i * 0.02, t.z);
@@ -1470,7 +1461,7 @@ function frame(now: number) {
   const near = me && !me.jailed ? spots.find((s) => openTask(s) && Math.hypot(s.x - me.x, s.z - me.z) < 1.8 && Math.abs(s.y - me.y) < 1.5) : undefined;
   // the window: frosted at the edges when a kid is within 6 m (a freeze keeps it open and working: a step is heard)
   const av = me ?? myK!;
-  const kidD = me ? Math.min(...kids.map((k) => Math.hypot(k.x - me.x, k.z - me.z))) : 99;
+  const kidD = me ? Math.min(99, ...kids.filter((k) => !k.out).map((k) => Math.hypot(k.x - me.x, k.z - me.z))) : 99;
   mg.frost = Math.max(0, Math.min(1, (6 - kidD) / 3)); mg.update(dt);
   if (outcome === 'win' && mg.isOpen) { mg.close(); showEnd(); } // the star went up inside the window this frame: the round is over
   kidSteps(dt);
