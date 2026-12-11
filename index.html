@@ -42,8 +42,7 @@
       background: rgba(43,26,14,.82); color: #fff6e4; font: 15px var(--font, system-ui); box-shadow: 0 0 0 2px #b8864f, 0 3px 0 rgba(0,0,0,.35); }
     #leave:hover { background: rgba(120,40,24,.9); }
     body.spect:not(.ended) #leave { display: block; }
-    /* the big line in the middle (the star's light, the star down, the last kid) and a santa's heartbeat at the edges */
-    /* the big news in the middle, in the end card's dress: a bobbing picture over the red ribbon, the words on its front
+        /* the last kid's news in the middle, in the end card's dress: a bobbing picture over the red ribbon, the words on its front
        band (40% down, as on the end card), the detail on a stitched cream strip under it */
     #alert { position: fixed; left: 50%; top: 20vh; z-index: 50; width: min(470px, 86vw); display: none; flex-direction: column; align-items: center; transform: translateX(-50%); pointer-events: none; filter: drop-shadow(0 8px 12px rgba(0,0,0,.5)); }
     #alert.show { display: flex; animation: alertIn .45s cubic-bezier(.3,1.5,.5,1); }
@@ -53,13 +52,9 @@
     #alert > span { margin-top: -4%; padding: 6px 16px; border-radius: 14px; background: #f4e8cf; color: #4a2c16; font: 16px/1.3 var(--font-read, system-ui); white-space: nowrap; transform: rotate(-.8deg);
       box-shadow: 0 0 0 3px #b8864f, inset 0 0 0 5px #f4e8cf, inset 0 0 0 6px rgba(184,134,79,.5); }
     #alert > span em { font-style: normal; font: 22px/1 var(--font, system-ui); color: #7a1f16; margin: 0 2px; }
-    #alert.hot .rib { animation: alertShake .5s ease-in-out infinite; } #alert.hot img { animation: alertBeat .5s ease-in-out infinite alternate; }
     body.mg #alert { top: 4px; width: min(300px, 60vw); } body.mg #alert > span { display: none; }
     @keyframes alertIn { from { transform: translateX(-50%) translateY(-24px) rotate(-3deg) scale(.85); opacity: 0; } }
-    @keyframes alertShake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-1.5deg); } 75% { transform: rotate(1.5deg); } }
-    @keyframes alertBeat { to { transform: scale(1.15); } }
     @media (max-width: 640px) { #alert { top: 200px; } #alert > span { font-size: 13px; padding: 5px 12px; } #alert > span em { font-size: 18px; } }
-    #heart { position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(190,20,30,.85) 100%); }
     /* chat with the room: the last 8 lines stay on screen (older ones a little dimmer); Enter (or the button on a phone) opens the box */
     #chat { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: 46px; z-index: 55; width: min(360px, 62vw); display: none; flex-direction: column; gap: 3px; pointer-events: none; }
     body.net #chat { display: flex; }
@@ -264,7 +259,6 @@
   <div id="tb"><div class="tbtn" id="tJump"></div><div class="tbtn" id="tAct"></div><div class="tbtn" id="tWhistle"></div></div>
   <button id="leave" type="button"></button>
   <div id="alert"><img alt="" /><div class="rib"><b></b></div><span></span></div>
-  <div id="heart"></div>
   <div id="chat"><div class="log"></div><input id="chatIn" type="text" maxlength="60" autocomplete="off" enterkeyhint="send" /></div>
   <button id="chatBtn" type="button"></button>
   <button id="gear" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.3 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.3 2.6h4l.3-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>

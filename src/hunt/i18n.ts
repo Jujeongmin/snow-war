@@ -36,9 +36,9 @@ interface Words {
   hud: (min: number, sec: string, meter: number) => string;
   btn: { jump: string; act: string; again: string };
   /** the kid's speech bubble as it blows the freeze whistle */
-  whistleSay: string; missed: string; found: string; wasBot: string; knocked: string;
-  /** the big line in the middle: the star's light, the star knocked down, the last kid */
-  alert: { litSanta: string; litKid: string; /** the seconds left; the number goes in <em> */ sec: (n: number, kid: boolean) => string; fell: string; fellSanta: string; fellKid: string; last: string; lastMe: string; lastOther: string };
+  whistleSay: string; missed: string; found: string; wasBot: string;
+  /** the big line in the middle: the last kid */
+  alert: { last: string; lastMe: string; lastOther: string };
   doing: (name: string, loud: string) => string;
   star: string;
   meterFull: (act: string) => string;
@@ -86,8 +86,8 @@ const ko: Words = {
   loud: ['작음', '중간', '큼'],
   hud: (m, s, g) => `남은 시간 ${m}:${s}\n선물 게이지 ${g}/100`,
   btn: { jump: '점프', act: '임무', again: '다시' },
-  whistleSay: '얼음!', missed: '빗나갔다!', found: '찾았다!', wasBot: '앗, 봇이었네…', knocked: '별 떨어뜨렸다!',
-  alert: { litSanta: '별을 지켜라!', litKid: '별을 떨어뜨려라!', sec: (n, kid) => kid ? `트리 가까이서 던지면 떨어져요 · <em>${n}</em>초` : `<em>${n}</em>초만 버티면 승리`, fell: '별이 떨어졌다!', fellSanta: '다시 달아야 해요', fellKid: '잘했어요! 또 달면 또 맞혀요', last: '마지막 꼬마!', lastMe: '눈덩이 +1개. 혼자 남았어요', lastOther: '꼬마가 한 명 남았어요' },
+  whistleSay: '얼음!', missed: '빗나갔다!', found: '찾았다!', wasBot: '앗, 봇이었네…',
+  alert: { last: '마지막 꼬마!', lastMe: '눈덩이 +1개. 혼자 남았어요', lastOther: '꼬마가 한 명 남았어요' },
   doing: (n, l) => `<b>${n}</b> 하는 중… 소리 ${l}`,
   star: '별을 다는 중… 끝까지 버텨요!',
   tasks: '할 일', starTask: '광장 트리에 별 달기',
@@ -129,8 +129,8 @@ const en: Words = {
   loud: ['quiet', 'medium', 'loud'],
   hud: (m, s, g) => `Time left ${m}:${s}\nGift meter ${g}/100`,
   btn: { jump: 'Jump', act: 'Do it', again: 'Again' },
-  whistleSay: 'Freeze!', missed: 'Missed!', found: 'Got you!', wasBot: 'Oops, just a bot…', knocked: 'Down it goes!',
-  alert: { litSanta: 'Guard the star!', litKid: 'Knock it down!', sec: (n, kid) => kid ? `Throw at it from near the tree · <em>${n}</em>s` : `Hold out <em>${n}</em>s to win`, fell: 'The star fell!', fellSanta: 'Hang it again', fellKid: 'Nice! If it goes back up, knock it down again', last: 'Last kid!', lastMe: '+1 snowball. You are the last one', lastOther: 'One kid left' },
+  whistleSay: 'Freeze!', missed: 'Missed!', found: 'Got you!', wasBot: 'Oops, just a bot…',
+  alert: { last: 'Last kid!', lastMe: '+1 snowball. You are the last one', lastOther: 'One kid left' },
   doing: (n, l) => `<b>${n}</b>… sound: ${l}`,
   star: 'Hanging the star… hold on!',
   tasks: 'To do', starTask: 'Hang the star on the town tree',
@@ -172,8 +172,8 @@ const ja: Words = {
   loud: ['小', '中', '大'],
   hud: (m, s, g) => `残り時間 ${m}:${s}\nプレゼントゲージ ${g}/100`,
   btn: { jump: 'ジャンプ', act: 'お仕事', again: 'もう一度' },
-  whistleSay: 'こおり！', missed: 'はずれた！', found: 'みつけた！', wasBot: 'あっ、ボットだった…', knocked: '星を落とした！',
-  alert: { litSanta: '星を守れ！', litKid: '星を落とせ！', sec: (n, kid) => kid ? `ツリーの近くで投げれば落ちる · <em>${n}</em>秒` : `あと<em>${n}</em>秒で勝ち`, fell: '星が落ちた！', fellSanta: 'もう一度かざろう', fellKid: 'ナイス！また付いたらまた落とそう', last: '最後の子ども！', lastMe: '雪玉+1。きみが最後の一人', lastOther: '子どもは残り一人' },
+  whistleSay: 'こおり！', missed: 'はずれた！', found: 'みつけた！', wasBot: 'あっ、ボットだった…',
+  alert: { last: '最後の子ども！', lastMe: '雪玉+1。きみが最後の一人', lastOther: '子どもは残り一人' },
   doing: (n, l) => `<b>${n}</b>中… 音：${l}`,
   star: '星をかざっています… がんばって！',
   tasks: 'やること', starTask: '広場のツリーに星をかざる',

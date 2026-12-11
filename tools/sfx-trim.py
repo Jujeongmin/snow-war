@@ -17,13 +17,13 @@ CUTS = {
     'step': (0.00, 0.35), 'kstep': (3.15, 3.48), 'throw': (0.20, 0.70), 'grumble': (0.10, 1.32), 'caught': (0.00, 1.42),
     'star': (0.00, 2.80), 'scrub-chimney': (2.60, 3.35), 'cap-chimney': (6.97, 7.60), 'brush-reindeer': (2.78, 3.22),
     'hay-reindeer': (0.10, 1.15), 'tick-sleigh': (0.02, 0.22), 'seat-star': (0.06, 0.40), 'plug-star': (2.15, 2.45),
-    # 2026-12-11: one lub-dub of the santa's heartbeat, and the last kid's sting (bells into the swell, faded out)
-    'heart': (6.25, 7.05), 'last': (0.00, 2.60),
+    # 2026-12-11: the last kid's sting (bells into the swell, faded out)
+    'last': (0.00, 2.60),
 }
-# a longer fade out than the usual 60 ms (seconds), and overtones for a sound that is all under 100 Hz (a phone's
-# speaker plays nothing that low: a soft clip adds its 2nd/3rd harmonics, so the thump still comes through)
+# a longer fade out than the usual 60 ms (seconds); overtones (soft clip) for a sound all under 100 Hz, which a phone's
+# speaker cannot play (none now: the heartbeat that needed it was dropped)
 TAIL = {'last': 0.7}
-GRIT = {'heart': 9.0}
+GRIT: dict = {}
 SR = 44100
 
 def cut(i, a, b):
