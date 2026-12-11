@@ -32,6 +32,7 @@ class NiceList implements Minigame {
   private rows: Row[] = []; private wanted: string[] = [];
   private off = 0; private vel = 0; private drop = 0; private shake = 0; private dirty = true;
   private down: { x: number; y: number; z: number; off: number; at: number; moved: number } | null = null;
+  private bar: { y0: number; y1: number; x: number } | null = null; private barDrag: { y: number; off: number } | null = null; // the scrollbar beside the paper (screen px)
   private hint = firstTime('list');
   private scroll!: THREE.Group; private paper!: THREE.Mesh; private paperTex!: THREE.CanvasTexture; private pg!: CanvasRenderingContext2D;
   private noteTex!: THREE.CanvasTexture; private ng!: CanvasRenderingContext2D; private note!: THREE.Group;
@@ -56,7 +57,7 @@ class NiceList implements Minigame {
     this.room(this.stage.scene); this.makeScroll(this.stage.scene); this.makeNote(this.stage.scene);
     this.cv = document.createElement('canvas'); this.cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
     el.append(this.cv); this.g = this.cv.getContext('2d')!;
-    this.cv.addEventListener('pointerdown', this.onDown); this.cv.addEventListener('pointermove', this.onMove);
+    this.cv.addEventListener('pointerdown', this.onDown); this.cv.addEventListener('pointermove', this.onMove); this.cv.addEventListener('wheel', this.onWheel, { passive: false });
     this.cv.addEventListener('pointerup', this.onUp); this.cv.addEventListener('pointercancel', this.onUp);
     this.resize();
   }
@@ -162,19 +163,29 @@ class NiceList implements Minigame {
   private get maxOff() { return TEX_H - VIS; }
   private clamp() { this.off = Math.max(0, Math.min(this.maxOff, this.off)); }
 
+  private onWheel = (e: WheelEvent) => { e.preventDefault(); this.vel = 0; this.off += e.deltaY * (e.deltaMode ? 40 : 1); this.clamp(); };
   private onDown = (e: PointerEvent) => {
     if (this.hint.show) { this.hint.show = false; this.hint.seen(); }
+    const b = this.bar;
+    if (b && Math.abs(e.offsetX - b.x) < 26 && e.offsetY > b.y0 - 16 && e.offsetY < b.y1 + 16) { // on the scrollbar: drag the thumb (or jump to where it was hit)
+      try { this.cv.setPointerCapture(e.pointerId); } catch { /* gone */ } this.vel = 0;
+      const th = this.thumb(); if (e.offsetY < th.a || e.offsetY > th.b) { this.off += ((e.offsetY - (th.a + th.b) / 2) / (b.y1 - b.y0 - (th.b - th.a))) * this.maxOff; this.clamp(); }
+      this.barDrag = { y: e.offsetY, off: this.off }; return;
+    }
     const p = this.onDesk(e.offsetX, e.offsetY); if (!p) return;
     try { this.cv.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ } this.vel = 0;
     this.down = { x: e.offsetX, y: e.offsetY, z: p.z, off: this.off, at: performance.now(), moved: 0 };
   };
   private onMove = (e: PointerEvent) => {
+    const bd = this.barDrag, b = this.bar;
+    if (bd && b) { const th = this.thumb(); this.off = bd.off + ((e.offsetY - bd.y) / Math.max(1, b.y1 - b.y0 - (th.b - th.a))) * this.maxOff; this.clamp(); return; }
     const d = this.down; if (!d) return;
     d.moved = Math.max(d.moved, Math.hypot(e.offsetX - d.x, e.offsetY - d.y));
     const p = this.onDesk(e.offsetX, e.offsetY); if (!p) return;
     const before = this.off; this.off = d.off - (p.z - d.z) * PX; this.clamp(); this.vel = (this.off - before) * 60; // the paper follows the finger
   };
   private onUp = (e: PointerEvent) => {
+    if (this.barDrag) { this.barDrag = null; return; }
     const d = this.down; this.down = null; if (!d) return;
     if (d.moved < 10 && performance.now() - d.at < 500) this.tap(e.offsetX, e.offsetY); else this.vel = Math.max(-1600, Math.min(1600, this.vel));
   };
@@ -254,6 +265,7 @@ class NiceList implements Minigame {
     const g = this.g; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
     const vg = g.createRadialGradient(this.w * 0.5, this.h * 0.5, Math.min(this.w, this.h) * 0.35, this.w * 0.5, this.h * 0.5, Math.hypot(this.w, this.h) * 0.62);
     vg.addColorStop(0, 'rgba(20,8,4,0)'); vg.addColorStop(1, 'rgba(20,8,4,.45)'); g.fillStyle = vg; g.fillRect(0, 0, this.w, this.h);
+    this.drawBar(g);
     if (!this.hint.show) return;
     // the mitten drags the paper up, then taps a row, over and over until you touch
     const s = this.scroll.position, top = this.stage.toScreen(new THREE.Vector3(s.x + 0.1, Y0, s.z - PL * 0.25)), bot = this.stage.toScreen(new THREE.Vector3(s.x + 0.1, Y0, s.z + PL * 0.3));
@@ -264,7 +276,28 @@ class NiceList implements Minigame {
     mitten(g, x, y, press);
   }
 
+  /** the thumb's top and bottom on the bar (screen px): its length is how much of the list shows */
+  private thumb() {
+    const b = this.bar!, len = Math.max(34, (b.y1 - b.y0) * (VIS / TEX_H)), a = b.y0 + (b.y1 - b.y0 - len) * (this.off / this.maxOff);
+    return { a, b: a + len };
+  }
+  /** a felt-and-wood scrollbar right of the paper, from roll to roll: the list is longer than what shows */
+  private drawBar(g: CanvasRenderingContext2D) {
+    const s = this.scroll.position, top = this.stage.toScreen(new THREE.Vector3(s.x + PW / 2 + 0.09, Y0, s.z - PL / 2 + 0.06)), bot = this.stage.toScreen(new THREE.Vector3(s.x + PW / 2 + 0.09, Y0, s.z + PL / 2 - 0.06));
+    this.bar = { x: (top.x + bot.x) / 2, y0: top.y, y1: bot.y };
+    const b = this.bar, th = this.thumb(), w = 22;
+    g.fillStyle = 'rgba(40,22,10,.55)'; g.beginPath(); g.roundRect(b.x - w / 2, b.y0, w, b.y1 - b.y0, w / 2); g.fill();
+    g.strokeStyle = 'rgba(255,236,200,.35)'; g.lineWidth = 1.5; g.stroke();
+    const hot = !!this.barDrag;
+    g.fillStyle = hot ? '#ffe3a3' : '#f3d08a'; g.beginPath(); g.roundRect(b.x - w / 2 + 2, th.a + 2, w - 4, th.b - th.a - 4, (w - 4) / 2); g.fill();
+    g.strokeStyle = '#8a5a2b'; g.lineWidth = 2; g.stroke();
+    // little arrows at the ends, dim when there is no more that way
+    const arrow = (y: number, dir: number, on: boolean) => { g.fillStyle = on ? 'rgba(255,236,200,.95)' : 'rgba(255,236,200,.3)'; g.beginPath(); g.moveTo(b.x - 10, y + dir * 5); g.lineTo(b.x + 10, y + dir * 5); g.lineTo(b.x, y - dir * 7); g.closePath(); g.fill(); };
+    arrow(b.y0 - 15, 1, this.off > 1); arrow(b.y1 + 15, -1, this.off < this.maxOff - 1);
+  }
+
   dispose() {
+    this.cv.removeEventListener('wheel', this.onWheel);
     this.cv.removeEventListener('pointerdown', this.onDown); this.cv.removeEventListener('pointermove', this.onMove);
     this.cv.removeEventListener('pointerup', this.onUp); this.cv.removeEventListener('pointercancel', this.onUp);
     this.stage.dispose(); this.root?.classList.remove('three'); this.root = null; this.cv.width = this.cv.height = 0;
