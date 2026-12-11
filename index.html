@@ -75,10 +75,10 @@
     #tasks li.done::after { content: ''; width: 16px; height: 9px; margin-left: auto; border: solid #2f7a43; border-width: 0 0 4px 4px; transform: translateY(-3px) rotate(-45deg); flex: none; }
     #tasks li.star { color: #7a1f16; font-weight: 700; animation: starRow 1.2s ease-in-out infinite; } @keyframes starRow { 50% { transform: translateX(3px); } }
     /* arrows at the screen edge to tasks out of sight: a cream disc with the task's icon and a pointer */
-    .tarrow { position: fixed; left: 0; top: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px; pointer-events: none; z-index: 5; }
+    .tarrow { position: fixed; left: 0; top: 0; width: 60px; height: 60px; margin: -30px 0 0 -30px; pointer-events: none; z-index: 5; }
     .tarrow i { position: absolute; inset: 0; } .tarrow i::before { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #fff4dc; box-shadow: 0 0 0 2px #b8864f, 0 3px 5px rgba(0,0,0,.45); }
     .tarrow i::after { content: ''; position: absolute; right: -9px; top: 50%; margin-top: -8px; border-left: 11px solid #b8864f; border-top: 8px solid transparent; border-bottom: 8px solid transparent; }
-    .tarrow img { position: absolute; left: 9px; top: 9px; width: 28px; height: 28px; animation: tBob 1.4s ease-in-out infinite; } @keyframes tBob { 50% { transform: scale(1.12); } }
+    .tarrow img { position: absolute; left: 10px; top: 10px; width: 40px; height: 40px; animation: tBob 1.4s ease-in-out infinite; } @keyframes tBob { 50% { transform: scale(1.12); } }
     body.mg #tasks, body.ended #tasks, body.mg #arrows, body.ended #arrows { display: none; }
     @media (max-width: 640px) { /* phones: icons only, in a row under the meter */
       #tasks { top: calc(max(8px, env(safe-area-inset-top)) + 92px); min-width: 0; padding: 5px 8px; }

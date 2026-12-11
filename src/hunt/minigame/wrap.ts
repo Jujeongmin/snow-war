@@ -45,6 +45,7 @@ class WrapGift implements Minigame {
   // step 3: ribbon and bow
   private ribbon!: THREE.Group; private bow!: THREE.Group; private bowT = -1;
   private path: P2[] = []; private ghost: P2[] = []; private fade = 0;
+  private idle = 0; // seconds since the last touch: on the bow step the mitten comes back to show the loop after a pause
   private hint = firstTime('wrap');
   private camTo = new THREE.Vector3(); private look = new THREE.Vector3(0, 0, 0.05); private aimed = -1; private aimView = -1;
   private readonly V = new THREE.Vector3(); private readonly S2 = new THREE.Vector2();
@@ -177,6 +178,7 @@ class WrapGift implements Minigame {
 
   // ---------------------------------------------------------------- input
   private onDown = (e: PointerEvent) => {
+    this.idle = 0;
     if (this.hint.show) { this.hint.show = false; this.hint.seen(); }
     try { this.cv.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ }
     const p = { x: e.offsetX, y: e.offsetY };
@@ -241,17 +243,17 @@ class WrapGift implements Minigame {
     if (path.length < 8) return false;
     const c = this.knot, b = this.boxPx; let turn = 0;
     for (let i = 0; i < path.length; i++) {
-      const r = Math.hypot(path[i].x - c.x, path[i].y - c.y); if (r < b * 0.08 || r > b * 1.1) return false;
+      const r = Math.hypot(path[i].x - c.x, path[i].y - c.y); if (r < b * 0.08 || r > b * 1.7) return false;
       if (i) { const a0 = Math.atan2(path[i - 1].y - c.y, path[i - 1].x - c.x), a1 = Math.atan2(path[i].y - c.y, path[i].x - c.x); turn += Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)); }
     }
-    return Math.abs(turn) > TAU * 0.85;
+    return Math.abs(turn) > TAU * 0.8;
   }
 
   private finish() { this.ctx.step(true); this.stage++; this.wait = this.stage < 3 ? 0.6 : 99; }
 
   // ---------------------------------------------------------------- frame
   update(dt: number) {
-    this.t += dt; this.wait = Math.max(0, this.wait - dt);
+    this.t += dt; this.wait = Math.max(0, this.wait - dt); if (!this.path.length) this.idle += dt;
     this.shake = Math.max(0, this.shake - dt * 3); this.wobble = Math.max(0, this.wobble - dt * 3); this.fade = Math.max(0, this.fade - dt * 2.5); this.snip = Math.max(0, this.snip - dt * 6);
     // scissors: rest at the end of the cut, pointing along it; the blades snap while cutting
     if (this.scissors.visible) {
@@ -314,11 +316,13 @@ class WrapGift implements Minigame {
       const stroke = (p: P2[], a: number) => { if (p.length < 2) return; g.strokeStyle = `rgba(224,178,69,${a})`; g.lineWidth = 7; g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.stroke(); };
       stroke(this.path, 0.95); if (this.fade > 0) stroke(this.ghost, this.fade * 0.6);
     }
-    if (this.hint.show && this.wait <= 0) {
+    if ((this.hint.show || (this.stage === 2 && this.idle > 1.5)) && this.wait <= 0) {
       const c = (this.t % 2.6) / 2.6;
       if (this.stage === 0) { const i = Math.min(N - 1, Math.floor(c * 1.2 * (N - 1))), p = this.scr(this.line[i]); mitten(g, p.x + 6, p.y + 14, true); }
       else if (this.stage === 1 && this.nextFlap < 3) { const p = this.scr(this.V.copy(this.flaps[this.nextFlap].mid).add(this.flapRoot.position)); mitten(g, p.x, p.y + 10, c > 0.5 && c < 0.65); }
-      else if (this.stage === 2) { const k = this.knot, r = this.boxPx * 0.45, a = c * TAU; mitten(g, k.x + Math.cos(a) * r, k.y + Math.sin(a) * r, true); }
+      else if (this.stage === 2) { const k = this.knot, r = this.boxPx * 0.5, a = c * TAU * 1.15 - Math.PI / 2;
+        g.strokeStyle = 'rgba(224,178,69,.9)'; g.lineWidth = 7; g.beginPath(); g.arc(k.x, k.y, r, -Math.PI / 2, a); g.stroke();
+        mitten(g, k.x + Math.cos(a) * r, k.y + Math.sin(a) * r, true); }
     }
   }
 

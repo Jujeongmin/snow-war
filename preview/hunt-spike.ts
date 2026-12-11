@@ -86,7 +86,8 @@ const plushPool: ReturnType<typeof plushSanta>[] = [];
 preloadKids();
 
 // ------------------------------------------------------------------ town and roads
-const town = makeTown();
+// the town tree stands in the middle of the play area's centre crossroads, where the roads (and the crowd) meet
+const town = makeTown(1224, { x: -23, z: -23 });
 const view = buildTown(town, { mobile: MOBILE });
 scene.add(view.root);
 const LINES = [-69, -23, 23], N = LINES.length, LO = -69, HI = 23; // the north-west 2x2 blocks: denser crowd
@@ -112,7 +113,20 @@ function route(fx: number, fz: number, tx: number, tz: number, off: [number, num
   const ea = Math.hypot(nodes[an.a].x - fx, nodes[an.a].z - fz) < Math.hypot(nodes[an.b].x - fx, nodes[an.b].z - fz) ? an.a : an.b;
   const pts = bfs(s, ea).map((k) => ({ x: nodes[k].x + off[0], z: nodes[k].z + off[1] }));
   pts.push({ x: an.x + off[0] * 0.5, z: an.z + off[1] * 0.5 }, { x: tx, z: tz });
-  return pts;
+  return aroundTree(pts, fx, fz);
+}
+/** the tree on the crossroads: a waypoint that falls by it is pushed out to walk round it (keeping right, like a
+ *  roundabout), so walkers pass close by the tree instead of bumping into its trunk */
+function aroundTree(pts: { x: number; z: number }[], fx: number, fz: number) {
+  const P = town.plaza, R0 = P.r + 1.0;
+  return pts.map((q, i) => {
+    const d = Math.hypot(q.x - P.x, q.z - P.z); if (d >= R0) return q;
+    const a = i ? pts[i - 1] : { x: fx, z: fz }, b = pts[i + 1] ?? q;
+    let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz);
+    if (L < 0.5) { dx = q.x - P.x; dz = q.z - P.z; const l = Math.hypot(dx, dz) || 1; return { x: P.x + (dx / l) * (R0 + 0.6), z: P.z + (dz / l) * (R0 + 0.6) }; }
+    dx /= L; dz /= L; // walking along (dx, dz): pass on the right-hand side of the tree
+    return { x: P.x - dz * (R0 + 0.6), z: P.z + dx * (R0 + 0.6) };
+  });
 }
 /** where I start: the middle of a road, clear of the plaza ends, facing along it, so the camera behind me has open road
  *  (a start beside a house pushed the camera in and out over the first frames) */
@@ -170,7 +184,7 @@ function spotBadge(kind: MK) {
     t.needsUpdate = true;
   };
   draw(); const img = new Image(); img.onload = () => draw(img); img.src = `ui/hunt/${kind === 'tree' ? 'm-star' : 'm-' + kind}.webp`;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.scale.set((w / h) * 1.5, 1.5, 1); sp.renderOrder = 30; return sp;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.scale.set((w / h) * 1.5, 1.5, 1); sp.userData.sx = (w / h) * 1.5; sp.renderOrder = 30; return sp;
 }
 function addSpot(kind: MK, x: number, z: number, y?: number) {
   const ground = y === undefined; const yy = y ?? floorAt(town, x, z, 1);
@@ -561,7 +575,11 @@ function stepBot(b: Body, dt: number) {
   // next walk: a short stroll anywhere open (yards, kerbs, the plaza), a job spot nearby, or across town by the roads
   b.pace = THREE.MathUtils.clamp(b.pace * R(0.92, 1.08), 1.8, 2.7);
   const r = rand();
-  if (r < 0.15) { const near4 = [...botSpots].sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z)).slice(0, 4); const t = near4[Math.floor(rand() * 4)]; b.path = route(b.x, b.z, t.x, t.z, b.off); return; }
+  if (r < 0.1) { // over to the tree on the crossroads for a look at it (everyone goes by the tree, not only the real santa)
+    const a = rand() * Math.PI * 2, d = R(5.5, 9), P = town.plaza, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d;
+    if (!blocked(x, z, 0)) { b.path = route(b.x, b.z, x, z, b.off); return; }
+  }
+  if (r < 0.25) { const near4 = [...botSpots].sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z)).slice(0, 4); const t = near4[Math.floor(rand() * 4)]; b.path = route(b.x, b.z, t.x, t.z, b.off); return; }
   const leg = r < 0.93 ? freeLeg(b) : null; // a cross-town walk takes as long as many strolls, so keep it rare
   if (leg) { b.path = leg; return; }
   const t = roadPoint(); b.path = route(b.x, b.z, t.x, t.z, b.off);
@@ -1360,7 +1378,7 @@ function relabel() {
   if (endEl.classList.contains('show')) showEnd();
 }
 relabel();
-(window as any).__h = { get tasks() { return tasks; }, myStepLog, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
+(window as any).__h = { get tasks() { return tasks; }, JAIL, myStepLog, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; },
   startSolo, startOnline, hostAct, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
 /** the town behind the first card. While loading it holds still (the loader's heavy steps would make a turning
@@ -1465,7 +1483,10 @@ function frame(now: number) {
   mg.frost = Math.max(0, Math.min(1, (6 - kidD) / 3)); mg.update(dt);
   if (outcome === 'win' && mg.isOpen) { mg.close(); showEnd(); } // the star went up inside the window this frame: the round is over
   kidSteps(dt);
-  for (const s of spots) { s.mark.visible = openTask(s); const lab = s.mark.children[1]; if (lab) lab.position.y = 2.7 + Math.sin(now / 420 + s.x) * 0.08; }
+  for (const s of spots) { s.mark.visible = openTask(s); const lab = s.mark.children[1]; if (!lab) continue;
+    // near (within 15 m) the badge keeps its size; further off it grows (4x by 30 m) so a far mission stays easy to spot; it rises as it grows
+    const k = Math.min(4, 1 + Math.max(0, Math.hypot(cam.position.x - s.x, cam.position.z - s.z) - 15) / 5); lab.scale.set((lab.userData.sx ?? 1.5) * k, 1.5 * k, 1);
+    lab.position.y = 2.7 + 0.75 * (k - 1) + Math.sin(now / 420 + s.x) * 0.08; }
   taskArrows();
   if (myRole === 'kid') aim(now); else aimRing.visible = false;
   const left = Math.max(0, 300 - T);

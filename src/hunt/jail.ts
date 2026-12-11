@@ -3,8 +3,8 @@ import { RESCUE_SEC } from './rules.ts';
 import type { Round, SantaInput } from './round.ts';
 import type { Town } from '../town/world.ts';
 
-/** the jail, on the far side of the square from the tree */
-export function jailSpot(town: Town) { const p = town.plaza; return { x: p.x - p.r - 3, z: p.z }; }
+/** the jail, in the back gardens of the middle block (where the tree stood before it moved to the crossroads) */
+export function jailSpot(town: Town) { const p = town.yard ?? town.plaza; return { x: p.x - p.r - 3, z: p.z }; }
 /** the snow pile next to the jail, where kids refill snowballs */
 export function pileSpot(town: Town) { const j = jailSpot(town); return { x: j.x, z: j.z + 3.5 }; }
 

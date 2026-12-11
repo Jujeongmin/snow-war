@@ -43,6 +43,8 @@ export interface Town {
   spawn: { x: number; z: number; yaw: number };
   /** the town tree, in the back gardens of the middle block (seen over the roofs) */
   plaza: { x: number; z: number; r: number };
+  /** the quiet back-garden spot the tree would take by default (the hunt keeps its jail there when the tree moves) */
+  yard: { x: number; z: number; r: number };
 }
 
 export function rng(seed: number) {
@@ -56,7 +58,8 @@ const ROOFS = [0x3a2c2a, 0x2c3440, 0x4a2a26, 0x33402f];
 const CELL = 8;
 const key = (i: number, j: number) => (i + 512) * 1024 + (j + 512);
 
-export function makeTown(seed = 1224): Town {
+/** plazaAt: put the town tree there instead of in the middle block's gardens (the hunt puts it on a crossroads) */
+export function makeTown(seed = 1224, plazaAt?: { x: number; z: number }): Town {
   const R = rng(seed);
   const houses: House[] = [], solids: Solid[] = [], props: Prop[] = [], roads: Town['roads'] = [];
   // streets: 4 x 4 lines, 46 m apart, 8 m wide; blocks between them
@@ -147,7 +150,9 @@ export function makeTown(seed = 1224): Town {
     gap -= Math.abs(x) * 0.02; // (nearer the middle, all else equal)
     if (gap > bestGap) { bestGap = gap; plaza.x = x; plaza.z = z; }
   }
-  const clear = (x: number, z: number) => Math.hypot(x - plaza.x, z - plaza.z) > plaza.r + 2.2;
+  const yard = { ...plaza };
+  if (plazaAt) { plaza.x = plazaAt.x; plaza.z = plazaAt.z; }
+  const clear = (x: number, z: number) => Math.hypot(x - plaza.x, z - plaza.z) > plaza.r + 2.2 && Math.hypot(x - yard.x, z - yard.z) > yard.r + 2.2 && Math.hypot(x - (yard.x - yard.r - 3), z - yard.z) > 3.2;
   for (let k = props.length - 1; k >= 0; k--) if ((props[k].kind === 'pine' || props[k].kind === 'snowman') && !clear(props[k].x, props[k].z)) props.splice(k, 1);
   for (let k = solids.length - 1; k >= 0; k--) { const q = solids[k]; if ((q.kind === 'trunk' || (q.kind === 'box' && q.y === 1.4 && q.x1 - q.x0 < 1)) && !clear((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2)) solids.splice(k, 1); }
   solids.push({ x0: plaza.x - 1.6, x1: plaza.x + 1.6, z0: plaza.z - 1.6, z1: plaza.z + 1.6, y: 12, bottom: 0, kind: 'trunk' });
@@ -158,7 +163,7 @@ export function makeTown(seed = 1224): Town {
       const k = key(i, j); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(s);
     }
   }
-  return { houses, solids, props, roads, half, grid, spawn: { x: 0, z: -23, yaw: 0 }, plaza };
+  return { houses, solids, props, roads, half, grid, spawn: { x: 0, z: -23, yaw: 0 }, plaza, yard };
 }
 
 const EMPTY: Solid[] = [];
