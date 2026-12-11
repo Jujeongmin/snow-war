@@ -74,8 +74,15 @@
     #hWave { display: none; position: fixed; right: calc(max(10px, env(safe-area-inset-right)) + 6px); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 14px); z-index: 30; width: 88px; height: 88px; border: 0; padding: 0; cursor: pointer; background: url(ui/town/felt-cream.webp) center / contain no-repeat; filter: drop-shadow(0 4px 3px rgba(0,0,0,.4));
       flex-direction: column; align-items: center; justify-content: center; color: #4a2c16; font: 14px/1.1 var(--font, system-ui); }
     #hWave b { font-size: 30px; line-height: 1; } #hWave kbd { margin-top: 2px; padding: 0 5px; border-radius: 5px; background: #e3d3b0; font: 12px var(--font, system-ui); box-shadow: 0 1px 0 #b8864f; }
-    body.hub #hWave { display: flex; } body.touch #hWave { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 150px); } body.touch #hWave kbd { display: none; }
+    body.hub #hWave { display: flex; } body.touch #hWave { right: calc(max(16px, env(safe-area-inset-right)) + 98px); bottom: max(16px, env(safe-area-inset-bottom)); } /* beside the jump, where the action button sits in a round */ body.touch #hWave kbd { display: none; }
     #hWave:active { transform: translateY(3px) scale(.96); }
+    /* follow the maker: Verse8's own follow dialog, opened from the lobby; only inside the Verse8 page, gone once followed */
+    #hFollow { display: none; position: fixed; right: max(10px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); z-index: 30; border: 0; cursor: pointer; padding: 9px 14px 9px 12px; border-radius: 10px;
+      background: #b3302a; box-shadow: inset 0 0 0 2px #b3302a, inset 0 0 0 3px rgba(255,244,216,.75), 0 4px 0 #7c1c18, 0 6px 8px rgba(0,0,0,.35); /* felt red with a cream stitch line */
+      flex-direction: row; align-items: center; gap: 7px; color: #fff4d8; font: 15px/1 var(--font, system-ui); text-shadow: 0 1px 0 rgba(0,0,0,.35); white-space: nowrap; }
+    #hFollow b { font-size: 17px; line-height: 1; color: #ffd76a; }
+    body.hub.v8 #hFollow { display: flex; } body.followed #hFollow { display: none !important; }
+    #hFollow:active { transform: translateY(calc(-50% + 3px)); box-shadow: inset 0 0 0 2px #b3302a, inset 0 0 0 3px rgba(255,244,216,.75), 0 1px 0 #7c1c18, 0 2px 4px rgba(0,0,0,.35); }
     #rank { position: fixed; inset: 0; z-index: 70; display: none; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 45%, rgba(10,16,32,.3), rgba(6,10,22,.75)); }
     #rank.show { display: flex; } #rank.show .sheet { animation: cardIn .45s cubic-bezier(.3,1.5,.5,1); }
     #rank .sheet { position: relative; width: min(400px, 88vw); min-height: min(420px, 70vh); max-height: 90vh; box-sizing: border-box; padding: 38px 26px 34px 50px; background: url(ui/town/ledger.webp) center / 100% 100% no-repeat; transform: rotate(-1deg); display: flex; flex-direction: column; color: #2b1a0e; border-radius: 12px; box-shadow: 0 16px 28px -8px rgba(0,0,0,.6); } /* box-shadow, not a drop-shadow filter: the filter dropped the title on phones */
@@ -327,6 +334,7 @@
   <button id="leave" type="button"></button>
   <div id="hub"><button type="button" class="go" id="hStart"><i><img src="ui/hunt/role-santa.webp" alt="" /></i><span></span></button><button type="button" class="fr" id="hFriend"><i><img src="ui/hunt/human-badge.webp" alt="" /></i><span></span></button><button type="button" id="hSolo"><i><img src="ui/hunt/ai-badge.webp" alt="" /></i><span></span></button><button type="button" class="rk" id="hRank"><i><img src="ui/town/icon-medal-1.webp" alt="" /></i><span></span></button></div>
   <div id="hubMe"><label><input id="hName" maxlength="12" autocomplete="off" spellcheck="false" /><button type="button" class="pen"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p" d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5zM14 6.5l3.5 3.5"/><path class="ok" d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></label><small></small></div>
+  <button id="hFollow" type="button"><b>&#x2605;</b><span></span></button>
   <button id="hWave" type="button"><b>&#x1F44B;</b><span></span><kbd>F</kbd></button>
   <div id="rank"><div class="sheet"><button type="button" class="x"></button><h2></h2><p class="sub"></p><ol></ol></div></div>
   <div id="alert"><img alt="" /><div class="rib"><b></b></div><span></span></div>

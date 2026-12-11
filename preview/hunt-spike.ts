@@ -1319,6 +1319,16 @@ $('hFriend').addEventListener('click', () => { audio(); friendMsg.textContent = 
 $('hSolo').addEventListener('click', () => { audio(); if (startBusy) return; leaveHub(); startSolo(); });
 $('hRank').addEventListener('click', () => { audio(); showRank(); });
 $('hWave').addEventListener('click', () => { audio(); hubWave(); });
+// follow the maker: the Verse8 page opens its own follow dialog for a message from the game frame (no like: the page
+// takes no message for that). Shown only inside the Verse8 page, and not again once its dialog says I follow.
+if (window.parent !== window && localStorage.getItem('hunt-followed') !== '1') document.body.classList.add('v8');
+$('hFollow').addEventListener('click', () => { audio(); try { window.parent.postMessage({ type: 'OPEN_FOLLOW_DIALOG', payload: {} }, '*'); } catch { /* no page around us */ } });
+addEventListener('message', (e) => {
+  const d = e.data as { type?: string; payload?: { isFollowing?: boolean } } | null;
+  if (e.source !== window.parent || !d || d.type !== 'FOLLOW_DIALOG_CLOSED' || !d.payload?.isFollowing) return;
+  try { localStorage.setItem('hunt-followed', '1'); } catch { /* private mode */ }
+  document.body.classList.add('followed');
+});
 lobbyEndBtn.addEventListener('click', () => { leaveNet(); enterHub(); });
 rankEl.querySelector('.x')!.addEventListener('click', () => rankEl.classList.remove('show'));
 rankEl.addEventListener('click', (e) => { if (e.target === rankEl) rankEl.classList.remove('show'); });
@@ -1604,7 +1614,7 @@ function relabel() {
   $('tJump').textContent = W.btn.jump; $('tAct').textContent = myRole === 'kid' ? W.kid.throw : W.btn.act; $('tWhistle').textContent = W.kid.whistle;
   againBtn.innerHTML = `${W.btn.again}<kbd>R</kbd>`; lobbyEndBtn.textContent = W.hub.lobby;
   for (const [id, t] of [['hStart', W.hub.start], ['hFriend', W.hub.friend], ['hSolo', W.hub.solo], ['hRank', W.hub.rank]] as const) $(id).querySelector('span')!.textContent = t;
-  $('hWave').querySelector('span')!.textContent = W.hub.wave; nameIn.placeholder = W.hub.name; hubKey = '';
+  $('hWave').querySelector('span')!.textContent = W.hub.wave; $('hFollow').querySelector('span')!.textContent = W.hub.follow; nameIn.placeholder = W.hub.name; hubKey = '';
   penEl.title = W.hub.rename; penEl.setAttribute('aria-label', W.hub.rename);
   rankEl.querySelector('h2')!.textContent = W.hub.rankTitle; rankEl.querySelector('.sub')!.textContent = W.hub.rankSub; rankEl.querySelector('.x')!.textContent = W.hub.close;
   gearEl.setAttribute('aria-label', W.set.open); mg.label(W.close);
