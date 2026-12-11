@@ -1138,8 +1138,27 @@ friendEl.querySelector('.back')!.addEventListener('click', () => startEl.classLi
 friendEl.querySelector('.make')!.addEventListener('click', () => startOnline({ make: true }));
 const joinCode = () => { const c = codeIn.value.trim().toUpperCase(); if (c.length === 4) startOnline({ code: c }); else { friendMsg.textContent = W.menu.noRoom; codeIn.focus(); } };
 friendEl.querySelector('.go')!.addEventListener('click', joinCode);
-codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); friendMsg.textContent = ''; });
-codeIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') joinCode(); });
+// room codes are A-Z and 0-9: a Korean keyboard types the letters its keys carry (ㅂ is Q, 가 is RK), so the code
+// comes out in English whatever the keyboard is set to
+const JA = 'r R rt s sw sg e E f fr fa fq ft fx fv fg a q Q qt t T d w W c z x v g k o i O j p u P h hk ho hl y n nj np nl b m ml l'.split(' ');
+const L0 = 'r R s e E f a q Q t T d w W c z x v g'.split(' '), T0 = ['', ...'r R rt s sw sg e f fr fa fq ft fx fv fg a q qt t T d w c z x v g'.split(' ')];
+function qwerty(v: string) {
+  let o = '';
+  for (const ch of v) {
+    const c = ch.charCodeAt(0);
+    if (c >= 0xac00 && c <= 0xd7a3) { const i = c - 0xac00; o += L0[Math.floor(i / 588)] + JA[19 + Math.floor((i % 588) / 28) + 11] + T0[i % 28]; }
+    else if (c >= 0x3131 && c <= 0x3163) o += JA[c - 0x3131]; else o += ch;
+  }
+  return o.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+codeIn.addEventListener('input', (e) => { if ((e as InputEvent).isComposing) return; codeIn.value = qwerty(codeIn.value).slice(0, 4); friendMsg.textContent = ''; });
+codeIn.addEventListener('compositionend', () => { codeIn.value = qwerty(codeIn.value).slice(0, 4); });
+codeIn.addEventListener('keydown', (e) => {
+  e.stopPropagation(); if (e.key === 'Enter') { joinCode(); return; }
+  // a physical letter or digit key: put its own letter in, past any Korean input method
+  const m = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
+  if (m && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (codeIn.value.length < 4) codeIn.value += m[1] ?? m[2]; friendMsg.textContent = ''; }
+});
 const leaveBtn = lobbyEl.querySelector('.leave') as HTMLElement;
 leaveBtn.addEventListener('click', () => { input.unlock(); leaveNet(); toMenu(); });
 const nowBtn = lobbyEl.querySelector('.now') as HTMLElement;
