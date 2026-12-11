@@ -27,23 +27,57 @@ function roll(b: Bucket, x: number, y: number, z: number, ry: number, L: number,
   put(b, new THREE.CapsuleGeometry(r, Math.max(0.01, L - 2 * r), 3, 10).rotateZ(Math.PI / 2), mat(x, y, z, 0, ry, 0, 1, sy, 1), col);
 }
 
-function snowMaterial() {
+/** lite (phones): the ripples only shade the colour, no tilted normal (three fewer noise samples a pixel) */
+function snowMaterial(lite = false) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
+  if (lite) m.defines = { ...(m.defines ?? {}), LITE: 1 };
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vWp;
+varying vec3 vWp; varying vec3 vWn;
 float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hs(i), hs(i+vec3(1,0,0)), f.x), mix(hs(i+vec3(0,1,0)), hs(i+vec3(1,1,0)), f.x), f.y),
-             mix(mix(hs(i+vec3(0,0,1)), hs(i+vec3(1,0,1)), f.x), mix(hs(i+vec3(0,1,1)), hs(i+vec3(1,1,1)), f.x), f.y), f.z); }`)
+             mix(mix(hs(i+vec3(0,0,1)), hs(i+vec3(1,0,1)), f.x), mix(hs(i+vec3(0,1,1)), hs(i+vec3(1,1,1)), f.x), f.y), f.z); }
+float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
+// wind-blown snow: soft ripples across the wind, bent and broken up by a slow noise, on gentle lumps
+float drift(vec2 p){
+  float w = n2(p * 0.35);
+  float r = sin(dot(p, vec2(0.83, 0.56)) * 3.1 + w * 7.0) * (0.35 + 0.65 * n2(p * 0.6 + 4.0));
+  return r * 0.12 + n2(p * 0.9) * 0.3 + n2(p * 2.7) * 0.07;
+}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   float nn = vn(vWp * 1.7) * 0.6 + vn(vWp * 6.0) * 0.4;
-  diffuseColor.rgb *= 0.93 + 0.12 * nn;`)
+  // broad patches a shade bluer where the snow lies lower, and the fine grain on top
+  float up = smoothstep(0.55, 0.95, vWn.y);
+  float lo = n2(vWp.xz * 0.12) * 0.6 + n2(vWp.xz * 0.45) * 0.4;
+  // the ripples' crests catch more light than their troughs (read even where the moon is behind)
+  float cr = drift(vWp.xz) * 2.2 - 0.35;
+  diffuseColor.rgb *= (0.93 + 0.12 * nn) * mix(vec3(1.0), mix(vec3(0.86, 0.91, 1.0), vec3(1.04, 1.03, 1.0), clamp(lo * 0.6 + cr * 0.6, 0.0, 1.0)), up);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    // the ripples tilt the normal (flat ground and the tops of banks), fading out once finer than a few pixels
+    float up = smoothstep(0.55, 0.95, vWn.y);
+    float fw = length(fwidth(vWp.xz));
+    float k = up * (1.0 - smoothstep(0.08, 0.35, fw));
+#ifdef LITE
+    k = 0.0;
+#endif
+    if (k > 0.0) {
+      const float e = 0.08;
+      float d0 = drift(vWp.xz);
+      vec2 g = vec2(drift(vWp.xz + vec2(e, 0.0)) - d0, drift(vWp.xz + vec2(0.0, e)) - d0) / e;
+      normal = normalize(normal - (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz * k * 1.6);
+    }
+  }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  // glints: tiny facets that catch the moon
-  float gl = step(0.985, hs(floor(vWp * 38.0)));
-  totalEmissiveRadiance += vec3(0.7, 0.8, 1.0) * gl * 0.35;`);
+  // glints: tiny facets that catch the moon, flicking on and off as the eye moves; none far off (they would only fizz)
+  vec3 gc = floor(vWp * 38.0);
+  float gl = step(0.986, hs(gc + floor(cameraPosition * 1.7) * 0.173));
+  float gd = 1.0 - smoothstep(14.0, 40.0, distance(cameraPosition, vWp));
+  totalEmissiveRadiance += vec3(0.75, 0.85, 1.0) * gl * gd * 0.55;`);
   };
   return m;
 }
@@ -60,7 +94,17 @@ float hs2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float b = fract(vWp.y / 0.26);
   float board = mix(1.0, 0.78 + 0.22 * smoothstep(0.0, 0.12, b), side * step(0.5, side));
   float grain = 0.95 + 0.05 * hs2(floor(vec2(vWp.x + vWp.z, vWp.y / 0.26) * vec2(1.5, 1.0)));
-  diffuseColor.rgb *= board * grain;`);
+  diffuseColor.rgb *= board * grain;
+  // the streets and paths (flat, at the ground): packed snow, mottled, with grit and a little slush in the hollows
+  float road = step(0.9, vWn.y) * (1.0 - step(0.06, vWp.y));
+  if (road > 0.0) {
+    vec2 pq = vWp.xz;
+    vec2 f = fract(pq * 1.3); f = f * f * (3.0 - 2.0 * f);
+    float b0 = hs2(floor(pq * 1.3)), b1 = hs2(floor(pq * 1.3) + vec2(1.0, 0.0)), b2 = hs2(floor(pq * 1.3) + vec2(0.0, 1.0)), b3 = hs2(floor(pq * 1.3) + vec2(1.0, 1.0));
+    float mott = mix(mix(b0, b1, f.x), mix(b2, b3, f.x), f.y);
+    float grit = hs2(floor(pq * 22.0));
+    diffuseColor.rgb *= (0.84 + 0.28 * mott) * (0.94 + 0.1 * grit);
+  }`);
   };
   return m;
 }
@@ -194,7 +238,7 @@ export function buildTown(t: Town, opts: { mobile: boolean }): TownView {
     }
   }
 
-  const solidMat = solidMaterial(), snowMat = snowMaterial();
+  const solidMat = solidMaterial(), snowMat = snowMaterial(opts.mobile);
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: true });
   const mk = (b: Bucket, m: THREE.Material, shadow: boolean) => {
     const g = mergeGeometries(b, false)!; g.computeBoundingSphere();

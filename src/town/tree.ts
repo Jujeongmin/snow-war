@@ -3,32 +3,17 @@
 // puts more presents underneath and makes the star on top shine brighter. The level is kept on the server, so the
 // tree a Santa comes back to tomorrow is the one the town left.
 //
-// The body is sculpted once from signed distances (clay.ts: smooth tiers with scalloped rims, snow on the top of each
-// rim, baked shade in the folds) a moment after load, so it never holds up the first frame.
+// The body is sculpted once from signed distances (treeBody.ts) in a worker, so it never holds up a frame.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { Clay, surf, type D } from './clay.ts';
+import { surf } from './clay.ts';
+import { TIERS, lobes, phase, rimR, sculptTree, tierH, tierY, type TreeBody } from './treeBody.ts';
 import type { Tree } from './net.ts';
 
-const TIERS = 6;
 const LIGHTS_PER = 14, MAX_LIGHTS = 210, BAUBLES_PER = 6, MAX_BAUBLES = 84, MAX_GIFTS = 18;
 const LIGHT_COLS = [0xffd36a, 0xff6a5a, 0x7fd0ff, 0xb8ff8a, 0xffa6e0];
 const BAUBLE_COLS = [0xc8342c, 0xe0b040, 0x3a7fd0, 0xf2efe6, 0x8a4fc0, 0x2f8f58];
 const GIFT_COLS = [0xb8322a, 0x2f7d4a, 0xe2b04a, 0x3d6b8f, 0xf1e6cf, 0x8a5a9a];
-
-const tierR = (k: number) => 3.1 - k * 0.47, tierY = (k: number) => 1.15 + k * 1.42, tierH = (k: number) => 2.7 - k * 0.16;
-/** a cone tier with a wavy, scalloped rim (radius `r` at its base `y0`, tip `h` above) */
-function tier(k: number): D {
-  const r = tierR(k), y0 = tierY(k), h = tierH(k);
-  return (x, y, z) => {
-    const q = Math.hypot(x, z), a = Math.atan2(z, x);
-    const t = Math.min(1, Math.max(0, (y - y0) / h));
-    const rr = r * (1 - t) * (1 + 0.07 * Math.sin(a * (9 - k) + k * 1.7) * (1 - t)) + 0.05;
-    const side = (q - rr) * 0.9;
-    const bottom = y0 - 0.35 * (q / r) - y; // the underside lifts a little towards the rim
-    return Math.max(side, bottom, y - (y0 + h));
-  };
-}
 
 /** the tree's fat five-point star, outer radius 0.75, centred on its thickness. puff rounds it up like a stuffed felt
  *  star (the close-up's); 0 is the town's crisp one */
@@ -64,8 +49,8 @@ export class TownTree {
     const tiers = Array.from({ length: TIERS }, (_, k) => k);
     const R = (() => { let v = 7; return () => { v = (v * 16807) % 2147483647; return v / 2147483647; }; })();
     const onSurface = (k: number, t: number, a: number, out: number) => {
-      const r = tierR(k), y0 = tierY(k), h = tierH(k), y = y0 + t * h;
-      const rr = r * (1 - t) * (1 + 0.07 * Math.sin(a * (9 - k) + k * 1.7) * (1 - t)) + 0.05 + out;
+      const y0 = tierY(k), h = tierH(k), y = y0 + t * h;
+      const rr = rimR(k, t, a) + out;
       return p.set(Math.cos(a) * rr, y + 0.05, Math.sin(a) * rr);
     };
     const lightG = new THREE.SphereGeometry(0.12, 8, 6);
@@ -100,6 +85,23 @@ export class TownTree {
     this.baubles.count = 0; this.baubles.castShadow = true;
     this.root.add(this.baubles);
 
+    // a gold bead garland, there from the start: swags looped from bough tip to bough tip round every tier, sagging in
+    // between (one instanced mesh)
+    {
+      const pts: THREE.Vector3[] = [];
+      for (let k = 0; k < TIERS; k++) {
+        const n = lobes(k), per = 11;
+        for (let j = 0; j < n; j++) for (let b = 0; b < per; b++) {
+          const f = b / per, a = ((j + f) * Math.PI * 2 + phase(k)) / n;
+          pts.push(onSurface(k, 0.36 - 0.22 * Math.sin(Math.PI * f), a, 0.09).clone());
+        }
+      }
+      const beads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.075, 1), new THREE.MeshStandardMaterial({ color: 0xffd36a, roughness: 0.35, metalness: 0.25, emissive: 0x7a5410 }), pts.length);
+      pts.forEach((v, i) => beads.setMatrixAt(i, m4.compose(v, q, s.setScalar(1))));
+      beads.computeBoundingSphere();
+      this.root.add(beads);
+    }
+
     const gG = new RoundedBoxGeometry(1, 1, 1, 2, 0.08); // soft edges: a sharp box catches no light
     this.gifts = new THREE.InstancedMesh(gG, new THREE.MeshStandardMaterial({ roughness: 0.6 }), MAX_GIFTS);
     for (let i = 0; i < MAX_GIFTS; i++) {
@@ -121,23 +123,27 @@ export class TownTree {
     this.star.position.y = tierY(TIERS - 1) + tierH(TIERS - 1) + 0.55;
     this.root.add(this.star);
 
-    // the body, a moment later
-    setTimeout(() => this.sculpt(), 400);
+    // the body
+    this.sculpt();
   }
 
+  /** the body: sculpted in a worker where there is one (it takes about a second), else here */
   private sculpt() {
-    const c = new Clay([-3.6, -0.1, -3.6], [3.6, tierY(TIERS - 1) + tierH(TIERS - 1) + 0.3, 3.6], 0.11);
-    c.add((x, y, z) => Math.max(Math.hypot(x, z) - 0.5, -y, y - 2.2), 0x5a3a26, 0.05);
-    for (let k = 0; k < TIERS; k++) c.add(tier(k), 0x3c8a4e, 0.25);
-    // snow on the top of each rim: the tier lifted a hand's width, only out towards the edge
-    for (let k = 0; k < TIERS; k++) {
-      const t = tier(k), r = tierR(k), y0 = tierY(k);
-      c.paint((x, y, z) => Math.max(t(x, y - 0.22, z), 0.8 * r - Math.hypot(x, z) + (y - y0) * 0.5), 0xf4f6fa, 0.05);
-    }
-    const g = c.mesh([], 0.8);
-    const m = new THREE.Mesh(g, surf('felt', 0, 0.1));
-    m.castShadow = true; m.receiveShadow = true;
-    this.root.add(m);
+    const done = (b: TreeBody) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(b.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(b.nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(b.col, 3));
+      g.setIndex(new THREE.BufferAttribute(b.idx, 1));
+      const m = new THREE.Mesh(g, surf('fur', 0, 0.06));
+      m.castShadow = true; m.receiveShadow = true;
+      this.root.add(m);
+    };
+    const here = () => setTimeout(() => done(sculptTree()), 400);
+    if (typeof Worker === 'undefined') return here();
+    try {
+      const w = new Worker(new URL('./treeWorker.ts', import.meta.url), { type: 'module' });
+      w.onmessage = (e: MessageEvent<TreeBody>) => { done(e.data); w.terminate(); };
+      w.onerror = () => { w.terminate(); here(); };
+    } catch { here(); }
   }
 
   /** the town's tree now; `up` when it just went up a level (flash) */
