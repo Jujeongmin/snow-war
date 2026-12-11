@@ -125,9 +125,12 @@
     body.touch.net:not(.mg) #chatBtn { display: block; }
     body.spect #skills, body.spect #tAct, body.spect #tWhistle { display: none !important; }
     /* a kid's crosshair: the middle of the screen, where a throw goes (dim while the next snowball is not ready) */
-    #xhair { display: none; position: fixed; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.92), 0 0 0 3.5px rgba(40,20,20,.55), inset 0 0 0 1.5px rgba(40,20,20,.45); pointer-events: none; z-index: 15; transition: opacity .15s, transform .15s; }
-    #xhair i { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #ff5a44; box-shadow: 0 0 0 1.5px rgba(255,255,255,.9); }
-    #xhair.wait { opacity: .35; transform: scale(.8); }
+    #xhair { display: none; position: fixed; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; pointer-events: none; z-index: 15; transition: opacity .15s, transform .15s; filter: drop-shadow(0 0 1px #1e1010) drop-shadow(0 0 1.5px rgba(30,16,16,.8)); }
+    #xhair::before, #xhair::after { content: ''; position: absolute; }
+    #xhair::before { left: 18.5px; top: 0; width: 3px; height: 40px; background: linear-gradient(#fff 0 35%, transparent 35% 65%, #fff 65%); }
+    #xhair::after { top: 18.5px; left: 0; height: 3px; width: 40px; background: linear-gradient(90deg, #fff 0 35%, transparent 35% 65%, #fff 65%); }
+    #xhair i { position: absolute; left: 17px; top: 17px; width: 6px; height: 6px; border-radius: 50%; background: #ff5a44; }
+    #xhair.wait { opacity: .35; transform: scale(.85); }
     body.kid:not(.menu):not(.lobby):not(.ended):not(.mg):not(.spect) #xhair { display: block; }
     #dbg { position: fixed; right: 12px; top: 12px; color: #cfe; font: 12px monospace; background: rgba(0,0,0,.55); padding: 8px 10px; border-radius: 6px; pointer-events: none; white-space: pre; }
     /* the end card: a stitched felt sheet with a ribbon banner, the picture of how it ended, one line, and the felt
