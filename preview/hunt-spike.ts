@@ -18,7 +18,7 @@ import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, F
 import { jailSpot } from '../src/hunt/jail.ts';
 import { joinHunt, type HuntNet, type Join, type MyRole, type Roles } from '../src/hunt/net.ts';
 import { SANTA_GO_SEC, KID_GO_SEC } from '../src/hunt/rules.ts';
-import { joinHub, addWin, topWins, renameOnBoard, type Hub, type HubState } from '../src/hunt/hub.ts';
+import { joinHub, addWin, topWins, renameOnBoard, loadProfile, saveProfile, type Hub, type HubState } from '../src/hunt/hub.ts';
 import { T as W, loudWord, applyLang, FONT, LANG, setLang, type Lang } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
 import { TownTree } from '../src/town/tree.ts';
@@ -40,6 +40,15 @@ function bootLabel() { (bootEl.querySelector('.what span') as HTMLElement).textC
 function bootTipShow() { (bootEl.querySelector('.tip') as HTMLElement).innerHTML = W.boot.tips[bootTip % W.boot.tips.length]; }
 function bootTitle() { const h = bootEl.querySelector('h1')!, [main, sub] = W.title.split(/:\s*/); h.textContent = main; if (sub) h.append(Object.assign(document.createElement('small'), { textContent: sub })); }
 const bootTipT = setInterval(() => { bootTip++; bootTipShow(); }, 4500);
+/** the loading bar: `bootTo(p, cap)` shows p% now and then creeps on towards cap while a long step runs, so a slow
+ *  phone sees it move instead of a bar that looks stuck; it never goes back */
+let bootShown = 0, bootCap = 0;
+const bootBar = bootEl.querySelector('.bar i') as HTMLElement, bootPc = bootEl.querySelector('.pc') as HTMLElement;
+function bootPaint(p: number) { p = Math.min(100, Math.max(bootShown, Math.round(p))); if (p === bootShown) return; bootShown = p; bootBar.style.width = `${p}%`; bootPc.textContent = `${p}%`; }
+function bootTo(p: number, cap = p, what?: keyof typeof W.boot) { if (what) { bootWhat = what; bootLabel(); } bootCap = Math.min(99, cap); bootPaint(Math.min(99, p)); }
+const bootCreep = setInterval(() => { if (bootShown < bootCap) bootPaint(bootShown + 1); }, 450);
+/** let the page paint the bar before the next long step on the main thread */
+const bootFrame = () => new Promise<void>((r) => { requestAnimationFrame(() => r()); setTimeout(r, 60); });
 bootTitle(); bootLabel(); bootTipShow();
 const rand = rng((Date.now() & 0xffff) + 7);
 const R = (a: number, b: number) => a + (b - a) * rand();
@@ -68,16 +77,16 @@ const STEP = 0.02; let SCALE = 0.55;
 // a coarse copy of the body for santas further than LOD_FAR: same bones and attributes, about a fifth of the
 // triangles. At that distance a santa is a few dozen pixels tall and the two look the same.
 const LO_STEP = 0.045, LOD_FAR = MOBILE ? 8 : 12;
-const [santaData, santaLo] = await Promise.all([loadSantaData(STEP), loadSantaData(LO_STEP)]);
+// the santa's body is sculpted in two workers while this thread builds the kids and the town (it is the longest step)
+const santaP = Promise.all([loadSantaData(STEP), loadSantaData(LO_STEP)]);
+bootTo(2, 10, 'santas'); await bootFrame();
 /** the body's base (non-shell) skinned mesh */
 const baseOf = (body: THREE.Object3D) => {
   let m: THREE.SkinnedMesh | null = null;
   body.traverse((o) => { if (!m && (o as THREE.SkinnedMesh).isSkinnedMesh && !((o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry).isInstancedBufferGeometry) m = o as THREE.SkinnedMesh; });
   if (!m) throw new Error('plush santa has no base mesh'); return m as THREE.SkinnedMesh;
 };
-// built once only to get its geometry (shared by every far santa, never disposed); the rest of this body is dropped
 santaLift.value = 0.35; // the santas as bright as the kids at night
-const loGeo = santaLo ? baseOf(buildPlushSanta(LO_STEP, env, 'rest', santaLo)).geometry : null;
 /** the real plush Santa, the same for every body (bots and you), built once per body and reused across rounds */
 const SANTA_LIFT = 1.6;
 function plushSanta() {
@@ -94,12 +103,18 @@ function plushSanta() {
 }
 const plushPool: ReturnType<typeof plushSanta>[] = [];
 preloadKids();
+bootTo(10, 18, 'light'); await bootFrame();
 
 // ------------------------------------------------------------------ town and roads
 // the town tree stands in the middle of the play area's centre crossroads, where the roads (and the crowd) meet
 const town = makeTown(1224, { x: -23, z: -23 });
 const view = buildTown(town, { mobile: MOBILE });
 scene.add(view.root);
+bootTo(18, 40, 'santas'); await bootFrame();
+const [santaData, santaLo] = await santaP;
+// built once only to get its geometry (shared by every far santa, never disposed); the rest of this body is dropped
+const loGeo = santaLo ? baseOf(buildPlushSanta(LO_STEP, env, 'rest', santaLo)).geometry : null;
+bootTo(40, 42);
 const LINES = [-69, -23, 23], N = LINES.length, LO = -69, HI = 23, FENCE_PAD = 14; // the north-west 2x2 blocks: denser crowd
 const nodes: { x: number; z: number }[] = [];
 for (const x of LINES) for (const z of LINES) nodes.push({ x, z });
@@ -890,7 +905,7 @@ againBtn.addEventListener('click', () => again());
 async function again() {
   const n = net;
   if (n?.code) { // a friends' room: the same room again, the same people say hello
-    try { await n.again(); const h = await n.hello(W.reveal); if (net !== n) return; lobbyStartAt = h.startAt; isHost = h.host === n.account; enterLobby(); return; }
+    try { await n.again(); const h = await n.hello(myName); if (net !== n) return; lobbyStartAt = h.startAt; isHost = h.host === n.account; enterLobby(); return; }
     catch { /* gone: back to the start card */ }
     leaveNet(); enterHub(); return;
   }
@@ -1148,21 +1163,20 @@ const setEl = $('settings'), gearEl = $('gear');
 // a new language takes effect at once, anywhere (menu, gathering, a round): the lines made every frame read W anew,
 // and relabel() rewrites what was written once
 for (const b of setEl.querySelectorAll<HTMLButtonElement>('.seg button')) b.addEventListener('click', () => {
-  if (b.dataset.l === LANG) return; setLang(b.dataset.l as Lang);
+  if (b.dataset.l === LANG) return; setLang(b.dataset.l as Lang); saveProfile({ lang: LANG });
   if (new URLSearchParams(location.search).has('lang')) { const u = new URL(location.href); u.searchParams.delete('lang'); history.replaceState(null, '', u.href); }
   relabel();
 });
 for (const [k, id] of [['music', 'vMusic'], ['sfx', 'vSfx']] as const) {
   const r = $(id) as HTMLInputElement, out = r.parentElement!.querySelector('b')!;
   r.value = String(Math.round(vol[k] * 100)); out.textContent = r.value;
-  r.addEventListener('input', () => { out.textContent = r.value; audio(); setVol(k, +r.value / 100); });
+  r.addEventListener('input', () => { out.textContent = r.value; audio(); setVol(k, +r.value / 100); saveProfile({ [k]: vol[k] }); });
 }
-// camera sensitivity: 20..250 %, kept in this browser
-{ const r = $('vSens') as HTMLInputElement, out = r.parentElement!.querySelector('b')!;
-  let v = 100; try { v = Math.min(250, Math.max(20, +(localStorage.getItem('hunt-sens') ?? 100) || 100)); } catch { /* private mode */ }
-  const put = (n: number) => { input.sens = n / 100; out.textContent = `${n}%`; };
-  r.value = String(v); put(v);
-  r.addEventListener('input', () => { put(+r.value); try { localStorage.setItem('hunt-sens', r.value); } catch { /* private mode */ } }); }
+// mouse sensitivity: 20..250 %, kept in this browser and on the server
+const sensEl = $('vSens') as HTMLInputElement;
+function setSens(n: number) { n = Math.round(Math.min(250, Math.max(20, n))); sensEl.value = String(n); input.sens = n / 100; sensEl.parentElement!.querySelector('b')!.textContent = `${n}%`; try { localStorage.setItem('hunt-sens', String(n)); } catch { /* private mode */ } }
+{ let v = 100; try { v = +(localStorage.getItem('hunt-sens') ?? 100) || 100; } catch { /* private mode */ }
+  setSens(v); sensEl.addEventListener('input', () => { setSens(+sensEl.value); saveProfile({ sens: +sensEl.value }); }); }
 // the controls card: a keyboard's keys, or a phone's touches
 const keysEl = $('keys');
 function showKeys() {
@@ -1244,9 +1258,18 @@ nameIn.addEventListener('focus', () => { keys.clear(); input.keys.clear(); if (d
 nameIn.addEventListener('blur', () => hubMeEl.classList.remove('editing'));
 nameIn.addEventListener('change', () => {
   const v = nameIn.value.trim().slice(0, 12);
-  if (v && v !== myName) { myName = v; localStorage.setItem('hunt-name', v); renameOnBoard(v); hubMeEl.classList.remove('saved'); void hubMeEl.offsetWidth; hubMeEl.classList.add('saved'); }
+  if (v && v !== myName) { myName = v; localStorage.setItem('hunt-name', v); renameOnBoard(v); saveProfile({ name: v }); hubMeEl.classList.remove('saved'); void hubMeEl.offsetWidth; hubMeEl.classList.add('saved'); }
   nameIn.value = myName; myTag();
 });
+// the profile saved on the server wins over this browser's copy (the same person on another phone); a first visit
+// saves what this browser has
+loadProfile().then((p) => {
+  if (!p) { saveProfile({ name: myName, music: vol.music, sfx: vol.sfx, sens: Math.round(input.sens * 100), lang: LANG }); return; }
+  if (p.name && p.name !== myName && document.activeElement !== nameIn) { myName = p.name; localStorage.setItem('hunt-name', myName); nameIn.value = myName; myTag(); }
+  for (const k of ['music', 'sfx'] as const) { const v = p[k]; if (typeof v === 'number') { const r = $(k === 'music' ? 'vMusic' : 'vSfx') as HTMLInputElement; r.value = String(Math.round(v * 100)); r.parentElement!.querySelector('b')!.textContent = r.value; setVol(k, v); } }
+  if (typeof p.sens === 'number') setSens(p.sens);
+  if (p.lang && p.lang !== LANG && !new URLSearchParams(location.search).has('lang')) { setLang(p.lang); relabel(); }
+}).catch(() => {});
 // the pencil: start editing (all of the name selected); while editing it is a tick that saves
 const penEl = hubMeEl.querySelector('.pen') as HTMLButtonElement;
 penEl.addEventListener('mousedown', (e) => e.preventDefault()); // keep the focus where it is, so the click decides
@@ -1341,12 +1364,12 @@ function toMenu() {
   $('tasks').innerHTML = ''; setStartBusy(false);
 }
 // ---------------------------------------------------------------- chat with the people in the room
-// It rides the 'act' relay ({ k: 'chat', t, o }), so the server needs nothing new. Names are P1..P8 in the order people
-// came in (everyone is "the real santa" here, so a nickname would mean nothing). A kid who is out sees the real santas,
+// It rides the 'act' relay ({ k: 'chat', t, o }), so the server needs nothing new. Each line shows the speaker's
+// nickname (the one they joined the room with; P1..P8 in the order people came in until it is known). A kid who is out sees the real santas,
 // so what the out say reaches only the others who are out until the round ends.
 const chatEl = $('chat'), chatLog = chatEl.querySelector('.log') as HTMLElement, chatIn = $('chatIn') as HTMLInputElement;
 const CHAT_COLORS = ['#ffd35a', '#8fd3ff', '#ff9f8f', '#b6f08a', '#e2a8ff', '#ffc58a', '#8af0d8', '#f0f08a'];
-let roomOrder: string[] = [], chatAt = 0;
+let roomOrder: string[] = [], chatAt = 0, roomNick: Record<string, string> = {};
 const chatWho = (acc: string) => { let i = roomOrder.indexOf(acc); if (i < 0) i = roomOrder.push(acc) - 1; return i; };
 const amOut = () => myRole === 'kid' && !!kids[myKid]?.out;
 function chatShow(m: any) {
@@ -1355,7 +1378,7 @@ function chatShow(m: any) {
   const ghost = !!m.o, mine = m.a === net.account;
   if (ghost && !mine && phase === 'play' && !outcome && !amOut()) return;
   const i = chatWho(m.a), ln = document.createElement('div'), who = document.createElement('b'); ln.className = 'ln';
-  who.textContent = `P${i + 1}`; who.style.color = CHAT_COLORS[i % CHAT_COLORS.length]; ln.append(who);
+  who.textContent = roomNick[m.a] || `P${i + 1}`; who.style.color = CHAT_COLORS[i % CHAT_COLORS.length]; ln.append(who);
   if (ghost) { const g = document.createElement('i'); g.textContent = W.chat.out; ln.append(g); }
   ln.append(t); chatLog.append(ln);
   while (chatLog.children.length > 8) chatLog.firstElementChild!.remove();
@@ -1372,9 +1395,11 @@ function chatSend() {
   if (!t || !net || performance.now() - chatAt < 800) return;
   chatAt = performance.now(); net.send('act', { k: 'chat', t, o: amOut() ? 1 : 0 });
 }
-function chatReset() { roomOrder = []; chatLog.replaceChildren(); chatOpen(false); document.body.classList.remove('net'); }
+function chatReset() { roomOrder = []; roomNick = {}; chatLog.replaceChildren(); chatOpen(false); document.body.classList.remove('net'); }
 chatIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); chatSend(); } else if (e.key === 'Escape') chatOpen(false); });
 chatIn.addEventListener('keyup', (e) => e.stopPropagation());
+$('chatGo').addEventListener('pointerdown', (e) => e.preventDefault()); // the box keeps the focus (and the phone its keyboard)
+$('chatGo').addEventListener('click', () => chatSend());
 $('chatBtn').addEventListener('click', () => { if (chatEl.classList.contains('open')) chatSend(); else chatOpen(true); });
 function leaveNet() {
   chatReset();
@@ -1415,11 +1440,11 @@ async function startOnline(how: Join = { quick: true }) {
   n.on('host', (m: any) => { if (net !== n) return; const me = m?.host === n.account; if (phase !== 'play') { isHost = me; return; } if (me && !isHost) becomeHost(); else if (!me) isHost = false; });
   n.on('left', (m: any) => { if (net !== n) return; if (phase === 'lobby') lobbyGone(m?.a); else if (isHost && phase === 'play') personLeft(m?.a); });
   // room news in the gathering, and on the end card too (a friends' room fills again while people read it)
-  n.onRoom((r) => { if (net === n) for (const a of Object.keys(r.names)) chatWho(a);
+  n.onRoom((r) => { if (net === n) { roomNick = { ...roomNick, ...r.names }; for (const a of Object.keys(r.names)) chatWho(a); }
     if (net !== n || (phase === 'play' && !outcome)) return; lobbyNames = Math.max(1, Object.keys(r.names).length); lobbyStartAt = r.startAt; isHost = r.host === n.account;
     for (const a of [...lobbySlot.keys()]) if (!(a in r.names)) lobbyGone(a); });
   try {
-    const h = await n.hello(W.reveal); lobbyStartAt = h.startAt; isHost = h.host === n.account;
+    const h = await n.hello(myName); lobbyStartAt = h.startAt; isHost = h.host === n.account;
   } catch { if (net !== n) return; if (n.code) { leaveNet(); friendFail(W.menu.noRoom, fromHub); } else startSolo(); return; }
   enterLobby();
 }
@@ -1561,8 +1586,10 @@ const MAX_BODIES = BOTS + 2, MAX_KIDS = 6; // the server's most: 20 bots + 2 san
 const kept = new Set<object>();
 function keepPrograms() { for (const p of renderer.info.programs ?? []) if (!kept.has(p)) { kept.add(p); (p as unknown as { usedTimes: number }).usedTimes++; } }
 async function preload() {
-  const bar = bootEl.querySelector('.bar i') as HTMLElement, pc = bootEl.querySelector('.pc') as HTMLElement, steps = MAX_BODIES + MAX_KIDS + KINDS.length + 2; let done = 0;
-  const tick = async (what: keyof typeof W.boot) => { done++; bootWhat = what; const p = Math.round(done / steps * 100); bar.style.width = `${p}%`; pc.textContent = `${p}%`; bootLabel(); await new Promise((r) => requestAnimationFrame(() => r(null))); };
+  // 40..100: the bodies (each quick), the shaders (long: the town's first, then the bodies'), the mission windows
+  const steps = MAX_BODIES + MAX_KIDS + KINDS.length + 4; let done = 0;
+  const at = (n: number) => 40 + n / steps * 60;
+  const tick = async (what: keyof typeof W.boot, ahead = 1) => { done++; bootTo(at(done), at(done + ahead), what); await bootFrame(); };
   for (const n of [...SAMPLES, 'town-amb', 'fire']) { const u = `sfx/hunt/${n}.ogg`; fetched.set(u, fetch(u).then((r) => r.arrayBuffer())); }
   const pics = Promise.all(PICS.map((n) => { const im = new Image(); im.src = `ui/hunt/${n}.webp`; return im.decode().catch(() => {}); }));
   for (let s = 0; s < MAX_BODIES; s++) { const pl = plushPool[s] ?? (plushPool[s] = plushSanta()); pl.root.visible = false; await tick('santas'); }
@@ -1572,6 +1599,12 @@ async function preload() {
   for (const pl of plushPool) { pl.root.visible = true; pl.root.position.set(0, -200, 0); shown.push(pl.root); }
   for (const k of kidPool) { k.root.visible = true; k.root.position.set(0, -200, 0); scene.add(k.root); shown.push(k.root); }
   if (loGeo && plushPool[0]) plushPool[0].base.geometry = loGeo;
+  // the town's shaders first, then the bodies' (two steps, so the bar moves between them)
+  await tick('light');
+  for (const o of shown) o.visible = false;
+  try { await renderer.compileAsync(scene, cam); } catch { renderer.compile(scene, cam); }
+  renderer.render(scene, cam); await tick('light');
+  for (const o of shown) o.visible = true;
   try { await renderer.compileAsync(scene, cam); } catch { renderer.compile(scene, cam); }
   renderer.render(scene, cam); keepPrograms(); // and upload: textures and buffers go to the GPU on a draw
   drawMenu(performance.now(), 0);
@@ -1587,7 +1620,7 @@ async function preload() {
   }
   mg.clear(); document.body.classList.remove('warm');
   await pics; await tick('pics');
-  bootWhat = 'ready'; bootLabel(); clearInterval(bootTipT); setTimeout(() => bootEl.classList.add('done'), 250);
+  bootWhat = 'ready'; bootLabel(); clearInterval(bootTipT); clearInterval(bootCreep); bootPaint(100); setTimeout(() => bootEl.classList.add('done'), 250);
   loaded = true; startEl.classList.add('ready'); setStartBusy(startBusy);
   if (phase === 'menu') enterHub(); // loaded: into the lobby
 }
@@ -1612,7 +1645,7 @@ function relabel() {
   for (const [id, t, sub] of [['bPlay', W.menu.play, W.menu.playSub], ['bFriend', W.menu.friend, W.menu.friendSub]] as const) { const b = $(id); b.querySelector('b')!.textContent = t; b.querySelector('small')!.textContent = sub; }
   (friendEl.querySelector('.make') as HTMLElement).textContent = W.menu.make; (friendEl.querySelector('.go') as HTMLElement).textContent = W.menu.join;
   (friendEl.querySelector('.back') as HTMLElement).textContent = W.menu.back; codeIn.placeholder = W.menu.codeHint;
-  (lobbyEl.querySelector('.alone') as HTMLElement).textContent = W.lobby.alone; leaveBtn.textContent = W.lobby.leave; $('leave').textContent = W.lobby.leave; $('chatBtn').textContent = W.chat.btn; chatIn.placeholder = W.chat.ph; friendMsg.textContent = '';
+  (lobbyEl.querySelector('.alone') as HTMLElement).textContent = W.lobby.alone; leaveBtn.textContent = W.lobby.leave; $('leave').textContent = W.lobby.leave; $('chatBtn').textContent = W.chat.btn; $('chatGo').textContent = W.chat.send; chatIn.placeholder = W.chat.ph; friendMsg.textContent = '';
   // lines kept until they change: forget them so the next frame writes them in the new language
   lobbyKey = ''; lockKey = ''; coachHtml = ''; kidPanel = ''; hudSec = -1; hudMeter = -1;
   if (roleEl.classList.contains('show')) roleWords();

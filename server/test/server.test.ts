@@ -177,6 +177,22 @@ describe('Town', () => {
 });
 
 describe('Hunt', () => {
+  test('a profile (nickname, volumes, sensitivity, language) is kept per account, checked, and survives a new session', async (server) => {
+    server.connect({ account: 'p1' });
+    expect(await server.huntProfile()).toBe(null);
+    await server.huntSaveProfile({ name: '  눈사람  ', music: 0.4, sfx: 2, sens: 999, lang: 'ja', junk: 1 });
+    server.connect({ account: 'p2' });
+    expect(await server.huntProfile()).toBe(null);
+    server.connect({ account: 'p1' });
+    const p = await server.huntProfile();
+    expect(p.name).toBe('눈사람'); expect(p.music).toBe(0.4); expect(p.sfx).toBe(1); expect(p.sens).toBe(250); expect(p.lang).toBe('ja'); expect(p.junk).toBe(undefined);
+    await server.huntSaveProfile({ sens: 120 });
+    const q = await server.huntProfile();
+    expect(q.name).toBe('눈사람'); expect(q.sens).toBe(120);
+    let bad = 0; try { await server.huntSaveProfile({ name: '' }); } catch (e) { bad++; }
+    try { await server.huntSaveProfile({ name: 'x'.repeat(13) }); } catch (e) { bad++; }
+    expect(bad).toBe(2);
+  });
   test('friends rooms: a code to share, never in quick play, no timer, again after a round', async (server) => {
     server.connect({ account: 'f1' });
     const id = await server.huntFriendNew();

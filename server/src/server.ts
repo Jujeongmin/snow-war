@@ -47,6 +47,8 @@ function checkBoard(board: unknown): BoardId {
   if (typeof board !== 'string' || !BOARDS.includes(board as BoardId)) throw new Error('Unknown board.');
   return board as BoardId;
 }
+/** a person's own settings, saved on the server (huntProfile, huntSaveProfile) */
+interface Profile { name?: string; music?: number; sfx?: number; sens?: number; lang?: 'ko' | 'en' | 'ja' }
 function checkName(nickname: unknown): string {
   const name = typeof nickname === 'string' ? nickname.trim() : '';
   if (name.length < 1 || name.length > 12) throw new Error('Nickname must be 1 to 12 characters.');
@@ -449,6 +451,32 @@ export class Server {
     if (r.host !== $sender.account || r.open === !!open) return;
     await $room.updateRoomState({ open: !!open });
     await $global.updateGlobalState({ [lobbyKey(roomId)]: { open: !!open, at: Date.now() } });
+  }
+
+  /** the caller's saved profile (nickname and settings), or null before the first save. Kept in the account's own
+   *  state, so it follows the person to another device */
+  async huntProfile(): Promise<Profile | null> {
+    const me: any = await $global.getMyState(['profile']);
+    return me.profile && typeof me.profile === 'object' ? me.profile as Profile : null;
+  }
+
+  /** save some of the profile: only the fields given change; each is checked (a bad nickname is refused, a number is
+   *  held to its range, anything else is dropped) */
+  async huntSaveProfile(p: unknown): Promise<Profile> {
+    if (!p || typeof p !== 'object') throw new Error('Invalid profile.');
+    const q = p as Record<string, unknown>, next: Profile = {};
+    if ('name' in q) next.name = checkName(q.name);
+    const num = (k: 'music' | 'sfx' | 'sens', lo: number, hi: number) => {
+      const v = q[k]; if (typeof v === 'number' && Number.isFinite(v)) next[k] = Math.min(hi, Math.max(lo, v));
+    };
+    num('music', 0, 1); num('sfx', 0, 1); num('sens', 20, 250);
+    if (q.lang === 'ko' || q.lang === 'en' || q.lang === 'ja') next.lang = q.lang;
+    return $lock(`profile:${$sender.account}`, async () => {
+      const me: any = await $global.getMyState(['profile']);
+      const profile = { ...(me.profile && typeof me.profile === 'object' ? me.profile : {}), ...next } as Profile;
+      await $global.updateMyState({ profile }, { returnState: false });
+      return profile;
+    });
   }
 
   /** add a game's result: wins add up, the other boards keep the best */

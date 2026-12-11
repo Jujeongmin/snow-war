@@ -119,8 +119,10 @@
     #chat .ln { align-self: flex-start; max-width: 100%; padding: 3px 9px; border-radius: 10px; background: rgba(20,14,30,.55); color: #fff6e6; font: 600 14px/1.35 system-ui, sans-serif; text-shadow: 0 1px 2px #0008; overflow-wrap: anywhere; transition: opacity .6s; }
     #chat .ln.old { opacity: .8; } #chat.open .ln.old { opacity: 1; }
     #chat .ln b { margin-right: 6px; } #chat .ln i { font-style: normal; font-size: 11px; margin-right: 5px; padding: 0 5px; border-radius: 6px; background: #7b7b88; }
-    #chat input { display: none; pointer-events: auto; margin-top: 4px; height: 34px; padding: 0 12px; border: 2px solid #e7c78f; border-radius: 17px; background: rgba(255,248,236,.95); color: #3a2414; font: 600 15px system-ui, sans-serif; outline: none; }
-    #chat.open input { display: block; }
+    #chat .row { display: none; gap: 6px; margin-top: 4px; pointer-events: auto; } #chat.open .row { display: flex; }
+    #chat .row button { flex: none; height: 34px; padding: 0 14px; border: 0; border-radius: 17px; background: #c8382a; color: #fff6e6; font: 700 14px system-ui, sans-serif; box-shadow: 0 2px 0 #7a1f16; cursor: pointer; touch-action: manipulation; }
+    #chat .row button:active { transform: translateY(2px); box-shadow: none; }
+    #chat input { flex: 1; min-width: 0; pointer-events: auto; height: 34px; padding: 0 12px; border: 2px solid #e7c78f; border-radius: 17px; background: rgba(255,248,236,.95); color: #3a2414; font: 600 15px system-ui, sans-serif; outline: none; }
     #chatBtn { display: none; position: fixed; right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 58px); z-index: 60; height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: rgba(60,30,20,.72); color: #fff3df; font: 700 13px system-ui, sans-serif; cursor: pointer; }
     body.touch.net:not(.mg) #chatBtn { display: block; }
     body.spect #skills, body.spect #tAct, body.spect #tWhistle { display: none !important; }
@@ -304,7 +306,7 @@
     #count .santa b { color: #b3261e; } #count .kid b { color: #2f6b3a; }
     body.menu #count, body.lobby #count { display: none; }
     @media (min-width: 1201px) { body:not(.lobby) #coach { top: calc(max(10px, env(safe-area-inset-top)) + 46px); } }
-    @media (min-width: 641px) and (max-width: 900px) and (orientation: landscape) { #count { left: calc(50vw + 116px); } } /* centred between the meter and the gear, not over the meter */
+    @media (min-width: 641px) and (max-width: 900px) and (orientation: landscape) { #count { left: calc(50% + 116px); } } /* centred between the meter and the gear, not over the meter */
     @media (min-width: 641px) and (max-width: 900px) and (orientation: portrait) { #count { top: calc(max(10px, env(safe-area-inset-top)) + 100px); } } /* a tall screen: in the middle, just under the meter */
     @media (max-width: 640px) { #count { top: calc(max(8px, env(safe-area-inset-top)) + 138px); font-size: 13px; } #count img { width: 22px; height: 22px; } #coach { top: 188px; } } /* under the clock, the meter and the list */
     /* the kid's two skills: a bar at the bottom (mouse and keyboard), cooldowns over the round buttons (touch) */
@@ -328,6 +330,17 @@
     #role .skl { display: flex; align-items: center; gap: 6px; margin-top: 6px; text-align: left; } #role .skl img { width: 30px; height: 30px; object-fit: contain; flex: none; } #role .skl b { white-space: nowrap; }
     body.ended #tb, body.ended #stick, body.ended #coach { display: none; } /* the end card has its own button */
     body.mg #tb { z-index: 30; } body.mg #tAct { display: none; }
+    /* a phone on its side is short (about 360-430 px): the whole interface at the size it has on a 900 px tall screen
+       would cover half the town, so it is drawn smaller there (zoom keeps every piece's place and its taps) */
+    @media (max-height: 520px) and (pointer: coarse), (max-height: 520px) and (max-width: 1000px) {
+      #hud, #tasks, #end, #coach, #tb, #leave, #hub, #hubMe, #hFollow, #hWave, #rank, #alert, #chat, #chatBtn, #gear, #settings, #keys, #skills, #count, #lobby, #lockTip, #role { zoom: .68; }
+      /* the arrows to the jobs are placed in px by the page: made smaller in place, not zoomed */
+      .tarrow { width: 42px; height: 42px; margin: -21px 0 0 -21px; } .tarrow img { left: 7px; top: 7px; width: 28px; height: 28px; }
+      .tarrow i::after { right: -7px; margin-top: -6px; border-left-width: 8px; border-top-width: 6px; border-bottom-width: 6px; }
+    }
+    @media (min-height: 521px) and (max-height: 700px) and (pointer: coarse) {
+      #hud, #tasks, #end, #coach, #tb, #leave, #hub, #hubMe, #hFollow, #hWave, #rank, #alert, #chat, #chatBtn, #gear, #settings, #keys, #skills, #count, #lobby, #lockTip, #role { zoom: .84; }
+    }
   </style>
 </head>
 <body class="menu">
@@ -347,7 +360,7 @@
   <button id="hWave" type="button"><b>&#x1F44B;</b><span></span><kbd>F</kbd></button>
   <div id="rank"><div class="sheet"><button type="button" class="x"></button><h2></h2><p class="sub"></p><ol></ol></div></div>
   <div id="alert"><img alt="" /><div class="rib"><b></b></div><span></span></div>
-  <div id="chat"><div class="log"></div><input id="chatIn" type="text" maxlength="60" autocomplete="off" enterkeyhint="send" /></div>
+  <div id="chat"><div class="log"></div><div class="row"><input id="chatIn" type="text" maxlength="60" autocomplete="off" enterkeyhint="send" /><button id="chatGo" type="button"></button></div></div>
   <button id="chatBtn" type="button"></button>
   <button id="gear" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.3 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.3 2.6h4l.3-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
   <div id="settings" class="card-wrap"><div class="felt"><h2></h2>

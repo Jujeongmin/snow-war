@@ -51,6 +51,23 @@ export async function renameOnBoard(name: string) {
     if (mine.entry) await gs.remoteFunction('submitScore', ['hunt', 0, name.slice(0, 12)]);
   } catch { /* the next win carries it */ }
 }
+/** a person's nickname and settings, kept on the server under their account (so on any device they sign in on) */
+export interface Profile { name?: string; music?: number; sfx?: number; sens?: number; lang?: 'ko' | 'en' | 'ja' }
+/** my saved profile: null before the first save, or without a server */
+export async function loadProfile(): Promise<Profile | null> {
+  const gs = await server(); if (!gs) return null;
+  try { return await timeout(gs.remoteFunction('huntProfile', []) as Promise<Profile | null>, 8000); } catch { return null; }
+}
+let pending: Profile = {}, pendingT: ReturnType<typeof setTimeout> | undefined;
+/** save some of my profile; changes close together (a slider dragged) go out as one call a moment later */
+export function saveProfile(p: Profile) {
+  Object.assign(pending, p); clearTimeout(pendingT);
+  pendingT = setTimeout(async () => {
+    const q = pending; pending = {};
+    const gs = await server(); if (!gs) return;
+    try { await gs.remoteFunction('huntSaveProfile', [q]); } catch { /* kept in this browser; the next change tries again */ Object.assign(pending, { ...q, ...pending }); }
+  }, 800);
+}
 /** this week's top 20 and my own place (null: no server) */
 export async function topWins(): Promise<RankRow[] | null> {
   const gs = await server(); if (!gs) return null;
