@@ -17,6 +17,7 @@ import { attachSongbook } from '../src/hunt/char/songbook.ts';
 import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, FREEZE_TELL_GAP, RESCUE_SEC, SNOWBALLS, THROW_RANGE, WRONG_HIT_COOLDOWN } from '../src/hunt/rules.ts';
 import { jailSpot } from '../src/hunt/jail.ts';
 import { joinHunt, type HuntNet, type Join, type MyRole, type Roles } from '../src/hunt/net.ts';
+import { SANTA_GO_SEC, KID_GO_SEC } from '../src/hunt/rules.ts';
 import { joinHub, addWin, topWins, renameOnBoard, type Hub, type HubState } from '../src/hunt/hub.ts';
 import { T as W, loudWord, applyLang, FONT, LANG, setLang, type Lang } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
@@ -688,7 +689,7 @@ function spotHere(): Spot | undefined {
   return spots.find((s) => s.cool <= 0 && openTask(s) && Math.hypot(s.x - me.x, s.z - me.z) < (s.kind === 'tree' ? 2 : 1.8) && Math.abs(s.y - me.y) < 1.5);
 }
 function openMission() {
-  const s = spotHere(); if (!s || mg.isOpen || outcome) return false;
+  const s = spotHere(); if (!s || mg.isOpen || outcome || T < SANTA_GO_SEC) return false;
   mgSpot = s; document.body.classList.add('mg'); if (document.pointerLockElement) document.exitPointerLock();
   mg.open(s.kind, spots.indexOf(s), { renderer, step: (ok) => missionStep(s, ok), cue: (n) => { const me = bodies[realSlot]; play(n, me.x, me.y, me.z, 0.2, true); } });
   return true;
@@ -746,9 +747,9 @@ function hostAct(acc: string, a: any) {
   else if (a.k === 'star' && b && !b.jailed && meter >= 100 && Math.hypot(b.x - treeSpot.x, b.z - treeSpot.z) < 3.5) {
     outcome = 'win'; noise('star', b.x, b.y + 3, b.z, 1); starUp();
   } else if (a.k === 'free' && b && !b.jailed && Math.hypot(b.x - JAIL.x, b.z - JAIL.z) < 3) freeJail();
-  else if (a.k === 'throw' && k?.human && !k.out && k.balls > 0 && k.cd <= 0 && k.stun <= 0) {
+  else if (a.k === 'throw' && k?.human && T >= KID_GO_SEC && !k.out && k.balls > 0 && k.cd <= 0 && k.stun <= 0) {
     const t = bodies[Number(a.slot) | 0]; if (t && !t.jailed && Math.hypot(t.x - k.x, t.z - k.z) <= THROW_RANGE + 1) throwBall(k, t);
-  } else if (a.k === 'whistle' && k?.human && !k.out && k.freezeCd <= 0 && k.stun <= 0) startFreeze(k);
+  } else if (a.k === 'whistle' && k?.human && T >= KID_GO_SEC && !k.out && k.freezeCd <= 0 && k.stun <= 0) startFreeze(k);
 }
 function starUp() { tree.starLit = true; tree.set({ lv: 6, n: 0, goal: 20 }, true); }
 /** a person's kid on the host: its clocks */
@@ -874,7 +875,7 @@ function showEnd() {
   if (!rankSent && phase === 'play' && outcome) { rankSent = true; // a round won: one more on this week's board
     if (myRole === 'kid' ? ['caught', 'timeout', 'fled'].includes(outcome) : ['win', 'out'].includes(outcome)) addWin(myName); }
   const E = myRole === 'kid' ? W.endKid : W.end;
-  const [title, sub] = outcome === 'fled' ? W.fled : outcome === 'caught' ? E.caught(Math.floor(T)) : outcome === 'win' ? E.win : outcome === 'out' ? E.out : E.timeout;
+  const [title, sub] = outcome === 'fled' ? W.fled : outcome === 'caught' ? E.caught(Math.floor(Math.max(0, T - SANTA_GO_SEC))) : outcome === 'win' ? E.win : outcome === 'out' ? E.out : E.timeout;
   const ban = endEl.querySelector('.banner span') as HTMLElement; ban.textContent = title; centreInk(ban); (endEl.querySelector('.sub') as HTMLElement).textContent = sub;
   (endEl.querySelector('.pic') as HTMLImageElement).src = `ui/hunt/${outcome === 'win' || outcome === 'out' ? 'end-santa' : outcome === 'timeout' ? 'end-time' : 'end-kid'}.webp`;
   bgmLevel(BGM_VOL * 0.4); endEl.classList.add('show'); document.body.classList.add('ended'); if (document.pointerLockElement) document.exitPointerLock();
@@ -982,12 +983,12 @@ function tapAt(cx: number, cy: number) {
   aimSlot = aimHold = i < 0 ? l[0] : l[(i + 1) % l.length]; return true;
 }
 function kidThrow() {
-  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || k.out || k.balls <= 0 || k.cd > 0 || k.stun > 0) return;
+  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || T < KID_GO_SEC || k.out || k.balls <= 0 || k.cd > 0 || k.stun > 0) return;
   if (aimSlot < 0) return;
   kidThrew = true; doAct({ k: 'throw', slot: aimSlot });
 }
 function kidWhistle() {
-  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || k.out || k.freezeCd > 0 || k.stun > 0) return;
+  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || T < KID_GO_SEC || k.out || k.freezeCd > 0 || k.stun > 0) return;
   kidWhistled = true; doAct({ k: 'whistle' });
 }
 /** a santa freeing the jail: hold the mission key next to it for RESCUE_SEC */
@@ -1246,6 +1247,7 @@ const lobbySlot = new Map<string, number>(); const LOBBY_MAX = 8;
 // each with a name over the head, and waves (F, or the button). Buttons along the top: a round with whoever is
 // waiting, a friends' room, a round alone, the weekly board. The end card's lobby button comes back here.
 const HUB_MAX = 24;
+let hubJoining: Promise<void> | null = null;
 let hubMode = false, hub: Hub | null = null, hubGen = 0, myWaves = 0, hubKey = '', rankSent = false;
 const hubSeen = new Map<string, { t: number; n: string; w: number }>();
 const nameIn = $('hName') as HTMLInputElement, hubMeEl = $('hubMe'), rankEl = $('rank'), lobbyEndBtn = endEl.querySelector('.lobby') as HTMLButtonElement;
@@ -1274,16 +1276,23 @@ async function enterHub() {
   hubMode = true; hubSeen.clear(); myWaves = 0; hubKey = '';
   enterLobby(HUB_MAX); myTag();
   const gen = ++hubGen;
-  if (hub) return;
-  const h = await joinHub();
-  if (gen !== hubGen || !hubMode) { h?.close(); return; }
-  hub = h; h?.on(onHubP);
+  if (hubJoining) await hubJoining; // one join at a time
+  if (hub || gen !== hubGen || !hubMode) return;
+  const job = (async () => {
+    const h = await joinHub();
+    if (gen !== hubGen || !hubMode) { await h?.close(); return; } // left the lobby while joining: out again, before any round's room is joined
+    hub = h; h?.on(onHubP);
+  })();
+  hubJoining = job; try { await job; } finally { if (hubJoining === job) hubJoining = null; }
 }
 /** out of the lobby (into a round): the others vanish, the room is left */
-function leaveHub(): Promise<void> {
-  hubMode = false; hubGen++; const h = hub; hub = null;
+async function leaveHub(): Promise<void> {
+  hubMode = false; hubGen++;
   for (const a of [...hubSeen.keys()]) lobbyGone(a); hubSeen.clear(); document.body.classList.remove('hub');
-  return h ? h.close() : Promise.resolve();
+  // a join still on its way finishes and leaves by itself first: the server holds one room at a time, and a late
+  // leaveRoom would otherwise take us out of the round's room joined after it
+  if (hubJoining) await hubJoining;
+  const h = hub; hub = null; if (h) await h.close();
 }
 function onHubP(a: string, p: HubState) {
   if (!hubMode || phase !== 'lobby' || !hub || a === hub.account) return;
@@ -1380,7 +1389,12 @@ function leaveNet() {
 }
 /** a round alone: me as the one real santa among the bots, three AI kids */
 function startSolo() {
-  leaveNet(); myRole = 'santa'; nBodies = BOTS + 1; nKids = 3; begin();
+  leaveNet(); myRole = 'santa'; nBodies = BOTS + 1; nKids = 3; mates = []; begin(); showRole();
+}
+/** the role card: up while I stand still (a santa SANTA_GO_SEC, a kid KID_GO_SEC), then I set off */
+function showRole() {
+  (roleEl.querySelector('img') as HTMLImageElement).src = `ui/hunt/${myRole === 'kid' ? 'role-kid' : 'role-santa'}.webp`;
+  roleWords(); roleEl.classList.add('show'); roleT = 1;
 }
 /** set the round going: the town, my role's buttons and panel */
 function begin() {
@@ -1418,7 +1432,7 @@ async function startOnline(how: Join = { quick: true }) {
 }
 /** the gathering: my santa walks the town near the tree; the other waiting people show up as they move */
 function enterLobby(max = LOBBY_MAX) {
-  if (!hubMode && hub) leaveHub();
+  if (!hubMode && (hub || hubJoining)) leaveHub();
   phase = 'lobby'; lobbyKey = ''; starting = false; startNow = false; mg.close(); startEl.classList.remove('friends'); endEl.classList.remove('show'); roleEl.classList.remove('show'); startEl.classList.remove('show'); lobbyEl.classList.add('show');
   document.body.classList.remove('ended', 'kid', 'menu'); document.body.classList.add('lobby'); document.body.classList.toggle('hub', hubMode);
   myRole = 'santa'; nBodies = max; nKids = 0; realSlot = 0; myKid = -1; roles = null; accOfSlot.clear(); accOfKid.clear(); mates = []; lobbySlot.clear();
@@ -1529,8 +1543,7 @@ function goRole(r: MyRole) {
   realSlot = r.role === 'santa' ? r.slot : -1; myKid = r.role === 'kid' ? r.slot : -1;
   if (r.all) applyAll(r.all); else { roles = null; accOfSlot.clear(); accOfKid.clear(); }
   begin();
-  (roleEl.querySelector('img') as HTMLImageElement).src = `ui/hunt/${r.role === 'kid' ? 'role-kid' : 'role-santa'}.webp`;
-  roleWords(); roleEl.classList.add('show'); roleT = r.role === 'kid' ? 6 : 4; // a kid reads its two skills
+  showRole();
 }
 /** the role card's words (again when the language changes while it shows) */
 function roleWords() {
@@ -1652,7 +1665,7 @@ function frame(now: number) {
   if (setEl.classList.contains('show') || keysEl.classList.contains('show')) { input.keys.clear(); input.take(); input.mx = input.my = 0; } else input.poll();
   const pr = input.take();
   if (phase === 'menu') { drawMenu(now, dt); return; }
-  if (roleT > 0 && (roleT -= dt) <= 0) roleEl.classList.remove('show');
+  if (roleT > 0 && phase === 'play' && T >= (myRole === 'kid' ? KID_GO_SEC : SANTA_GO_SEC)) { roleT = 0; roleEl.classList.remove('show'); } // the card goes as I may set off (a kid: after the santas' head start)
   lockHint();
   const me = bodies[realSlot] ?? null, myK = kids[myKid] ?? null;
   if (phase === 'lobby') { if (hubMode) hubTick(dt); else lobbyTick(); if (phase === 'lobby') lobbyWalk(dt, pr, me); }
@@ -1660,7 +1673,8 @@ function frame(now: number) {
     if (isHost) T += dt; else T = Math.min(snapT + (performance.now() - lastSnapAt) / 1000, snapT + 0.5);
     // my santa caught (or freed): into the jail (out of it)
     if (me && me.jailed !== wasJailed) { wasJailed = me.jailed; if (me.jailed) { mg.close(); player.place(me.x, me.z, player.yaw); } else player.place(JAIL.x + 2.6, JAIL.z + 1.5, player.yaw); }
-    const open = mg.isOpen, lock = open || !!me?.jailed || !!(myK && (myK.stun > 0 || myK.out)); // the mission window, the jail or a daze holds me in place
+    const held = T < (myRole === 'kid' ? KID_GO_SEC : SANTA_GO_SEC); // the start: the role card, then the kids' head start for the santas
+    const open = mg.isOpen, lock = held || open || !!me?.jailed || !!(myK && (myK.stun > 0 || myK.out)); // the start, the mission window, the jail or a daze holds me in place
     if (!lock && Math.abs(input.mx) + Math.abs(input.my) > 0) moved += dt;
     player.step(dt, lock ? 0 : input.mx, lock ? 0 : input.my, input.yaw, !lock && input.sprint, !lock && pr.has('jump')); fence();
     if (me) {
@@ -1674,13 +1688,13 @@ function frame(now: number) {
     for (const s of spots) s.cool -= dt;
     rescueHold(dt);
     if (isHost) {
-      for (const b of bodies) { if (b.mine) continue; if (b.remote) { if (!b.jailed) follow(b, dt); } else if (!b.real) stepBot(b, dt); }
+      for (const b of bodies) { if (b.mine) continue; if (b.remote) { if (!b.jailed) follow(b, dt); } else if (!b.real && T >= SANTA_GO_SEC) stepBot(b, dt); }
       for (const e of events) for (const k of kids) if (!k.human) hear(k, e);
       events.length = 0;
-      for (const k of kids) { if (k.human) { if (!k.mine) follow(k, dt); stepHumanKid(k, dt); } else stepKid(k, dt); }
+      for (const k of kids) { if (k.human) { if (!k.mine) follow(k, dt); stepHumanKid(k, dt); } else if (T >= KID_GO_SEC) stepKid(k, dt); }
       stepFreezes();
       stepBalls(dt); kidsOut();
-      if (T >= 300 && !outcome) outcome = 'timeout';
+      if (T >= 300 + SANTA_GO_SEC && !outcome) outcome = 'timeout'; // five minutes from the off
       if (outcome) { if (outcome === 'win') starUp(); reveal(bodies.filter((b) => b.real).map((b) => b.slot)); mg.close(); showEnd(); }
     } else {
       for (const b of bodies) if (!b.mine) follow(b, dt);
@@ -1735,7 +1749,7 @@ function frame(now: number) {
     lab.position.y = 2.7 + 0.75 * (k - 1) + Math.sin(now / 420 + s.x) * 0.08; }
   taskArrows();
   if (myRole === 'kid' && !spect) aim(now); else aimRing.visible = false;
-  const left = Math.max(0, 300 - T);
+  const left = Math.max(0, 300 - Math.max(0, T - SANTA_GO_SEC));
   hudShow(left);
   coach(dt, spot, near);
   $('dbg').textContent = dbg ? `${fps.toFixed(0)} fps   나 = #${realSlot}   의심 문턱 ${TH.toFixed(1)}\n[G] 디버그 끄기   [ ] 의심 문턱   [R] 다시\n` + kids.map((k) => {

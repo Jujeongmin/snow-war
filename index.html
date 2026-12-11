@@ -93,7 +93,7 @@
     body.hub #hud, body.hub #tasks, body.hub #arrows, body.hub #tAct, body.hub #count, body.hub #coach { display: none; }
     /* the last kid's news in the middle, in the end card's dress: a bobbing picture over the red ribbon, the words on its front
        band (40% down, as on the end card), the detail on a stitched cream strip under it */
-    #alert { position: fixed; left: 50%; top: 20vh; z-index: 50; width: min(470px, 86vw); display: none; flex-direction: column; align-items: center; transform: translateX(-50%); pointer-events: none; filter: drop-shadow(0 8px 12px rgba(0,0,0,.5)); }
+    #alert { position: fixed; left: 50%; top: max(20vh, calc(var(--coachB, 0px) + 14px)); z-index: 50; width: min(470px, 86vw); display: none; flex-direction: column; align-items: center; transform: translateX(-50%); pointer-events: none; filter: drop-shadow(0 8px 12px rgba(0,0,0,.5)); }
     #alert.show { display: flex; animation: alertIn .45s cubic-bezier(.3,1.5,.5,1); }
     #alert img { position: relative; z-index: 1; width: 21%; aspect-ratio: 1; object-fit: contain; margin-bottom: -9%; animation: tBob 1.4s ease-in-out infinite; filter: drop-shadow(0 4px 4px rgba(0,0,0,.35)); }
     #alert .rib { position: relative; width: 100%; aspect-ratio: 1100 / 339; background: url(ui/hunt/end-banner.webp) center / 100% 100% no-repeat; }
@@ -103,7 +103,7 @@
     #alert > span em { font-style: normal; font: 22px/1 var(--font, system-ui); color: #7a1f16; margin: 0 2px; }
     body.mg #alert { top: 4px; width: min(300px, 60vw); } body.mg #alert > span { display: none; }
     @keyframes alertIn { from { transform: translateX(-50%) translateY(-24px) rotate(-3deg) scale(.85); opacity: 0; } }
-    @media (max-width: 640px) { #alert { top: 200px; } #alert > span { font-size: 13px; padding: 5px 12px; } #alert > span em { font-size: 18px; } }
+    @media (max-width: 640px) { #alert { top: max(200px, calc(var(--coachB, 0px) + 10px)); } #alert > span { font-size: 13px; padding: 5px 12px; } #alert > span em { font-size: 18px; } }
     /* chat with the room: the last 8 lines stay on screen (older ones a little dimmer); Enter (or the button on a phone) opens the box */
     #chat { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: 46px; z-index: 55; width: min(360px, 62vw); display: none; flex-direction: column; gap: 3px; pointer-events: none; }
     body.net #chat { display: flex; }
