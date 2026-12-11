@@ -8,7 +8,7 @@ import { Input } from '../src/town/input.ts';
 import { buildSky } from '../src/render/sky.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { loadSantaData } from '../src/game/actors.ts';
-import { buildPlushSanta } from '../src/santa/santa2.ts';
+import { buildPlushSanta, santaLift } from '../src/santa/santa2.ts';
 import { createAnimator, GROUND_Y } from '../src/santa/anim.ts';
 import type { Animator } from '../src/santa/anim.ts';
 import { optimizeSanta, furLod } from '../src/render/characters.ts';
@@ -76,6 +76,7 @@ const baseOf = (body: THREE.Object3D) => {
   if (!m) throw new Error('plush santa has no base mesh'); return m as THREE.SkinnedMesh;
 };
 // built once only to get its geometry (shared by every far santa, never disposed); the rest of this body is dropped
+santaLift.value = 0.35; // the santas as bright as the kids at night
 const loGeo = santaLo ? baseOf(buildPlushSanta(LO_STEP, env, 'rest', santaLo)).geometry : null;
 /** the real plush Santa, the same for every body (bots and you), built once per body and reused across rounds */
 const SANTA_LIFT = 1.6;
@@ -1626,7 +1627,7 @@ function relabel() {
   if (endEl.classList.contains('show')) showEnd();
 }
 relabel();
-(window as any).__h = { get tasks() { return tasks; }, JAIL, myStepLog, openMission, kidThrow, kidWhistle, cam, aimPoint, bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, tree, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; }, treeSpot, hubWave, showRank,
+(window as any).__h = { get tasks() { return tasks; }, JAIL, myStepLog, openMission, kidThrow, kidWhistle, cam, aimPoint, santaLift, bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, tree, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; }, treeSpot, hubWave, showRank,
   hubPing: () => { const me = bodies[realSlot]; if (me) hub?.send({ s: [r2(me.x), r2(me.y), r2(me.z), r2(me.yaw), 0, 0], n: myName, w: myWaves }); }, // a background tab draws no frames: tests send by hand
   startSolo, startOnline, hostAct,
   /** dev only: a round alone as kid 0 (one real santa among the bots, played by nobody), to try the throwing */

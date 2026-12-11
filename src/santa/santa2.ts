@@ -62,6 +62,9 @@ const KNIT_TEX = dataTex(knitURL);
 const BOUCLE_TEX = dataTex(boucleURL);
 const FELT_TEX = dataTex(feltURL);
 
+/** a fill on the santas' own colours (0: off), so they read as bright as the clay kids under the same night light;
+ *  shared by every santa, set by the page */
+export const santaLift = { value: 0 };
 // shared shader injection for base + shell fur passes
 function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: ClothUniforms = clothUniforms()): M {
   material.onBeforeCompile = (sh) => {
@@ -74,6 +77,7 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
     sh.uniforms.tKnit = { value: KNIT_TEX };
     sh.uniforms.tBoucle = { value: BOUCLE_TEX };
     sh.uniforms.tFelt = { value: FELT_TEX };
+    sh.uniforms.uLift = santaLift;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec2 aFur; attribute vec3 aSurf; attribute vec4 aKind; attribute vec3 aKnit;
@@ -116,7 +120,7 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
         #endif`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D tKnit; uniform sampler2D tBoucle; uniform sampler2D tFelt;
+        uniform sampler2D tKnit; uniform sampler2D tBoucle; uniform sampler2D tFelt; uniform float uLift;
         uniform vec2 uPattern; uniform vec3 uPatA; uniform vec3 uPatB;
         varying vec3 vBase; varying vec3 vBaseN; varying float vShell; varying vec2 vFur; varying vec3 vSurf; varying vec4 vKind; varying vec3 vKnit;
         float gBump = 0.0;
@@ -296,6 +300,11 @@ function furify<M extends THREE.Material>(material: M, isShell: boolean, cloth: 
           normal = pnArb(-vViewPosition, normal, vec2(dFdx(gBump), dFdy(gBump)), faceDirection);
         #endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          // the page's fill: an even lift on the cloth's own colour, a little more towards the edges
+          float rimL = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.0);
+          totalEmissiveRadiance += diffuseColor.rgb * uLift * (0.6 + 0.6 * rimL);
+        }
         #ifdef IS_SHELL
           float rimT = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.5);
           totalEmissiveRadiance += diffuseColor.rgb * rimT * vShell * 0.18;
