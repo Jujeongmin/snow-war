@@ -646,9 +646,12 @@ function stepKid(k: Kid, dt: number) {
   k.spd = walkTo(k, k.target >= 0 ? 3.6 : 3.0, dt);
 }
 
-function throwBall(k: Kid, b: Body) {
-  k.cd = THROW_CD; k.balls--;
-  const x1 = b.x + Math.sin(b.yaw) * b.speed * 0.5, z1 = b.z + Math.cos(b.yaw) * b.speed * 0.5;
+/** an AI kid's throw: at where the santa will be in half a second (stopping or turning dodges it) */
+function throwBall(k: Kid, b: Body) { throwTo(k, b.x + Math.sin(b.yaw) * b.speed * 0.5, b.z + Math.cos(b.yaw) * b.speed * 0.5); }
+/** a snowball from the kid to (x1, z1), no further than the throwing range; snowballs never run out, a throw waits THROW_CD */
+function throwTo(k: Kid, x1: number, z1: number) {
+  k.cd = THROW_CD;
+  const dx = x1 - k.x, dz = z1 - k.z, d = Math.hypot(dx, dz); if (d > THROW_RANGE) { x1 = k.x + dx / d * THROW_RANGE; z1 = k.z + dz / d * THROW_RANGE; }
   ballFly(k, k.x, k.z, x1, z1, false); noise('throw', k.x, k.y, k.z, 0.5);
   if (net && isHost) netEv.push(['b', k.i, r2(k.x), r2(k.z), r2(x1), r2(z1)]);
 }
@@ -753,7 +756,7 @@ function hostAct(acc: string, a: any) {
     outcome = 'win'; noise('star', b.x, b.y + 3, b.z, 1); starUp();
   } else if (a.k === 'free' && b && !b.jailed && Math.hypot(b.x - JAIL.x, b.z - JAIL.z) < 3) freeJail();
   else if (a.k === 'throw' && k?.human && T >= KID_GO_SEC && !k.out && k.balls > 0 && k.cd <= 0 && k.stun <= 0) {
-    const t = bodies[Number(a.slot) | 0]; if (t && !t.jailed && Math.hypot(t.x - k.x, t.z - k.z) <= THROW_RANGE + 1) throwBall(k, t);
+    const x = Number(a.x), z = Number(a.z); if (Number.isFinite(x) && Number.isFinite(z)) throwTo(k, x, z);
   } else if (a.k === 'whistle' && k?.human && T >= KID_GO_SEC && !k.out && k.freezeCd <= 0 && k.stun <= 0) startFreeze(k);
 }
 function starUp() { tree.starLit = true; tree.set({ lv: 6, n: 0, goal: 20 }, true); }
@@ -904,7 +907,6 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && !e.repeat && !outcome && myRole === 'santa') openMission();
   if ((e.code === 'KeyF') && !e.repeat) kidThrow();
   if (e.code === 'KeyQ' && !e.repeat) kidWhistle();
-  if (e.code === 'KeyC' && !e.repeat && myRole === 'kid') aimNext();
   if (e.code === 'KeyG' && !net) dbg = !dbg;
   if (e.code === 'BracketLeft') TH = Math.max(0.5, TH - 0.2);
   if (e.code === 'BracketRight') TH += 0.2;
@@ -914,83 +916,53 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 // the mouse is never locked by a click (only Tab); without the lock, dragging looks around
 input.dragLook = true;
-canvas.addEventListener('click', (e) => { audio(); if (phase !== 'play' || mg.isOpen || myRole !== 'kid' || input.dragged > 6) return;
-  if (document.pointerLockElement || !tapAt(e.clientX, e.clientY)) kidThrow(); }); // on a santa: pick it (see tapAt); elsewhere: throw at the ring
-// the wheel (or C) moves the ring to the next santa in reach
-addEventListener('wheel', (e) => { if (phase === 'play' && !mg.isOpen && myRole === 'kid' && Math.abs(e.deltaY) > 1) aimNext(e.deltaY > 0 ? 1 : -1); }, { passive: true });
-// phones: the canvas takes the touches (no click event), so a short tap that hardly moved is the click: on a santa, throw at it
-const taps = new Map<number, [number, number, number]>();
-canvas.addEventListener('touchstart', (e) => { for (const t of Array.from(e.changedTouches)) taps.set(t.identifier, [t.clientX, t.clientY, performance.now()]); }, { passive: true });
-canvas.addEventListener('touchend', (e) => {
-  for (const t of Array.from(e.changedTouches)) {
-    const d = taps.get(t.identifier); taps.delete(t.identifier);
-    if (!d || Math.hypot(t.clientX - d[0], t.clientY - d[1]) > 12 || performance.now() - d[2] > 350) continue;
-    if (phase !== 'play' || mg.isOpen || myRole !== 'kid') continue;
-    tapAt(t.clientX, t.clientY);
-  }
-});
+canvas.addEventListener('click', () => { audio(); if (phase !== 'play' || mg.isOpen || myRole !== 'kid' || input.dragged > 6) return; kidThrow(); }); // a click throws at the crosshair
+// phones: the throw button throws (a tap on the town only looks around)
 
 // ------------------------------------------------------------------ a kid's hands: aim, throw, whistle
-/** the santa in the aim ring (the middle of the screen, a little high), in throwing range and in sight */
-/** the santa a throw goes to: the one in range and in sight closest to where the camera faces (a wide cone, nearer
- * ones a little preferred). The pick sticks until another is clearly better, so it does not flicker between two */
-let aimSlot = -1; const AV = new THREE.Vector3(), AIM_CONE = 0.75;
-// a red ring on the snow under the picked santa (one mesh, moved each frame)
+/** where a throw lands: down the middle of the screen (the crosshair), at the first santa the line passes through or
+ *  where it comes down to chest height, never past the throwing range. The ball takes 0.55 s, so a walking santa has
+ *  to be led */
+let aimSlot = -1; const AO = new THREE.Vector3(), AD = new THREE.Vector3(), AP = { x: 0, z: 0, ok: false };
+// a ring on the snow where the ball would land (one mesh, moved each frame)
 const aimRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.78, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.85, depthWrite: false }));
 aimRing.renderOrder = 5; aimRing.visible = false; scene.add(aimRing);
-function aimScore(k: Kid, b: Body) {
-  const d = Math.hypot(b.x - k.x, b.z - k.z); if (b.jailed || d > THROW_RANGE) return Infinity;
-  const off = Math.abs(Math.atan2(Math.sin(Math.atan2(b.x - k.x, b.z - k.z) - input.yaw), Math.cos(Math.atan2(b.x - k.x, b.z - k.z) - input.yaw)));
-  if (off > AIM_CONE || !los(k.x, k.z, b.x, b.z)) return Infinity;
-  return off + (d / THROW_RANGE) * 0.35;
-}
-/** a santa the player chose by hand (wheel, C, a tap): it keeps the ring while the view stays near it */
-let aimHold = -1;
-/** the santas a throw can reach now, best first */
-function aimList() {
-  const k = kids[myKid]; if (!k) return [] as number[];
-  return bodies.map((b) => [b.slot, aimScore(k, b)] as const).filter((e) => e[1] < Infinity).sort((a, b) => a[1] - b[1]).map((e) => e[0]);
-}
-/** the ring to the next santa in reach (wheel or C): the way to get at one standing behind another */
-function aimNext(dir = 1) {
-  const l = aimList(); if (l.length < 2) return;
-  const i = l.indexOf(aimSlot); aimSlot = aimHold = l[(i + dir + l.length) % l.length];
+const xhairEl = $('xhair'); let xhairReady = true;
+function aimPoint() {
+  const k = kids[myKid]; AP.ok = false; if (!k) return AP;
+  cam.getWorldPosition(AO); cam.getWorldDirection(AD);
+  // start the line at the kid (the camera sits behind, over its head): nothing between the camera and the kid counts
+  const t0 = Math.max(0, (k.x - AO.x) * AD.x + (k.z - AO.z) * AD.z) / Math.max(1e-3, Math.hypot(AD.x, AD.z) ** 2);
+  let best = AD.y < -1e-3 ? (1 - AO.y) / AD.y : Infinity;
+  const hz = Math.hypot(AD.x, AD.z);
+  for (const b of bodies) {
+    if (b.jailed) continue;
+    // a santa is a standing cylinder (radius 0.55, 0 to 1.9 m): where the line enters it
+    const ox = AO.x - b.x, oz = AO.z - b.z, A = AD.x * AD.x + AD.z * AD.z, B = 2 * (ox * AD.x + oz * AD.z), C = ox * ox + oz * oz - 0.55 * 0.55, D = B * B - 4 * A * C;
+    if (D < 0 || A < 1e-6) continue;
+    const t = (-B - Math.sqrt(D)) / (2 * A); if (t < t0 || t >= best) continue;
+    const y = AO.y + AD.y * t - (b.y + b.hop); if (y < 0 || y > 1.9) continue;
+    best = t;
+  }
+  if (best === Infinity || !(hz > 1e-3)) { AP.x = k.x + Math.sin(input.yaw) * THROW_RANGE; AP.z = k.z + Math.cos(input.yaw) * THROW_RANGE; }
+  else { AP.x = AO.x + AD.x * best; AP.z = AO.z + AD.z * best; }
+  const dx = AP.x - k.x, dz = AP.z - k.z, d = Math.hypot(dx, dz);
+  if (d > THROW_RANGE) { AP.x = k.x + dx / d * THROW_RANGE; AP.z = k.z + dz / d * THROW_RANGE; }
+  AP.ok = true; return AP;
 }
 function aim(now: number) {
-  const k = kids[myKid]; if (!k || outcome) { aimSlot = aimHold = -1; aimRing.visible = false; return; }
-  const l = aimList(), best = l.length ? l[0] : -1, bs = best >= 0 ? aimScore(k, bodies[best]) : Infinity;
-  const hs = aimHold >= 0 && bodies[aimHold] ? aimScore(k, bodies[aimHold]) : Infinity;
-  if (hs < Infinity) aimSlot = aimHold; // a hand pick holds while it is in reach, in sight and in front (it may walk)
-  else {
-    aimHold = -1;
-    const cur = aimSlot >= 0 && bodies[aimSlot] ? aimScore(k, bodies[aimSlot]) : Infinity;
-    aimSlot = cur < Infinity && cur <= bs + 0.12 ? aimSlot : best;
-  }
-  const t = bodies[aimSlot]; aimRing.visible = !!t;
-  if (t) { aimRing.position.set(t.x, t.y + 0.06, t.z); const sc = 1 + Math.sin(now / 160) * 0.08; aimRing.scale.set(sc, 1, sc); }
-}
-/** a tap on the screen: the santa drawn nearest the finger (in range, in sight) is the one to hit */
-function pickAt(cx: number, cy: number) {
-  const k = kids[myKid]; if (!k) return [] as number[]; const r = canvas.getBoundingClientRect(); const out: [number, number][] = [];
-  for (const b of bodies) {
-    const kd = Math.hypot(b.x - k.x, b.z - k.z); if (b.jailed || kd > THROW_RANGE) continue;
-    AV.set(b.x, b.y + b.hop + 0.8, b.z).project(cam); if (AV.z > 1) continue;
-    const d = Math.hypot(r.left + (AV.x + 1) / 2 * r.width - cx, r.top + (1 - AV.y) / 2 * r.height - cy);
-    if (d < 70 && los(k.x, k.z, b.x, b.z)) out.push([b.slot, kd]);
-  }
-  return out.sort((a, b) => a[1] - b[1]).map((e) => e[0]); // the santas under the finger, nearest first
-}
-/** a tap or click on a santa only picks it: the ring moves there and stays on it while it walks (the throw button,
- * F or a click off the santas throws). Tapping the ringed one again, with others standing there too, picks the next */
-function tapAt(cx: number, cy: number) {
-  const l = pickAt(cx, cy); if (!l.length) return false;
-  const i = l.indexOf(aimSlot);
-  aimSlot = aimHold = i < 0 ? l[0] : l[(i + 1) % l.length]; return true;
+  const k = kids[myKid]; if (!k || outcome || k.out) { aimRing.visible = false; return; }
+  const p = aimPoint(); aimRing.visible = p.ok; if (!p.ok) return;
+  const ready = k.cd <= 0 && k.stun <= 0 && T >= KID_GO_SEC;
+  aimRing.position.set(p.x, floorAt(town, p.x, p.z, 3) + 0.06, p.z);
+  const sc = ready ? 1 + Math.sin(now / 160) * 0.08 : 0.8; aimRing.scale.set(sc, 1, sc);
+  (aimRing.material as THREE.MeshBasicMaterial).opacity = ready ? 0.85 : 0.3;
+  if (ready !== xhairReady) { xhairReady = ready; xhairEl.classList.toggle('wait', !ready); }
 }
 function kidThrow() {
-  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || T < KID_GO_SEC || k.out || k.balls <= 0 || k.cd > 0 || k.stun > 0) return;
-  if (aimSlot < 0) return;
-  kidThrew = true; doAct({ k: 'throw', slot: aimSlot });
+  const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || T < KID_GO_SEC || k.out || k.cd > 0 || k.stun > 0) return;
+  const p = aimPoint(); if (!p.ok) return;
+  kidThrew = true; doAct({ k: 'throw', x: r2(p.x), z: r2(p.z) });
 }
 function kidWhistle() {
   const k = kids[myKid]; if (myRole !== 'kid' || !k || outcome || phase !== 'play' || T < KID_GO_SEC || k.out || k.freezeCd > 0 || k.stun > 0) return;
@@ -1110,7 +1082,7 @@ let hudSec = -1, hudMeter = -1;
 // the face arrives after the first draw (and the phone layout changes the size): measure again then
 const reInk = () => { hudSec = hudMeter = -1; if (endEl.classList.contains('show')) centreInk(endEl.querySelector('.banner span') as HTMLElement); };
 document.fonts?.ready.then(reInk); document.fonts?.addEventListener('loadingdone', reInk); addEventListener('resize', reInk);
-const THROW_CD = 2.2; // seconds between a kid's throws
+const THROW_CD = 3; // seconds between a kid's throws
 // the kid's skills, always on screen: a bar at the bottom (mouse and keyboard), cooldowns on the round buttons (touch)
 const skEl = $('skills'), skThrow = skEl.querySelector('.throw') as HTMLElement, skWhistle = skEl.querySelector('.whistle') as HTMLElement;
 let skKey = '';
@@ -1129,7 +1101,7 @@ function skillsShow(k: Kid) {
     skEl.classList.toggle('stun', stun > 0);
     skThrow.querySelector('b')!.innerHTML = `${W.sk.throw}<kbd>F</kbd>`;
     const ts = skThrow.querySelector('small')!; ts.textContent = stun > 0 ? W.sk.stun(Math.ceil(stun)) : out ? W.sk.refill : W.sk.throwDesc; ts.classList.toggle('warn', stun > 0 || out);
-    skThrow.querySelector('.pips')!.innerHTML = Array.from({ length: SNOWBALLS }, (_, i) => `<img src="ui/hunt/t-snowball.webp" alt="" class="${i < k.balls ? '' : 'off'}">`).join('');
+    skThrow.querySelector('.pips')!.innerHTML = ''; // snowballs never run out: no count
     skThrow.classList.toggle('wait', tWait > 0.05 || out); (skThrow.querySelector('.cd') as HTMLElement).style.width = `${(out && !stun ? 1 : tFrac) * 100}%`;
     (skThrow.querySelector('.cdt') as HTMLElement).textContent = out && !stun ? '' : tWait > 0.05 ? String(Math.ceil(tWait)) : '';
     skWhistle.querySelector('b')!.innerHTML = `${W.sk.whistle}<kbd>Q</kbd>`;
@@ -1139,7 +1111,7 @@ function skillsShow(k: Kid) {
     return;
   }
   const a = tbtnLayer($('tAct')), w = tbtnLayer($('tWhistle'));
-  a.cd.style.setProperty('--cd', String(out && !stun ? 1 : tFrac)); a.t.textContent = !out && tWait > 0.05 ? String(Math.ceil(tWait)) : ''; a.n.textContent = String(k.balls); a.n.classList.toggle('zero', out);
+  a.cd.style.setProperty('--cd', String(out && !stun ? 1 : tFrac)); a.t.textContent = !out && tWait > 0.05 ? String(Math.ceil(tWait)) : ''; a.n.style.display = 'none';
   w.cd.style.setProperty('--cd', String(wFrac)); w.t.textContent = wWait > 0.05 ? String(Math.ceil(wWait)) : ''; w.n.style.display = 'none';
 }
 let countKey = '';
@@ -1157,9 +1129,9 @@ function hudShow(left: number) {
   if (sec !== hudSec) { hudSec = sec; clockTxt.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; centreInk(clockTxt); clockEl.classList.toggle('low', sec <= 30 && sec > 0); }
   if (myRole === 'kid') { const k = kids[myKid]; if (k) {
     skillsShow(k);
-    const key = `${k.balls}|${Math.ceil(Math.max(0, k.freezeCd))}`;
-    if (key !== kidPanel) { kidPanel = key; const wait = Math.ceil(Math.max(0, k.freezeCd));
-      $('tasks').innerHTML = `<b>${W.kid.balls}</b><div class="balls">${[0, 1, 2].map((i) => `<img src="ui/hunt/t-snowball.webp" alt="" class="${i < k.balls ? '' : 'off'}">`).join('')}</div><ul><li class="${wait ? 'wait' : 'ready'}"><img src="ui/hunt/t-whistle.webp" alt=""><span>${wait ? W.kid.wait(wait) : W.kid.ready}</span></li></ul>`; } } }
+    const key = `${LANG}|${Math.ceil(Math.max(0, k.cd, k.stun))}|${Math.ceil(Math.max(0, k.freezeCd))}`;
+    if (key !== kidPanel) { kidPanel = key; const wait = Math.ceil(Math.max(0, k.freezeCd)), tw = Math.ceil(Math.max(0, k.cd, k.stun));
+      $('tasks').innerHTML = `<ul><li class="${tw ? 'wait' : 'ready'}"><img src="ui/hunt/t-snowball.webp" alt=""><span>${tw ? `${W.kid.balls} ${tw}` : W.kid.balls}</span></li><li class="${wait ? 'wait' : 'ready'}"><img src="ui/hunt/t-whistle.webp" alt=""><span>${wait ? W.kid.wait(wait) : W.kid.ready}</span></li></ul>`; } } }
   if (meter !== hudMeter) { if (myRole === 'santa' && (meter >= 100) !== (hudMeter >= 100)) renderTasks(); hudMeter = meter; fillEl.style.width = `${meter / 100 * 68.5}%`; meterTxt.textContent = `${Math.round(meter)}%`; centreInk(meterTxt); hudEl.setAttribute('aria-label', W.hud(Math.floor(sec / 60), String(sec % 60).padStart(2, '0'), meter)); }
 }
 
@@ -1649,9 +1621,11 @@ function relabel() {
   if (endEl.classList.contains('show')) showEnd();
 }
 relabel();
-(window as any).__h = { get tasks() { return tasks; }, JAIL, myStepLog, openMission, kidThrow, kidWhistle, cam, tapAt, aimNext, bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, tree, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; }, treeSpot, hubWave, showRank,
+(window as any).__h = { get tasks() { return tasks; }, JAIL, myStepLog, openMission, kidThrow, kidWhistle, cam, aimPoint, bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, tree, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; }, treeSpot, hubWave, showRank,
   hubPing: () => { const me = bodies[realSlot]; if (me) hub?.send({ s: [r2(me.x), r2(me.y), r2(me.z), r2(me.yaw), 0, 0], n: myName, w: myWaves }); }, // a background tab draws no frames: tests send by hand
-  startSolo, startOnline, hostAct, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
+  startSolo, startOnline, hostAct,
+  /** dev only: a round alone as kid 0 (one real santa among the bots, played by nobody), to try the throwing */
+  startSoloKid: import.meta.env.DEV ? () => { leaveNet(); myRole = 'kid'; nBodies = BOTS + 1; nKids = 3; mates = []; myKid = 0; begin(); const k = kids[0]; realSlot = -1; player.place(k.x, k.z, 0); showRole(); } : undefined, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
 /** the town behind the first card. While loading it holds still (the loader's heavy steps would make a turning
  *  camera and falling snow jump); once loaded it starts turning, easing in over 1.5 s */

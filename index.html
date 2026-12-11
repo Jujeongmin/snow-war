@@ -124,6 +124,11 @@
     #chatBtn { display: none; position: fixed; right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 58px); z-index: 60; height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: rgba(60,30,20,.72); color: #fff3df; font: 700 13px system-ui, sans-serif; cursor: pointer; }
     body.touch.net:not(.mg) #chatBtn { display: block; }
     body.spect #skills, body.spect #tAct, body.spect #tWhistle { display: none !important; }
+    /* a kid's crosshair: the middle of the screen, where a throw goes (dim while the next snowball is not ready) */
+    #xhair { display: none; position: fixed; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.92), 0 0 0 3.5px rgba(40,20,20,.55), inset 0 0 0 1.5px rgba(40,20,20,.45); pointer-events: none; z-index: 15; transition: opacity .15s, transform .15s; }
+    #xhair i { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #ff5a44; box-shadow: 0 0 0 1.5px rgba(255,255,255,.9); }
+    #xhair.wait { opacity: .35; transform: scale(.8); }
+    body.kid:not(.menu):not(.lobby):not(.ended):not(.mg):not(.spect) #xhair { display: block; }
     #dbg { position: fixed; right: 12px; top: 12px; color: #cfe; font: 12px monospace; background: rgba(0,0,0,.55); padding: 8px 10px; border-radius: 6px; pointer-events: none; white-space: pre; }
     /* the end card: a stitched felt sheet with a ribbon banner, the picture of how it ended, one line, and the felt
        again button. Banner words sit on the ribbon's front band (measured: 40% down the picture) */
@@ -350,6 +355,7 @@
   <div id="keys" class="card-wrap"><div class="felt"><h2></h2><table></table><button type="button" class="ok"></button></div></div>
   <div id="boot"><div class="art"></div><h1></h1><div class="bar"><i></i></div><div class="what"><span></span><span class="pc">0%</span></div><p class="tip"></p></div>
   <div id="start" class="card-wrap"><div class="felt"><h1></h1><div class="load"><i></i></div><button type="button" id="bPlay"><img src="ui/hunt/role-santa.webp" alt="" /><span><b></b><small></small></span></button><button type="button" id="bFriend"><img src="ui/hunt/human-badge.webp" alt="" /><span><b></b><small></small></span></button><div class="friend"><button type="button" class="make"></button><div class="join"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" lang="en" inputmode="url" /><button type="button" class="go"></button></div><p class="msg"></p><button type="button" class="plain back"></button></div></div></div>
+  <div id="xhair" aria-hidden="true"><i></i></div>
   <div id="skills"><div class="sk throw"><img src="ui/hunt/t-snowball.webp" alt="" /><div><b></b><small></small><div class="pips"></div></div><i class="cd"></i><span class="cdt"></span></div><div class="sk whistle"><img src="ui/hunt/t-whistle.webp" alt="" /><div><b></b><small></small></div><i class="cd"></i><span class="cdt"></span></div></div>
   <div id="count"><img src="ui/hunt/role-santa.webp" alt="" /><span class="santa"></span><i class="sep"></i><img src="ui/hunt/role-kid.webp" alt="" /><span class="kid"></span></div>
   <div id="lobby"><img src="ui/hunt/human-badge.webp" alt="" /><div class="txt"><b class="t1"></b><span><span class="n"></span> · <span class="t"></span></span><small class="alone"></small></div><button type="button" class="now"></button><button type="button" class="leave"></button></div>
