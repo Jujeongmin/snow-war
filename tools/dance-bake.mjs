@@ -98,7 +98,7 @@ const PRESETS = {
   },
   ue: {
     test: 'upperarm_l',
-    hips: { delta: 'pelvis' }, spine: { delta: 'spine_03' }, head: { delta: 'head' },
+    hips: { delta: 'pelvis' }, spine: { delta: 'spine_03' }, head: { delta: 'Head' },
     upperArmL: { from: 'upperarm_l', to: 'lowerarm_l' }, foreArmL: { from: 'lowerarm_l', to: 'hand_l' },
     upperArmR: { from: 'upperarm_r', to: 'lowerarm_r' }, foreArmR: { from: 'lowerarm_r', to: 'hand_r' },
     thighL: { from: 'thigh_l', to: 'calf_l' }, shinL: { from: 'calf_l', to: 'foot_l' },
@@ -164,6 +164,21 @@ if (AMP !== 1) for (let bi = 0; bi < BAKE.length; bi++) {
   for (const q of qs) { const d = q.x * qs[0].x + q.y * qs[0].y + q.z * qs[0].z + q.w * qs[0].w, k = d < 0 ? -1 : 1; mean.set(mean.x + q.x * k, mean.y + q.y * k, mean.z + q.z * k, mean.w + q.w * k); }
   mean.normalize(); const inv = mean.clone().invert();
   qs.forEach((q, fi) => { const d = ampQ(inv.clone().multiply(q)); mean.clone().multiply(d).toArray(frames[fi], bi * 4); });
+}
+// feet on the ground: the santa's legs are short and the rigs differ, so a crouch or a lean can push a foot under the
+// snow (or leave both in the air). Each frame the hips go up or down so the lower foot stands where it stands at rest
+{
+  const bi = (b) => BAKE.indexOf(b), q = (f, b) => new THREE.Quaternion().fromArray(f, bi(b) * 4);
+  const off = (c, p) => SP[c].clone().sub(SP[p]);
+  const footY = (f, hip, s) => {
+    const qh = q(f, 'hips'), qt = qh.clone().multiply(q(f, 'thigh' + s)), qs = qt.clone().multiply(q(f, 'shin' + s));
+    const p = SP.hips.clone().add(new THREE.Vector3(...hip));
+    p.add(off('thigh' + s, 'hips').applyQuaternion(qh)).add(off('shin' + s, 'thigh' + s).applyQuaternion(qt)).add(off('foot' + s, 'shin' + s).applyQuaternion(qs));
+    return p.y;
+  };
+  let lift = 0;
+  frames.forEach((f, fi) => { const h = hipOff[fi], low = Math.min(footY(f, h, 'L'), footY(f, h, 'R')); const dy = SP.footL.y - low; h[1] = Math.round((h[1] + dy) * 1e4) / 1e4; lift = Math.max(lift, Math.abs(dy)); });
+  console.log(`feet planted (largest hip correction ${lift.toFixed(3)})`);
 }
 for (const f of frames) for (let i = 0; i < f.length; i++) f[i] = Math.round(f[i] * 1e4) / 1e4;
 const dir = path.join('src', 'hunt', 'char', 'dances');

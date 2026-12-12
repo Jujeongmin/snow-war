@@ -112,30 +112,41 @@ export function createAnimator(root: THREE.Object3D) {
     charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0,
     // ledge climb: on / off blend and how far through the climb he is (0 grab .. 1 standing on top)
     climb: 0, climbS: 0, climbK: 0,
-    // a dance over everything else: on / off blend, time into the clip
-    dance: 0, danceS: 0, danceT: 0,
+    // a dance over everything else: on / off blend, time into the clip; the one before it (when it changed mid-dance),
+    // its time, and how far the change has blended over (0..1)
+    dance: 0, danceS: 0, danceT: 0, prevT: 0, xf: 1,
   };
-  let danceClip: DanceClip | null = null;
-  const dq = Q(), dq2 = Q();
-  /** the dance on top of the pose apply() just set (springs and fur follow it) */
+  let danceClip: DanceClip | null = null, prevClip: DanceClip | null = null;
+  const dq = Q(), dq2 = Q(), XF_SEC = 0.3;
+  const curQ: THREE.Quaternion[] = [], prvQ: THREE.Quaternion[] = [], curH = V(), prvH = V();
+  /** a clip's pose at time t: bone rotations into out (by its bone order), the hips' offset into hip. Played so one loop
+   *  takes a whole number of seconds: the dance song is 120 BPM, so every loop starts on a downbeat */
+  function sample(c: DanceClip, t: number, out: THREE.Quaternion[], hip: THREE.Vector3) {
+    const n = c.frames.length, f = (t * c.fps * (c.dur / Math.max(1, Math.round(c.dur)))) % n, i = Math.floor(f), j = (i + 1) % n, k = f - i;
+    const A = c.frames[i], Bf = c.frames[j];
+    c.bones.forEach((_, bi) => {
+      const o = bi * 4; out[bi] ??= Q();
+      dq.set(A[o], A[o + 1], A[o + 2], A[o + 3]); dq2.set(Bf[o], Bf[o + 1], Bf[o + 2], Bf[o + 3]); out[bi].copy(dq.slerp(dq2, k));
+    });
+    const ha = c.hip[i], hb = c.hip[j];
+    hip.set(ha[0] + (hb[0] - ha[0]) * k, ha[1] + (hb[1] - ha[1]) * k, ha[2] + (hb[2] - ha[2]) * k);
+  }
+  /** the dance on top of the pose apply() just set (springs and fur follow it); a new clip blends in from the last */
   function danceOver() {
     const c = danceClip; if (!c || st.danceS < 0.001) return;
-    const w = st.danceS, n = c.frames.length, f = (st.danceT * c.fps) % n, i = Math.floor(f), j = (i + 1) % n, k = f - i;
-    const A = c.frames[i], Bf = c.frames[j];
-    c.bones.forEach((name, bi) => {
-      const b = B[name]; if (!b) return;
-      const o = bi * 4;
-      dq.set(A[o], A[o + 1], A[o + 2], A[o + 3]); dq2.set(Bf[o], Bf[o + 1], Bf[o + 2], Bf[o + 3]); dq.slerp(dq2, k);
-      b.quaternion.slerp(dq, w);
-    });
+    const w = st.danceS;
+    sample(c, st.danceT, curQ, curH);
+    if (prevClip && st.xf < 1) {
+      sample(prevClip, st.prevT, prvQ, prvH); const x = st.xf * st.xf * (3 - 2 * st.xf);
+      for (let bi = 0; bi < c.bones.length; bi++) curQ[bi].copy(prvQ[bi].slerp(curQ[bi], x));
+      curH.lerp(prvH, 1 - x);
+    }
+    c.bones.forEach((name, bi) => { const b = B[name]; if (b) b.quaternion.slerp(curQ[bi], w); });
     for (const sd of ['L', 'R']) {
       B['foot' + sd].quaternion.slerp(ident, w);
       B['shin' + sd].position.lerp(restLocal['shin' + sd], w); B['foot' + sd].position.lerp(restLocal['foot' + sd], w);
     }
-    const ha = c.hip[i], hb = c.hip[j];
-    B.hips.position.x += (ha[0] + (hb[0] - ha[0]) * k) * w;
-    B.hips.position.y += (ha[1] + (hb[1] - ha[1]) * k) * w;
-    B.hips.position.z += (ha[2] + (hb[2] - ha[2]) * k) * w;
+    B.hips.position.addScaledVector(curH, w);
   }
   const eyes = rig.eyes || [];
 
@@ -519,7 +530,7 @@ export function createAnimator(root: THREE.Object3D) {
     st.airA += (airArm - st.airA) * (1 - Math.exp(-dt * (airArm ? 16 : 7)));
     st.vyS += (st.vy / K_JUMP.v0 - st.vyS) * (1 - Math.exp(-dt * 10));
     st.danceS += (st.dance - st.danceS) * (1 - Math.exp(-dt * (st.dance ? 10 : 7)));
-    if (st.danceS > 0.001) st.danceT += dt; else if (!st.dance) danceClip = null;
+    if (st.danceS > 0.001) { st.danceT += dt; st.prevT += dt; st.xf = Math.min(1, st.xf + dt / XF_SEC); } else if (!st.dance) { danceClip = null; prevClip = null; }
     evaluate(dt);
     apply();
     danceOver();
@@ -575,15 +586,23 @@ export function createAnimator(root: THREE.Object3D) {
     /** dizzy wobble */
     setStun(on: boolean) { st.stun = on ? 1 : 0; },
     /** dance a baked clip (looping) over everything else; null eases back out */
-    setDance(c: DanceClip | null) { if (c) { if (c !== danceClip || !st.dance) st.danceT = 0; danceClip = c; st.dance = 1; } else st.dance = 0; },
+    setDance(c: DanceClip | null) {
+      if (!c) { st.dance = 0; return; }
+      if (c !== danceClip || !st.dance) {
+        // a change in the middle of a dance blends over from the old clip; a fresh start eases in by danceS
+        if (danceClip && st.dance && st.danceS > 0.5) { prevClip = danceClip; st.prevT = st.danceT; st.xf = 0; } else { prevClip = null; st.xf = 1; }
+        st.danceT = 0;
+      }
+      danceClip = c; st.dance = 1;
+    },
     get dancing() { return st.dance > 0; },
     /** re-read the TUNE throw targets after editing them */
     retune() { buildThrowPoses(); },
     reset() {
       Object.assign(st, { time: 0, phase: 0, speed: 0, turn: 0, tpose: 0, tposeTarget: 0, wave: 0, waveT: -1, waveHold: false, blinkT: 2.2, blink: 0, hasPrev: false, jumpY: 0,
         jumpT: -1, landT: -1, crouch: 0, air: 0, airS: 0, airA: 0, vy: 0, vyS: 0, split: 1, extAir: 0, extVy: 0, landK: 1, slide: 0, slideS: 0, hang: 0, hangS: 0,
-        charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0, climb: 0, climbS: 0, climbK: 0, dance: 0, danceS: 0, danceT: 0 });
-      danceClip = null;
+        charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0, climb: 0, climbS: 0, climbK: 0, dance: 0, danceS: 0, danceT: 0, prevT: 0, xf: 1 });
+      danceClip = null; prevClip = null;
       rig.body.position.y = 0;
       st.sway.set(0, 0, 0);
       for (const sp of springs) { sp.init = false; sp.bone.quaternion.identity(); }

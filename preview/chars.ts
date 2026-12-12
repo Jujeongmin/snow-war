@@ -85,6 +85,13 @@ function run(a: Animator, secs: number, dt = 1 / 60) { for (let t = 0; t < secs;
     });
     label(Array.from({ length: n }, (_, i) => `${clip.id} ${(0.4 + (i / n) * clip.dur).toFixed(2)}s`), 6);
   }
+  if (SCENE === 'dances') {
+    // every dance at one moment (?t= seconds into it), one tile each, to compare them side by side
+    const t = +(q.get('t') || 0.5), s = mk(data, 0), a = createAnimator(s), cols = +(q.get('cols') || 5);
+    const yaw = q.get('view') === 'side' ? Math.PI / 2 : 0.3;
+    tiles(DANCES.length, cols, (i, cam) => { a.reset(); run(a, 0.3); a.setDance(DANCES[i]); run(a, 0.4 + t); frame(cam, yaw, 3.2, 0.9, 0.62); });
+    label(DANCES.map((c, i) => `${i} ${c.id}`), cols);
+  }
   if (SCENE === 'hatsmotion') {
     // hats in motion: run / throw / jump (front 3/4 and side), to check they follow the head without clipping
     const s = mk(data, 0), a = createAnimator(s);
