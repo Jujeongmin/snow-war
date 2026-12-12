@@ -292,16 +292,19 @@
     #tWhistle { width: 76px; height: 76px; right: 6px; bottom: 98px; background-image: url(ui/town/felt-green.webp); color: #fff; display: none; }
     body.kid #tWhistle { display: flex; }
     /* the santa's urge to dance: a felt strip under the meter, and on a phone a red button where the kid's whistle sits */
-    #hud .urge { position: absolute; left: 92px; top: 92px; width: 184px; height: 22px; border-radius: 999px; background: rgba(255,248,236,.94); box-shadow: inset 0 0 0 2px #6b3a1c; overflow: hidden; }
-    #hud .urge i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #f5b04a, #e0402f); border-radius: 999px; }
-    #hud .urge span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 5px; color: #4a240f; font-size: 13px; line-height: 1; white-space: nowrap; font-family: var(--font, system-ui); }
-    #hud .urge span kbd { font: inherit; font-size: 11px; padding: 1px 5px; border-radius: 4px; background: #4a240f; color: #fff6e6; }
-    #hud .urge.hot { animation: urgeHot .5s ease-in-out infinite alternate; } @keyframes urgeHot { to { box-shadow: inset 0 0 0 2px #b8221a, 0 0 10px 2px rgba(255,80,40,.8); } }
-    #hud .urge.hot span { color: #fff; text-shadow: 0 1px 2px rgba(80,10,0,.8); }
-    body.kid #hud .urge, body.hub #hud .urge { display: none; }
+    /* stitched felt strip tucked under the stocking, as wide as its track; candy-cane fill */
+    #hud .col { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+    #hud .urge { position: relative; margin-left: 16.5%; width: 75%; height: 20px; border-radius: 999px; background: #fff3df; border: 2px solid #7a3f1d; box-shadow: inset 0 -2px 3px rgba(90,45,20,.25); overflow: hidden; }
+    #hud .urge::after { content: ''; position: absolute; inset: 2px; border-radius: 999px; border: 1.5px dashed rgba(122,63,29,.45); pointer-events: none; }
+    #hud .urge i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px; background: repeating-linear-gradient(-45deg, #d8392b 0 6px, #ee6a4f 6px 12px); box-shadow: inset 0 -2px 3px rgba(80,10,0,.35); transition: width .3s; }
+    #hud .urge span { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 5px; color: #5a2d14; font-size: 12px; line-height: 1; white-space: nowrap; letter-spacing: .3px; text-shadow: 0 0 2px #fff3df, 0 0 2px #fff3df, 0 0 3px #fff3df; }
+    #hud .urge span kbd { font: inherit; font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 4px; background: #5a2d14; color: #fff3df; text-shadow: none; }
+    #hud .urge.hot { animation: urgeHot .45s ease-in-out infinite alternate; } @keyframes urgeHot { to { border-color: #c9271a; box-shadow: 0 0 9px 2px rgba(255,90,40,.85); } }
+    #hud .urge.hot span { color: #fff; text-shadow: 0 1px 2px rgba(80,10,0,.9); }
+    body.kid #hud .urge, body.hub #hud .urge, body.mg #hud .urge { display: none; }
     #tDance { width: 70px; height: 70px; right: 6px; bottom: 100px; background-image: url(ui/town/felt-red.webp); color: #fff; display: flex; }
     body.kid #tDance, body.hub #tDance, body.lobby #tDance, body.mg #tDance { display: none; }
-    @media (max-width: 640px) { #hud .urge { left: 70px; top: 74px; width: 146px; height: 19px; } #hud .urge span { font-size: 11px; } }
+    @media (max-width: 640px) { #hud .urge { height: 17px; } #hud .urge span { font-size: 10px; } }
     /* the kid's panel: snowballs and the whistle */
     #tasks li.wait { opacity: .6; } #tasks li.ready span { color: #2f6b3a; font-weight: 700; }
     #tasks .balls { display: flex; gap: 4px; } #tasks .balls img { width: 24px; height: 24px; } #tasks .balls img.off { opacity: .25; filter: grayscale(1); }
@@ -356,7 +359,7 @@
 </head>
 <body class="menu">
   <canvas id="c"></canvas>
-  <div id="hud"><div class="clock"><span></span></div><div class="meter"><i></i><span></span></div><div class="urge"><i></i><span></span></div></div>
+  <div id="hud"><div class="clock"><span></span></div><div class="col"><div class="meter"><i></i><span></span></div><div class="urge"><i></i><span></span></div></div></div>
   <div id="tasks"></div><div id="arrows"></div>
   <div id="dbg"></div>
   <div id="end"><div class="card"><div class="banner"><span></span></div><img class="pic" alt="" /><p class="sub"></p><div class="again"><button type="button"></button><button type="button" class="lobby"></button></div></div></div>
