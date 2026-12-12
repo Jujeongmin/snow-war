@@ -2,8 +2,8 @@
 // (G, or the dance button) when no kid is looking, which empties it. Full, it can't be held in: the santa bursts into a
 // longer, louder dance wherever he is. Bots never dance, so a kid who sees a santa dancing has found a real one.
 //
-// A dance I let out goes on until I move (or press it again); it drains the gauge as it goes. The song (a 120 BPM loop,
-// two beats per loop of the dance) plays from the dancer while the dance lasts: a sneak dance's only near by, a forced
+// A dance I let out goes on until I move (or press it again); it drains the gauge as it goes. A song (one of several,
+// at random; the dance keeps to its beat) plays from the dancer while the dance lasts: a sneak dance's only near by, a forced
 // one across the street. In the lobby anyone can dance, just for fun.
 //
 // The dances are clips baked onto the santa rig by tools/dance-bake.mjs (src/hunt/char/dances/*.json); one is picked at
@@ -35,8 +35,25 @@ export function pickDance(last: number, rand: () => number = Math.random): numbe
   return i;
 }
 
-/** a body's air field over the network: bit 0 airborne, bit 1 dancing, bit 2 a loud (forced) dance, the clip index above */
-export const airBits = (air: boolean, dance: number, loud = false) => (air ? 1 : 0) | (dance >= 0 ? 2 | (loud ? 4 : 0) | (dance << 3) : 0);
+/** the dance songs (public/sfx/hunt/dance-song-<n>.ogg / .m4a, cut by tools/song-loop.py): each its own style, a loop
+ *  of four bars cut on a downbeat; this is each one's tempo. Every dance picks one at random (not the last one), its
+ *  number goes out with the dance, so everyone hears the same, and the dance keeps to its beat */
+export const DANCE_SONG_BPM = [119.98, 119.94, 120.0, 119.96, 120.01, 119.94, 119.99, 172.32, 119.52];
+export const DANCE_SONGS = DANCE_SONG_BPM.length;
+/** how fast the dances play to song n (1 at 120 BPM; a fast song is danced at half time) */
+export const songTempo = (n: number) => { const b = DANCE_SONG_BPM[n % DANCE_SONGS] ?? 120; return (b > 150 ? b / 2 : b) / 120; };
+export const songFile = (n: number) => `dance-song-${n}`;
+/** a random song index (not the one just played) */
+export function pickSong(last: number, rand: () => number = Math.random): number {
+  if (DANCE_SONGS <= 1) return 0;
+  let i = Math.floor(rand() * (DANCE_SONGS - 1)); if (i >= last) i++;
+  return i;
+}
+
+/** a body's air field over the network: bit 0 airborne, bit 1 dancing, bit 2 a loud (forced) dance, bits 3-7 the clip,
+ *  bits 8-11 the song */
+export const airBits = (air: boolean, dance: number, loud = false, song = 0) => (air ? 1 : 0) | (dance >= 0 ? 2 | (loud ? 4 : 0) | ((dance & 31) << 3) | ((song & 15) << 8) : 0);
 export const airOf = (bits: number) => (bits & 1) !== 0;
-export const danceOf = (bits: number) => (bits & 2 ? bits >> 3 : -1);
+export const danceOf = (bits: number) => (bits & 2 ? (bits >> 3) & 31 : -1);
 export const loudOf = (bits: number) => (bits & 6) === 6;
+export const songOf = (bits: number) => (bits >> 8) & 15;

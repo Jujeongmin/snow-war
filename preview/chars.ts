@@ -85,12 +85,29 @@ function run(a: Animator, secs: number, dt = 1 / 60) { for (let t = 0; t < secs;
     });
     label(Array.from({ length: n }, (_, i) => `${clip.id} ${(0.4 + (i / n) * clip.dur).toFixed(2)}s`), 6);
   }
+  if (SCENE === 'live') {
+    // one santa dancing live: pick a dance from the list (or with the arrow keys), ?pre= narrows the list
+    const s = mk(data, 0), a = createAnimator(s), pre = q.get('pre') || '', list = DANCES.filter((c) => c.id.startsWith(pre));
+    let cur = 0, yaw = 0.3;
+    const side = document.createElement('div');
+    Object.assign(side.style, { position: 'fixed', right: '0', top: '0', bottom: '0', width: '240px', overflow: 'auto', background: '#1c2333ee', font: '14px system-ui, sans-serif', color: '#eef', padding: '8px' });
+    const pick = (i: number) => { cur = (i + list.length) % list.length; a.setDance(list[cur]); [...side.children].forEach((el, k) => ((el as HTMLElement).style.background = k === cur ? '#c8463c' : '')); };
+    list.forEach((c, i) => { const b = document.createElement('div'); b.textContent = `${i + 1}. ${c.id.replace(/^mx-/, '')} (${c.dur.toFixed(1)}s)`; Object.assign(b.style, { padding: '5px 8px', borderRadius: '5px', cursor: 'pointer' }); b.onclick = () => pick(i); side.append(b); });
+    document.body.append(side);
+    addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') pick(cur + 1); if (e.key === 'ArrowUp') pick(cur - 1); if (e.key === 'ArrowLeft') yaw -= 0.4; if (e.key === 'ArrowRight') yaw += 0.4; });
+    a.reset(); run(a, 0.3); pick(0);
+    renderer.setViewport(0, 0, innerWidth - 240, innerHeight); camera.aspect = (innerWidth - 240) / innerHeight; camera.updateProjectionMatrix();
+    let last = performance.now();
+    const loop = (now: number) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; a.update(dt); yaw += dt * 0.15; frame(camera, yaw, 3.6, 1.1, 0.6); renderer.render(scene, camera); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  }
   if (SCENE === 'dances') {
     // every dance at one moment (?t= seconds into it), one tile each, to compare them side by side
-    const t = +(q.get('t') || 0.5), s = mk(data, 0), a = createAnimator(s), cols = +(q.get('cols') || 5);
-    const yaw = q.get('view') === 'side' ? Math.PI / 2 : 0.3;
-    tiles(DANCES.length, cols, (i, cam) => { a.reset(); run(a, 0.3); a.setDance(DANCES[i]); run(a, 0.4 + t); frame(cam, yaw, 3.2, 0.9, 0.62); });
-    label(DANCES.map((c, i) => `${i} ${c.id}`), cols);
+    // ?pre= only the clips whose id starts with it
+    const t = +(q.get('t') || 0.5), s = mk(data, 0), a = createAnimator(s), cols = +(q.get('cols') || 5), pre = q.get('pre') || '';
+    const yaw = q.get('view') === 'side' ? Math.PI / 2 : 0.3, list = DANCES.filter((c) => c.id.startsWith(pre));
+    tiles(list.length, cols, (i, cam) => { a.reset(); run(a, 0.3); a.setDance(list[i]); run(a, 0.4 + t); frame(cam, yaw, 3.4, 1.0, 0.62); });
+    label(list.map((c) => c.id.replace(/^mx-/, '')), cols);
   }
   if (SCENE === 'hatsmotion') {
     // hats in motion: run / throw / jump (front 3/4 and side), to check they follow the head without clipping

@@ -19,14 +19,11 @@ CUTS = {
     'hay-reindeer': (0.10, 1.15), 'tick-sleigh': (0.02, 0.22), 'seat-star': (0.06, 0.40), 'plug-star': (2.15, 2.45),
     # 2026-12-11: the last kid's sting (bells into the swell, faded out)
     'last': (0.00, 2.60),
-    # 2026-12-12: the dance song (V8 music_generate, Lyria, 120.19 BPM: two beats per loop of the santa's dance), cut on
-    # downbeats into seamless loops (played looping while a santa dances): the sneak dance two bars from the top, the
-    # forced one four bars from the busier middle
-    'dance': (0.664, 4.658), 'dance-big': (8.651, 16.638),
+    # the dance songs are cut by tools/song-loop.py
 }
 # a longer fade out than the usual 60 ms (seconds); overtones (soft clip) for a sound all under 100 Hz, which a phone's
 # speaker cannot play (none now: the heartbeat that needed it was dropped)
-TAIL = {'last': 0.7, 'dance': 0.008, 'dance-big': 0.008}  # the dance loops: only a click-guard at the seam
+TAIL = {'last': 0.7}
 GRIT: dict = {}
 SR = 44100
 

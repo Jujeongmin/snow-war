@@ -18,7 +18,7 @@ import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, F
 import { jailSpot } from '../src/hunt/jail.ts';
 import { joinHunt, type HuntNet, type Join, type MyRole, type Roles } from '../src/hunt/net.ts';
 import { SANTA_GO_SEC, KID_GO_SEC } from '../src/hunt/rules.ts';
-import { DANCES, URGE_FILL_SEC, URGE_FILL_VAR, DANCE_SEC, FORCED_SEC, DANCE_LOUD, FORCED_LOUD, KID_SEES_DANCE, DANCE_SUSPICION, DANCE_HEAR, DANCE_EVERY, DANCE_SWITCH, pickDance, airBits, airOf, danceOf, loudOf } from '../src/hunt/dance.ts';
+import { DANCES, URGE_FILL_SEC, URGE_FILL_VAR, DANCE_SEC, FORCED_SEC, DANCE_LOUD, FORCED_LOUD, KID_SEES_DANCE, DANCE_SUSPICION, DANCE_HEAR, DANCE_EVERY, DANCE_SWITCH, pickDance, airBits, airOf, danceOf, loudOf, songOf, pickSong, songFile, songTempo, DANCE_SONGS } from '../src/hunt/dance.ts';
 import { joinHub, addWin, topWins, renameOnBoard, loadProfile, saveProfile, type Hub, type HubState } from '../src/hunt/hub.ts';
 import { T as W, loudWord, applyLang, FONT, LANG, setLang, type Lang } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
@@ -319,21 +319,23 @@ let townBus: GainNode;
  *  fails to load) the synth below plays instead */
 const KINDS = ['list', 'wrap', 'stocking', 'chimney', 'sleigh', 'reindeer', 'tree'] as const;
 /** every sound in the game is a VARCO clip (V8 sfx_generate, cut by tools/sfx-trim.py): no synth */
-const CUES = ['snow-1', 'snow-2', 'snow-3', 'snow-4', 'kstep', 'throw', 'grumble', 'caught', 'star', 'last', 'scrub-chimney', 'cap-chimney', 'brush-reindeer', 'hay-reindeer', 'tick-sleigh', 'seat-star', 'plug-star', 'dance', 'dance-big'];
+const CUES = ['snow-1', 'snow-2', 'snow-3', 'snow-4', 'kstep', 'throw', 'grumble', 'caught', 'star', 'last', 'scrub-chimney', 'cap-chimney', 'brush-reindeer', 'hay-reindeer', 'tick-sleigh', 'seat-star', 'plug-star'];
 const SAMPLES = ['whistle', 'whistle-end', 'crunch', 'bells-far', 'bells-near', ...CUES, ...KINDS.flatMap((k) => [`${k}-work`, `${k}-slip`])];
 /** a santa's step is a boot in the snow: one of four crunches, never the same one twice running */
 let lastSnow = 0;
 const snowStep = () => { let n = 1 + Math.floor(Math.random() * 3); if (n >= lastSnow) n++; lastSnow = n; return 'snow-' + n; };
 const sampleOf = (kind: string) => kind === 'step' ? snowStep() : kind.startsWith('slip-') ? kind.slice(5) + '-slip' : (KINDS as readonly string[]).includes(kind) ? kind + '-work' : kind;
 /** the files are all cut to the same peak: a work sound sits well under a slip */
-const GAIN: Record<string, number> = { 'snow-1': 0.4, 'snow-2': 0.4, 'snow-3': 0.46, 'snow-4': 0.42, kstep: 0.3, throw: 0.6, grumble: 0.8, 'scrub-chimney': 0.5, 'brush-reindeer': 0.6, 'hay-reindeer': 0.6, 'tick-sleigh': 0.5, 'seat-star': 0.7, 'plug-star': 0.6, dance: 0.7, 'dance-big': 0.9 };
+const GAIN: Record<string, number> = { 'snow-1': 0.4, 'snow-2': 0.4, 'snow-3': 0.46, 'snow-4': 0.42, kstep: 0.3, throw: 0.6, grumble: 0.8, 'scrub-chimney': 0.5, 'brush-reindeer': 0.6, 'hay-reindeer': 0.6, 'tick-sleigh': 0.5, 'seat-star': 0.7, 'plug-star': 0.6 };
 const sampleGain = (name: string) => GAIN[name] ?? (name.endsWith('-work') ? 0.45 : 1);
 const sampleBuf: Record<string, AudioBuffer> = {};
 /** made and woken on any gesture (iOS: touchend and click count, touchstart may not; after a call or alarm the
  *  context is 'interrupted', not 'suspended', so anything but running is resumed) */
 const bgm = new Audio(); let bgmGain: GainNode; const BGM_VOL = 0.32;
+/** every sound ships as Ogg Vorbis and as AAC (tools/m4a.py): Safari before 18.4 (iOS too) cannot decode Vorbis */
+const AX = bgm.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'm4a';
 // the music starts buffering with the page (crossOrigin before src), not at the first tap
-bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = 'music/hunt-bgm.ogg';
+bgm.crossOrigin = 'anonymous'; bgm.loop = true; bgm.preload = 'auto'; bgm.src = `music/hunt-bgm.${AX}`;
 /** sound files fetched while the first card shows: decoding needs the AudioContext (a tap), the download does not.
  *  Each file's bytes are handed out once (decodeAudioData detaches them) */
 const fetched = new Map<string, Promise<ArrayBuffer>>();
@@ -354,12 +356,12 @@ function audio() {
   if (ac) { if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); if (bgm.paused && !document.hidden) bgm.play().catch(() => {}); return; }
   try { (navigator as unknown as { audioSession?: { type: string } }).audioSession!.type = 'playback'; } catch { /* not Safari 16.4+ */ }
   ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.9 * vol.sfx; master.connect(ac.destination); townBus = ac.createGain(); townBus.connect(master);
-  for (const n of SAMPLES) bytes(`sfx/hunt/${n}.ogg`).then((a) => ac!.decodeAudioData(a)).then((b) => { sampleBuf[n] = b; }).catch(() => {});
+  for (const n of SAMPLES) bytes(`sfx/hunt/${n}.${AX}`).then((a) => ac!.decodeAudioData(a)).then((b) => { sampleBuf[n] = b; }).catch(() => {});
   // town wind: a short VARCO loop held in memory, straight to master (it is what is left in a freeze)
-  bytes('sfx/hunt/town-amb.ogg').then((a) => ac!.decodeAudioData(a)).then((b) => {
+  bytes(`sfx/hunt/town-amb.${AX}`).then((a) => ac!.decodeAudioData(a)).then((b) => {
     const s = ac!.createBufferSource(), g = ac!.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0.55; s.connect(g); g.connect(master); s.start(); }).catch(() => {});
   // fires: one short crackle loop, each hearth at its own speed and start so they never tick together
-  bytes('sfx/hunt/fire.ogg').then((a) => ac!.decodeAudioData(a)).then((b) => {
+  bytes(`sfx/hunt/fire.${AX}`).then((a) => ac!.decodeAudioData(a)).then((b) => {
     for (const h of hearths) {
       const c = ac!, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createPanner();
       s.buffer = b; s.loop = true; s.playbackRate.value = 0.9 + Math.random() * 0.2; f.type = 'lowpass'; f.frequency.value = 2400; g.gain.value = 0.7;
@@ -400,29 +402,49 @@ function play(kind: string, x: number, y: number, z: number, loud: number, own =
   s.onended = () => { s.disconnect(); g.disconnect(); p?.disconnect(); }; s.start();
 }
 
-/** the dance song: a 120 BPM loop played from each dancing body for as long as it dances (two beats per loop of the
- *  dance, both started together). A sneak dance's song (dance.ogg) is heard by others only within DANCE_HEAR metres, a
- *  forced one's (dance-big.ogg) across the street; my own always. Mine goes straight out, the others' through the town
- *  (ducked in a freeze) */
-const songs = new Map<THREE.Object3D, { s: AudioBufferSourceNode; g: GainNode; p: PannerNode; loud: boolean; mine: boolean }>();
+/** the dance song: the dancer's song (its number comes with the dance) looped from each dancing body for as long as it
+ *  dances. A sneak dance's is heard by others only within DANCE_HEAR metres, a forced one's across the street (louder);
+ *  my own always. Mine goes straight out, the others' through the town (ducked in a freeze).
+ *  Songs are fetched and decoded when first danced to, not with the rest (decoded, each is ~1.5 MB: a phone keeps at
+ *  most SONG_KEEP of them, dropping the longest unused one not playing) */
+const songs = new Map<THREE.Object3D, { s: AudioBufferSourceNode; g: GainNode; p: PannerNode; loud: boolean; mine: boolean; song: number; seen: number }>();
+const songBuf = new Map<number, AudioBuffer>(), songLoading = new Set<number>(), songUsed = new Map<number, number>(), SONG_KEEP = 4;
+let songFrame = 0;
+function songGet(n: number): AudioBuffer | undefined {
+  songUsed.set(n, performance.now());
+  const b = songBuf.get(n); if (b || songLoading.has(n) || !ac) return b;
+  songLoading.add(n);
+  fetch(`sfx/hunt/${songFile(n)}.${AX}`).then((r) => r.arrayBuffer()).then((a) => ac!.decodeAudioData(a)).then((buf) => {
+    songBuf.set(n, buf);
+    const playing = new Set([...songs.values()].map((o) => o.song));
+    while (songBuf.size > SONG_KEEP) {
+      const old = [...songBuf.keys()].filter((k) => !playing.has(k) && k !== n).sort((p, q) => (songUsed.get(p) ?? 0) - (songUsed.get(q) ?? 0))[0];
+      if (old === undefined) break; songBuf.delete(old);
+    }
+  }).catch(() => {}).finally(() => songLoading.delete(n));
+  return undefined;
+}
+/** a song whose body was not seen this frame (gone, hidden, left the game) stops: nothing plays on with no one there */
+function songsSweep() { for (const [k, o] of songs) if (o.seen !== songFrame) songStop(k); songFrame++; }
 function songStop(key: THREE.Object3D) {
   const o = songs.get(key); if (!o || !ac) return; songs.delete(key);
   const t = ac.currentTime; o.g.gain.cancelScheduledValues(t); o.g.gain.setValueAtTime(o.g.gain.value, t); o.g.gain.linearRampToValueAtTime(0, t + 0.25);
   o.s.stop(t + 0.3); o.s.onended = () => { o.s.disconnect(); o.g.disconnect(); o.p.disconnect(); };
 }
-function danceSong(key: THREE.Object3D, dancing: boolean, loud: boolean, mine: boolean, x: number, y: number, z: number) {
+function danceSong(key: THREE.Object3D, dancing: boolean, loud: boolean, mine: boolean, song: number, x: number, y: number, z: number) {
   let o = songs.get(key);
-  if (o && (!dancing || o.loud !== loud || o.mine !== mine)) { songStop(key); o = undefined; }
+  if (o && (!dancing || o.loud !== loud || o.mine !== mine || o.song !== song)) { songStop(key); o = undefined; }
   if (!dancing || !ac) return;
   if (!o) {
-    const name = loud ? 'dance-big' : 'dance', b = sampleBuf[name]; if (!b) return;
+    const b = songGet(song % DANCE_SONGS); if (!b) return; // still coming: it starts once in
     const s = ac.createBufferSource(), g = ac.createGain(), p = panner(x, y + 1, z, mine ? master : townBus);
     s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(p); s.start();
-    o = { s, g, p, loud, mine }; songs.set(key, o);
+    o = { s, g, p, loud, mine, song, seen: songFrame }; songs.set(key, o);
   }
+  o.seen = songFrame;
   o.p.positionX.value = x; o.p.positionY.value = y + 1; o.p.positionZ.value = z;
   const d = Math.hypot(x - cam.position.x, z - cam.position.z), far = !mine && !loud ? Math.min(1, Math.max(0, (DANCE_HEAR - d) / 3)) : 1;
-  o.g.gain.value = (mine ? 1 : 0.85) * (loud ? 1 : 0.8) * sampleGain(loud ? 'dance-big' : 'dance') * far;
+  o.g.gain.value = (mine ? 0.65 : 0.55) * (loud ? 1.3 : 0.85) * far; // the loops are cut to the same peak
 }
 function songsStop() { for (const k of [...songs.keys()]) songStop(k); }
 
@@ -519,7 +541,8 @@ function watchMe(trying: boolean) {
 }
 // ------------------------------------------------------------------ the urge to dance (src/hunt/dance.ts)
 let urge = 0, urgeRate = 100 / URGE_FILL_SEC, lastClip = -1, forcedAt = -99, danced = false;
-let myDance: { t: number; clip: number; forced: boolean; heardAt: number } | null = null;
+let myDance: { t: number; clip: number; forced: boolean; heardAt: number; song: number } | null = null;
+let lastSong = -1;
 /** my santa dances: one I let out (G / the button; it goes on until I move or press again) or one I could not hold in
  *  (a full gauge: FORCED_SEC, held in place, and loud). The kids hear it now and again while it lasts (the song itself
  *  plays from the body: danceSongs) */
@@ -529,7 +552,7 @@ function startDance(forced: boolean) {
   if (!me || me.jailed || myDance || outcome || phase !== 'play' || myRole !== 'santa' || T < SANTA_GO_SEC || !DANCES.length) return;
   if (mg.isOpen) { if (!forced) return; mg.close(); }
   const clip = pickDance(lastClip); lastClip = clip;
-  myDance = { t: 0, clip, forced, heardAt: 0 }; if (!forced) danced = true;
+  lastSong = pickSong(lastSong); myDance = { t: 0, clip, forced, heardAt: 0, song: lastSong }; if (!forced) danced = true;
   if (forced) forcedAt = T;
   mySound('dance', forced ? FORCED_LOUD : DANCE_LOUD, ''); // the kids' ears only: the song is the body's own
 }
@@ -882,7 +905,7 @@ function follow(o: { x: number; y: number; z: number; yaw: number; t: Pose | nul
 }
 function sendSnap() {
   const b: number[] = [], k: number[] = [];
-  for (const o of bodies) b.push(r2(o.x), r2(o.y + o.hop), r2(o.z), r2(o.yaw), r2(o.speed), airBits(o.hop > 0 || airOf(o.air), danceOf(o.air), loudOf(o.air)));
+  for (const o of bodies) b.push(r2(o.x), r2(o.y + o.hop), r2(o.z), r2(o.yaw), r2(o.speed), airBits(o.hop > 0 || airOf(o.air), danceOf(o.air), loudOf(o.air), songOf(o.air)));
   for (const o of kids) k.push(r2(o.x), r2(o.y), r2(o.z), r2(o.yaw), r2(o.spd), r2(Math.max(0, o.stun)), o.balls, r2(Math.max(0, o.freezeCd)), r2(Math.max(0, o.cd)), o.out ? 1 : 0);
   net!.send('snap', { T: r2(T), m: meter, o: outcome, b, k, f: freezes.map((f) => [r2(f.x), r2(f.z), r2(f.t), r2(f.end), f.by.i]), j: bodies.filter((o) => o.jailed).map((o) => o.slot), e: netEv.splice(0),
     r: outcome || kids.some((o) => o.out && o.human) ? bodies.filter((o) => o.real).map((o) => o.slot) : undefined });
@@ -944,7 +967,7 @@ function spectEnd() { spect = false; realSeen = []; document.body.classList.remo
 function reveal(slots: number[]) { if (net) for (const n of slots) if (bodies[n] && n !== realSlot) markBody(bodies[n], W.reveal, '#ffd35a'); }
 /** someone left in the middle: their santa becomes a bot, their kid an AI kid; no santa left: the kids win */
 function personLeft(acc: string) {
-  for (const [slot, a] of accOfSlot) if (a === acc) { accOfSlot.delete(slot); const b = bodies[slot]; b.real = false; b.remote = false; b.t = null; b.path = []; if (b.jailed) { b.jailed = false; b.x = JAIL.x + 3; } }
+  for (const [slot, a] of accOfSlot) if (a === acc) { accOfSlot.delete(slot); const b = bodies[slot]; b.real = false; b.remote = false; b.t = null; b.air = 0; b.path = []; if (b.jailed) { b.jailed = false; b.x = JAIL.x + 3; } }
   for (const [i, a] of accOfKid) if (a === acc) { accOfKid.delete(i); const k = kids[i]; k.human = false; k.t = null; k.path = []; }
   if (!outcome && !bodies.some((b) => b.real)) outcome = 'fled';
 }
@@ -1571,7 +1594,7 @@ function onLobbySt(m: { a: string; s: number[] }) {
   const b = bodies[slot]; if (!b) return;
   b.t = { x: v[1], y: v[2], z: v[3], yaw: v[4], spd: v[5], air: v[6] }; b.speed = v[5]; b.air = v[6]; b.mesh.visible = true;
 }
-function lobbyGone(acc: string) { const slot = lobbySlot.get(acc); if (slot === undefined) return; lobbySlot.delete(acc); const b = bodies[slot]; if (b) { b.mesh.visible = false; b.t = null; dropMark(b); } }
+function lobbyGone(acc: string) { const slot = lobbySlot.get(acc); if (slot === undefined) return; lobbySlot.delete(acc); const b = bodies[slot]; if (b) { b.mesh.visible = false; b.t = null; b.air = 0; dropMark(b); } }
 /** a frame of the gathering: walk, ease the others, send my pose */
 /** keep the camera out of walls and roofs: walk from the head towards where the camera wants to be and stop short of
  * the first solid thing (otherwise the screen goes black inside a house) */
@@ -1619,16 +1642,16 @@ function fence() {
   if (player.z < FENCE_LO) { player.z = FENCE_LO; player.vz = Math.max(0, player.vz); } else if (player.z > FENCE_HI) { player.z = FENCE_HI; player.vz = Math.min(0, player.vz); }
 }
 /** my dance in the lobby (a clip index, -1 none): just for fun, it goes on until I move or press it again */
-let lobbyDance = -1, lobbyDanceT = 0;
+let lobbyDance = -1, lobbyDanceT = 0, lobbySong = 0;
 function lobbyWalk(dt: number, pr: Set<string>, me: Body | null) {
   const moving = Math.abs(input.mx) + Math.abs(input.my) > 0.05 || pr.has('jump');
   if (moving) moved += dt;
-  if (pr.has('dance') && DANCES.length) { if (lobbyDance >= 0) lobbyDance = -1; else { lobbyDance = pickDance(lastClip); lastClip = lobbyDance; lobbyDanceT = 0; } }
+  if (pr.has('dance') && DANCES.length) { if (lobbyDance >= 0) lobbyDance = -1; else { lobbyDance = pickDance(lastClip); lastClip = lobbyDance; lobbyDanceT = 0; lobbySong = lastSong = pickSong(lastSong); } }
   else if (moving) lobbyDance = -1;
   else if (lobbyDance >= 0 && (lobbyDanceT += dt) >= DANCE_SWITCH) { lobbyDanceT -= DANCE_SWITCH; lobbyDance = pickDance(lobbyDance); lastClip = lobbyDance; } // another one, on the bar
   player.step(dt, input.mx, input.my, input.yaw, input.sprint, pr.has('jump')); fence();
   if (me) {
-    me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw; me.air = airBits(!player.ground, lobbyDance);
+    me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw; me.air = airBits(!player.ground, lobbyDance, false, lobbySong);
     const loud = landed(me) || mySteps(dt, me); if (loud) heard('step', me.x, me.y, me.z, loud, me.slot);
   }
   player.events.length = 0;
@@ -1694,7 +1717,7 @@ async function preload() {
   const steps = MAX_BODIES + MAX_KIDS + KINDS.length + 4; let done = 0;
   const at = (n: number) => 40 + n / steps * 60;
   const tick = async (what: keyof typeof W.boot, ahead = 1) => { done++; bootTo(at(done), at(done + ahead), what); await bootFrame(); };
-  for (const n of [...SAMPLES, 'town-amb', 'fire']) { const u = `sfx/hunt/${n}.ogg`; fetched.set(u, fetch(u).then((r) => r.arrayBuffer())); }
+  for (const n of [...SAMPLES, 'town-amb', 'fire']) { const u = `sfx/hunt/${n}.${AX}`; fetched.set(u, fetch(u).then((r) => r.arrayBuffer())); }
   const pics = Promise.all(PICS.map((n) => { const im = new Image(); im.src = `ui/hunt/${n}.webp`; return im.decode().catch(() => {}); }));
   for (let s = 0; s < MAX_BODIES; s++) { const pl = plushPool[s] ?? (plushPool[s] = plushSanta()); pl.root.visible = false; await tick('santas'); }
   for (let i = 0; i < MAX_KIDS; i++) { const k = kidMesh(i); scene.remove(k.root); await tick('kids'); }
@@ -1766,7 +1789,7 @@ function relabel() {
 relabel();
 (window as any).__h = { get tasks() { return tasks; }, JAIL, myStepLog, openMission, kidThrow, kidWhistle, cam, aimPoint, santaLift, bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, tree, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; }, treeSpot, hubWave, showRank,
   hubPing: () => { const me = bodies[realSlot]; if (me) hub?.send({ s: [r2(me.x), r2(me.y), r2(me.z), r2(me.yaw), 0, 0], n: myName, w: myWaves }); }, // a background tab draws no frames: tests send by hand
-  startSolo, startOnline, hostAct, startDance, get urge() { return urge; }, set urge(v: number) { urge = v; }, get myDance() { return myDance; }, get songs() { return [...songs.values()].map((o) => ({ loud: o.loud, mine: o.mine, gain: o.g.gain.value })); }, get lobbyDance() { return lobbyDance; },
+  startSolo, startOnline, hostAct, startDance, get urge() { return urge; }, set urge(v: number) { urge = v; }, get myDance() { return myDance; }, get songs() { return [...songs.values()].map((o) => ({ loud: o.loud, mine: o.mine, song: o.song, gain: o.g.gain.value })); }, get songBuf() { return [...songBuf.keys()]; }, AX, get lobbyDance() { return lobbyDance; },
   /** dev only: a round alone as kid 0 (one real santa among the bots, played by nobody), to try the throwing */
   startSoloKid: import.meta.env.DEV ? () => { leaveNet(); myRole = 'kid'; nBodies = BOTS + 1; nKids = 3; mates = []; myKid = 0; begin(); const k = kids[0]; realSlot = -1; player.place(k.x, k.z, 0); showRole(); } : undefined, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
@@ -1814,7 +1837,7 @@ function frame(now: number) {
     if (me) {
       if (me.jailed) player.place(me.x, me.z, player.yaw);
       urgeStep(dt, !lock && (Math.abs(input.mx) + Math.abs(input.my) > 0.05 || pr.has('jump')));
-      me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw; me.air = airBits(!player.ground, myDance ? myDance.clip : -1, !!myDance?.forced);
+      me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw; me.air = airBits(!player.ground, myDance ? myDance.clip : -1, !!myDance?.forced, myDance?.song ?? 0);
       const loud = landed(me) || mySteps(dt, me); if (loud) mySound('step', loud);
       watchMe(!!myDance || (!open && (Math.abs(input.mx) + Math.abs(input.my) > 0 || pr.has('jump')))); // a dance in a freeze is moving
     } else if (myK) {
@@ -1858,7 +1881,8 @@ function frame(now: number) {
     if (b.mine) { b.anim.setSpeed(player.ground ? Math.hypot(player.vx, player.vz) / SCALE * 0.42 : 0); b.anim.setAir(!player.ground && !player.mantle, player.vy); b.anim.setSlide(player.sliding); b.anim.setClimb(player.mantle ? Math.min(1, player.mantle.t / 0.65) : null); }
     const dc = danceOf(b.air);
     b.anim.setDance(dc >= 0 && DANCES.length ? DANCES[dc % DANCES.length] : null);
-    danceSong(b.mesh, dc >= 0 && b.mesh.visible, loudOf(b.air), b.mine, b.x, b.y, b.z);
+    if (dc >= 0) b.anim.setDanceTempo(songTempo(songOf(b.air)));
+    danceSong(b.mesh, dc >= 0 && b.mesh.visible, loudOf(b.air), b.mine, songOf(b.air), b.x, b.y, b.z);
     const hold = !b.mine && dc < 0 && frozen(b) && b.speed < 0.3; // a frozen santa standing still holds its pose: the animation stops too
     if (!b.mine && !hold) { const air = b.hop > 0 || (b.remote && airOf(b.air)); b.anim.setSpeed(air || dc >= 0 ? 0 : b.speed / SCALE * 0.42); b.anim.setAir(air, b.remote ? 1 : b.vy); }
     // fur: full on my own santa (always close to the camera), lighter on the others and off once they are far
@@ -1866,6 +1890,7 @@ function frame(now: number) {
     furLod(b.body, b.mine ? d : Math.max(d, 4.5), !b.mine || input.touch || MOBILE);
     if (loGeo) { const pl = plushPool[b.slot], far = d > LOD_FAR, g = far ? loGeo : pl.hiGeo; if (pl.base.geometry !== g) pl.base.geometry = g; if (far) pl.body.userData.rig.shells.visible = false; }
   }
+  songsSweep();
   if (meter !== treeAt) treeShow(Math.floor(meter / 20) > Math.floor(Math.max(0, treeAt) / 20));
   tree.update(dt, T, cam); for (const d of deer) stepDeer(d, dt);
   freezeScreen();

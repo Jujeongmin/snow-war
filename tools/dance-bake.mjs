@@ -165,20 +165,35 @@ if (AMP !== 1) for (let bi = 0; bi < BAKE.length; bi++) {
   mean.normalize(); const inv = mean.clone().invert();
   qs.forEach((q, fi) => { const d = ampQ(inv.clone().multiply(q)); mean.clone().multiply(d).toArray(frames[fi], bi * 4); });
 }
-// feet on the ground: the santa's legs are short and the rigs differ, so a crouch or a lean can push a foot under the
-// snow (or leave both in the air). Each frame the hips go up or down so the lower foot stands where it stands at rest
+// on the ground, in place: the santa's legs are short and the rigs differ, so a crouch, a lean or a floor move (hands or
+// head down) can push him under the snow, or leave him floating. Each frame the hips go up or down so the lowest of his
+// feet, hands and head stands where the feet stand at rest. Sideways the hips stay within a small circle of their
+// middle (a floor move's root motion would carry him off his spot, away from where the game thinks he is)
 {
-  const bi = (b) => BAKE.indexOf(b), q = (f, b) => new THREE.Quaternion().fromArray(f, bi(b) * 4);
-  const off = (c, p) => SP[c].clone().sub(SP[p]);
-  const footY = (f, hip, s) => {
-    const qh = q(f, 'hips'), qt = qh.clone().multiply(q(f, 'thigh' + s)), qs = qt.clone().multiply(q(f, 'shin' + s));
-    const p = SP.hips.clone().add(new THREE.Vector3(...hip));
-    p.add(off('thigh' + s, 'hips').applyQuaternion(qh)).add(off('shin' + s, 'thigh' + s).applyQuaternion(qt)).add(off('foot' + s, 'shin' + s).applyQuaternion(qs));
-    return p.y;
+  const bi = (b) => BAKE.indexOf(b);
+  const local = (f, b) => (bi(b) >= 0 ? new THREE.Quaternion().fromArray(f, bi(b) * 4) : new THREE.Quaternion());
+  const ENDS = { footL: 0, footR: 0, handL: 0.06, handR: 0.06, head: 0.62 }; // how far each end reaches below / above its joint
+  const lowest = (f, hip) => {
+    const W = {}, P = {};
+    for (const [n, par] of SANTA) {
+      if (!par) { W[n] = local(f, n); P[n] = SP[n].clone().add(new THREE.Vector3(...hip)); continue; }
+      W[n] = W[par].clone().multiply(local(f, n)); P[n] = P[par].clone().add(SP[n].clone().sub(SP[par]).applyQuaternion(W[par]));
+    }
+    let low = Infinity;
+    for (const [n, r] of Object.entries(ENDS)) {
+      if (n === 'head') { const top = new THREE.Vector3(0, r, 0).applyQuaternion(W.head).add(P.head); low = Math.min(low, top.y - 0.05, P.head.y - 0.1); }
+      else low = Math.min(low, P[n].y - r);
+    }
+    return low;
   };
+  const mx = hipOff.reduce((a, h) => a + h[0], 0) / hipOff.length, mz = hipOff.reduce((a, h) => a + h[2], 0) / hipOff.length, R = 0.3;
   let lift = 0;
-  frames.forEach((f, fi) => { const h = hipOff[fi], low = Math.min(footY(f, h, 'L'), footY(f, h, 'R')); const dy = SP.footL.y - low; h[1] = Math.round((h[1] + dy) * 1e4) / 1e4; lift = Math.max(lift, Math.abs(dy)); });
-  console.log(`feet planted (largest hip correction ${lift.toFixed(3)})`);
+  frames.forEach((f, fi) => {
+    const h = hipOff[fi]; h[0] -= mx; h[2] -= mz; const r = Math.hypot(h[0], h[2]); if (r > R) { h[0] *= R / r; h[2] *= R / r; }
+    const dy = SP.footL.y - lowest(f, h); h[1] += dy; lift = Math.max(lift, Math.abs(dy));
+    for (let k = 0; k < 3; k++) h[k] = Math.round(h[k] * 1e4) / 1e4;
+  });
+  console.log(`on the ground (largest hip correction ${lift.toFixed(3)})`);
 }
 for (const f of frames) for (let i = 0; i < f.length; i++) f[i] = Math.round(f[i] * 1e4) / 1e4;
 const dir = path.join('src', 'hunt', 'char', 'dances');

@@ -116,13 +116,14 @@ export function createAnimator(root: THREE.Object3D) {
     // its time, and how far the change has blended over (0..1)
     dance: 0, danceS: 0, danceT: 0, prevT: 0, xf: 1,
   };
-  let danceClip: DanceClip | null = null, prevClip: DanceClip | null = null;
+  let danceClip: DanceClip | null = null, prevClip: DanceClip | null = null, danceTempo = 1;
   const dq = Q(), dq2 = Q(), XF_SEC = 0.3;
   const curQ: THREE.Quaternion[] = [], prvQ: THREE.Quaternion[] = [], curH = V(), prvH = V();
   /** a clip's pose at time t: bone rotations into out (by its bone order), the hips' offset into hip. Played so one loop
-   *  takes a whole number of seconds: the dance song is 120 BPM, so every loop starts on a downbeat */
+   *  takes a whole number of beats (0.5 s at 120 BPM), times danceTempo (the song's BPM / 120), so the steps land on the
+   *  song's beat */
   function sample(c: DanceClip, t: number, out: THREE.Quaternion[], hip: THREE.Vector3) {
-    const n = c.frames.length, f = (t * c.fps * (c.dur / Math.max(1, Math.round(c.dur)))) % n, i = Math.floor(f), j = (i + 1) % n, k = f - i;
+    const n = c.frames.length, f = (t * c.fps * danceTempo * (c.dur / (Math.max(1, Math.round(c.dur / 0.5)) * 0.5))) % n, i = Math.floor(f), j = (i + 1) % n, k = f - i;
     const A = c.frames[i], Bf = c.frames[j];
     c.bones.forEach((_, bi) => {
       const o = bi * 4; out[bi] ??= Q();
@@ -595,6 +596,8 @@ export function createAnimator(root: THREE.Object3D) {
       }
       danceClip = c; st.dance = 1;
     },
+    /** how fast the dances play: the song's BPM / 120 (1 = 120 BPM) */
+    setDanceTempo(k: number) { danceTempo = k; },
     get dancing() { return st.dance > 0; },
     /** re-read the TUNE throw targets after editing them */
     retune() { buildThrowPoses(); },

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Too Many Santas — 춤 노래 후보</title>
+<style>
+  body { font-family: system-ui, "Malgun Gothic", sans-serif; background: #1c2333; color: #eef; max-width: 760px; margin: 32px auto; padding: 0 16px; }
+  h1 { font-size: 22px; } p.note { color: #9ab; font-size: 14px; line-height: 1.6; }
+  .card { background: #273047; border-radius: 10px; padding: 14px 16px; margin: 14px 0; }
+  .card h2 { margin: 0 0 4px; font-size: 17px; } .card .meta { color: #9ab; font-size: 13px; margin-bottom: 8px; }
+  audio { width: 100%; }
+</style>
+</head>
+<body>
+<h1>춤 노래 후보 (Verse8 MCP로 생성, 각 30초)</h1>
+<p class="note">전부 게임에 들어가 있습니다(춤출 때마다 무작위). 별로인 곡은 번호로 알려주세요. 고른 곡에서 2마디를 잘라 반복시키고, 춤 속도는 곡의 BPM에 맞춥니다.<br>
+BPM은 자동으로 잰 값이라 대략적입니다.</p>
+<div id="list"></div>
+<script>
+const SONGS = [
+  [0, '1. 펑키 그루브 (지금 게임에 들어간 곡)', '약 120 BPM · 킥, 징글벨, 슬랩 베이스, 브라스'],
+  [1, '2. 칩튠 + 빅밴드 부기', '약 120 BPM · 처음 만들 때 같이 만든 후보'],
+  [2, '3. 8비트 칩튠', '약 120 BPM · 사각파 베이스, 아르페지오, 징글벨'],
+  [3, '4. 70년대 디스코', '약 120 BPM · 포 온 더 플로어, 와와 기타, 스트링'],
+  [4, '5. 일렉트로 스윙', '약 120 BPM · 전자 킥, 업라이트 베이스, 빅밴드 브라스'],
+  [5, '6. 올드스쿨 힙합 브레이크비트 (비보이)', '약 80 BPM (느린 쪽) · 붐뱁 드럼, 스크래치'],
+  [6, '7. 펑키 브레이크비트 (비보이, 다시 만든 것)', '약 80 BPM으로 잡힘 · 스크래치, 브라스'],
+  [7, '8. 스카 폴카', '약 172 BPM (빠름) · 다른 모델(CassetteAI)로 나옴'],
+  [8, '9. 스카 (다시 만든 것)', '약 80 BPM으로 잡힘 · 오프비트 기타, 트럼펫'],
+];
+const list = document.getElementById('list');
+for (const [id, name, meta] of SONGS) {
+  const c = document.createElement('div'); c.className = 'card';
+  c.innerHTML = `<h2>${name}</h2><div class="meta">${meta}</div><audio controls preload="none" src="../public/sfx/hunt/raw/dance-song-${id}.ogg"></audio>`;
+  list.append(c);
+}
+// one at a time
+document.addEventListener('play', (e) => { for (const a of document.querySelectorAll('audio')) if (a !== e.target) a.pause(); }, true);
+</script>
+</body>
+</html>
