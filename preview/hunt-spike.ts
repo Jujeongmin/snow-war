@@ -18,6 +18,7 @@ import { FREEZE_COOLDOWN, FREEZE_GRACE, FREEZE_MAX, FREEZE_MIN, FREEZE_RADIUS, F
 import { jailSpot } from '../src/hunt/jail.ts';
 import { joinHunt, type HuntNet, type Join, type MyRole, type Roles } from '../src/hunt/net.ts';
 import { SANTA_GO_SEC, KID_GO_SEC } from '../src/hunt/rules.ts';
+import { DANCES, URGE_FILL_SEC, URGE_FILL_VAR, DANCE_SEC, FORCED_SEC, DANCE_LOUD, FORCED_LOUD, KID_SEES_DANCE, DANCE_SUSPICION, pickDance, airBits, airOf, danceOf } from '../src/hunt/dance.ts';
 import { joinHub, addWin, topWins, renameOnBoard, loadProfile, saveProfile, type Hub, type HubState } from '../src/hunt/hub.ts';
 import { T as W, loudWord, applyLang, FONT, LANG, setLang, type Lang } from '../src/hunt/i18n.ts';
 import { placeSleigh, placeReindeer, stepDeer, type Deer } from '../src/hunt/mission-props.ts';
@@ -318,14 +319,14 @@ let townBus: GainNode;
  *  fails to load) the synth below plays instead */
 const KINDS = ['list', 'wrap', 'stocking', 'chimney', 'sleigh', 'reindeer', 'tree'] as const;
 /** every sound in the game is a VARCO clip (V8 sfx_generate, cut by tools/sfx-trim.py): no synth */
-const CUES = ['snow-1', 'snow-2', 'snow-3', 'snow-4', 'kstep', 'throw', 'grumble', 'caught', 'star', 'last', 'scrub-chimney', 'cap-chimney', 'brush-reindeer', 'hay-reindeer', 'tick-sleigh', 'seat-star', 'plug-star'];
+const CUES = ['snow-1', 'snow-2', 'snow-3', 'snow-4', 'kstep', 'throw', 'grumble', 'caught', 'star', 'last', 'scrub-chimney', 'cap-chimney', 'brush-reindeer', 'hay-reindeer', 'tick-sleigh', 'seat-star', 'plug-star', 'dance', 'dance-big'];
 const SAMPLES = ['whistle', 'whistle-end', 'crunch', 'bells-far', 'bells-near', ...CUES, ...KINDS.flatMap((k) => [`${k}-work`, `${k}-slip`])];
 /** a santa's step is a boot in the snow: one of four crunches, never the same one twice running */
 let lastSnow = 0;
 const snowStep = () => { let n = 1 + Math.floor(Math.random() * 3); if (n >= lastSnow) n++; lastSnow = n; return 'snow-' + n; };
 const sampleOf = (kind: string) => kind === 'step' ? snowStep() : kind.startsWith('slip-') ? kind.slice(5) + '-slip' : (KINDS as readonly string[]).includes(kind) ? kind + '-work' : kind;
 /** the files are all cut to the same peak: a work sound sits well under a slip */
-const GAIN: Record<string, number> = { 'snow-1': 0.4, 'snow-2': 0.4, 'snow-3': 0.46, 'snow-4': 0.42, kstep: 0.3, throw: 0.6, grumble: 0.8, 'scrub-chimney': 0.5, 'brush-reindeer': 0.6, 'hay-reindeer': 0.6, 'tick-sleigh': 0.5, 'seat-star': 0.7, 'plug-star': 0.6 };
+const GAIN: Record<string, number> = { 'snow-1': 0.4, 'snow-2': 0.4, 'snow-3': 0.46, 'snow-4': 0.42, kstep: 0.3, throw: 0.6, grumble: 0.8, 'scrub-chimney': 0.5, 'brush-reindeer': 0.6, 'hay-reindeer': 0.6, 'tick-sleigh': 0.5, 'seat-star': 0.7, 'plug-star': 0.6, dance: 0.7, 'dance-big': 0.9 };
 const sampleGain = (name: string) => GAIN[name] ?? (name.endsWith('-work') ? 0.45 : 1);
 const sampleBuf: Record<string, AudioBuffer> = {};
 /** made and woken on any gesture (iOS: touchend and click count, touchstart may not; after a call or alarm the
@@ -448,6 +449,10 @@ interface Kid { i: number; x: number; y: number; z: number; yaw: number; mesh: T
   /** a person plays this kid (no AI); mine: me; t: its pose from the network */
   human: boolean; mine: boolean; t: Pose | null }
 const kids: Kid[] = [];
+/** kids are quicker than santas: an AI kid strolls at KID_WALK and chases at KID_CHASE (a santa walks 4.4, runs 6.6);
+ *  a person playing a kid walks and runs faster than a santa too */
+const KID_WALK = 3.4, KID_CHASE = 5.2;
+const SANTA_RUN = { walk: 4.4, sprint: 6.6 }, KID_RUN = { walk: 5.2, sprint: 8.2 };
 let TH = 2.2;
 const KNOB = { hear: 1, err: 1 };
 /** a snowball flying straight: where it is, its velocity, how much further it may go */
@@ -466,6 +471,9 @@ const freezes: Freeze[] = [];
 const inFreeze = (b: { x: number; z: number }, f: Freeze) => Math.hypot(b.x - f.x, b.z - f.z) <= FREEZE_RADIUS;
 /** is this point inside any freeze going on now (two overlapping freezes hold until the later release) */
 const frozen = (b: { x: number; z: number }) => freezes.some((f) => inFreeze(b, f));
+/** a bot hears the whistle and stops a moment later, like a person would (0.35 to 0.65 s, its own each) */
+const botReact = (b: Body) => 0.35 + ((Math.sin(b.slot * 91.7 + 13.1) * 43758.5453) % 1 + 1) % 1 * 0.3;
+const botFrozen = (b: Body) => freezes.some((f) => inFreeze(b, f) && T >= f.t + botReact(b));
 /** the freeze I am in, if any */
 const myFreeze = () => { const me = bodies[realSlot]; return me && !me.jailed ? freezes.find((f) => inFreeze(me, f)) : undefined; };
 function startFreeze(k: Kid) {
@@ -481,6 +489,29 @@ function watchMe(trying: boolean) {
   if (!trying || T - myTold < FREEZE_TELL_GAP) return;
   const me = bodies[realSlot]; if (!me || me.jailed) return;
   if (freezes.some((f) => inFreeze(me, f) && T >= f.t + FREEZE_GRACE)) { myTold = T; mySound('freezeMove', 0.8, 'crunch'); }
+}
+// ------------------------------------------------------------------ the urge to dance (src/hunt/dance.ts)
+let urge = 0, urgeRate = 100 / URGE_FILL_SEC, lastClip = -1, forcedAt = -99, danced = false;
+let myDance: { t: number; dur: number; clip: number; forced: boolean; from: number } | null = null;
+/** my santa dances: one I let out (G / the button) or one I could not hold in (a full gauge: longer, and loud) */
+function startDance(forced: boolean) {
+  const me = bodies[realSlot];
+  if (!me || me.jailed || myDance || outcome || phase !== 'play' || myRole !== 'santa' || T < SANTA_GO_SEC || !DANCES.length) return;
+  if (mg.isOpen) { if (!forced) return; mg.close(); }
+  const clip = pickDance(lastClip); lastClip = clip;
+  myDance = { t: 0, dur: forced ? FORCED_SEC : DANCE_SEC, clip, forced, from: urge }; if (!forced) danced = true;
+  if (forced) forcedAt = T;
+  mySound('dance', forced ? FORCED_LOUD : DANCE_LOUD, forced ? 'dance-big' : 'dance');
+}
+/** the gauge fills through the round; a dance empties it as it goes */
+function urgeStep(dt: number) {
+  const me = bodies[realSlot];
+  if (!me || myRole !== 'santa' || outcome || phase !== 'play') { myDance = null; return; }
+  if (me.jailed) { myDance = null; return; }
+  if (myDance) {
+    myDance.t += dt; urge = myDance.from * Math.max(0, 1 - myDance.t / myDance.dur);
+    if (myDance.t >= myDance.dur) { myDance = null; urge = 0; }
+  } else if (T >= SANTA_GO_SEC) { urge = Math.min(100, urge + urgeRate * dt); if (urge >= 100) startDance(true); }
 }
 function stepFreezes() {
   for (let n = freezes.length - 1; n >= 0; n--) {
@@ -508,6 +539,7 @@ function reset() {
   for (const k of kids) { scene.remove(k.mesh); scene.remove(k.ring); k.ring.geometry.dispose(); (k.ring.material as THREE.Material).dispose(); if (k.bubble) scene.remove(k.bubble); } // rings are made per round
   for (const b of balls) scene.remove(b.m);
   bodies.length = 0; kids.length = 0; balls.length = 0; events.length = 0; freezes.length = 0; myTold = -99; freezeScreen();
+  urge = 0; myDance = null; forcedAt = -99; urgeRate = 100 / (URGE_FILL_SEC + (rand() * 2 - 1) * URGE_FILL_VAR);
   bgmLevel(BGM_VOL); T = 0; meter = 0; doneTotal = 0; lastGiven = false; lastShown = false; alertKey = ''; rankSent = false; bgm.playbackRate = 1; tree.starLit = false; treeShow(); outcome = ''; mg.clear(); for (const s of spots) s.cool = 0;
   netEv.length = 0; wasJailed = false; rescueT = 0; lastSnapAt = performance.now(); claiming = false;
   if (myRole === 'santa') dealTasks(); else { tasks = []; taskDone.clear(); kidPanel = ''; }
@@ -578,7 +610,7 @@ function lookAbout(b: Body, dt: number) {
 function stepBot(b: Body, dt: number) {
   // a hop: up and down again, a thump on landing (heard like the player's; silent in a freeze, which it lands into)
   if (b.hop > 0 || b.vy > 0) { b.vy -= 12 * dt; b.hop += b.vy * dt; if (b.hop <= 0) { b.hop = 0; b.vy = 0; if (!frozen(b)) emit('step', b, 0.3); } }
-  if (frozen(b)) { b.speed = 0; b.sprint = 0; return; } // stop dead: no steps, the faked mission waits
+  if (botFrozen(b)) { b.speed = 0; b.sprint = 0; return; } // stop: no steps, the faked mission waits
   if (b.fake) { // a mission faked step by step at a person's pace, slipping now and then like one
     const f = b.fake; b.speed = 0; f.beat -= dt;
     if (f.beat <= 0) {
@@ -644,7 +676,10 @@ function stepKid(k: Kid, dt: number) {
   if (freezes.some((f) => f.by === k)) { k.spd = 0; return; } // whistling: stand and listen
   // eyes: running Santas and Santas up on roofs stand out
   for (const b of bodies) {
-    const d = Math.hypot(b.x - k.x, b.z - k.z); if (d > 16 || b.jailed) continue;
+    const d = Math.hypot(b.x - k.x, b.z - k.z); if (b.jailed) continue;
+    // a dancing santa is a real one (bots never dance)
+    if (danceOf(b.air) >= 0 && d < KID_SEES_DANCE && los(k.x, k.z, b.x, b.z)) k.susp.set(b.slot, (k.susp.get(b.slot) ?? 0) + DANCE_SUSPICION * dt);
+    if (d > 16) continue;
     let s = 0; if (b.speed > 5.5) s += 0.8; if (b.y + b.hop > 1.0) s += 1.2;
     if (s && los(k.x, k.z, b.x, b.z)) k.susp.set(b.slot, (k.susp.get(b.slot) ?? 0) + s * dt);
   }
@@ -666,7 +701,7 @@ function stepKid(k: Kid, dt: number) {
       if (leg) k.path = leg; else { const p = roadPoint(); k.path = route(k.x, k.z, p.x, p.z, [0, 0]); }
     }
   }
-  k.spd = walkTo(k, k.target >= 0 ? 3.6 : 3.0, dt);
+  k.spd = walkTo(k, k.target >= 0 ? KID_CHASE : KID_WALK, dt);
 }
 
 /** an AI kid's throw: at where the santa will be in half a second (stopping or turning dodges it) */
@@ -815,7 +850,7 @@ function follow(o: { x: number; y: number; z: number; yaw: number; t: Pose | nul
 }
 function sendSnap() {
   const b: number[] = [], k: number[] = [];
-  for (const o of bodies) b.push(r2(o.x), r2(o.y + o.hop), r2(o.z), r2(o.yaw), r2(o.speed), o.hop > 0 || o.air ? 1 : 0);
+  for (const o of bodies) b.push(r2(o.x), r2(o.y + o.hop), r2(o.z), r2(o.yaw), r2(o.speed), airBits(o.hop > 0 || airOf(o.air), danceOf(o.air)));
   for (const o of kids) k.push(r2(o.x), r2(o.y), r2(o.z), r2(o.yaw), r2(o.spd), r2(Math.max(0, o.stun)), o.balls, r2(Math.max(0, o.freezeCd)), r2(Math.max(0, o.cd)), o.out ? 1 : 0);
   net!.send('snap', { T: r2(T), m: meter, o: outcome, b, k, f: freezes.map((f) => [r2(f.x), r2(f.z), r2(f.t), r2(f.end), f.by.i]), j: bodies.filter((o) => o.jailed).map((o) => o.slot), e: netEv.splice(0),
     r: outcome || kids.some((o) => o.out && o.human) ? bodies.filter((o) => o.real).map((o) => o.slot) : undefined });
@@ -865,6 +900,7 @@ function alerts() {
   if (play_ && !lastShown && kids.length > 1 && inK.length === 1) { lastShown = true; lastAt = T; play('last', cam.position.x, cam.position.y, cam.position.z, 1, true); }
   let key = '', big = '', small = '', icon = '';
   if (!play_) key = '';
+  else if (myRole === 'santa' && T - forcedAt < 2.6) { key = 'dance'; icon = 'role-santa'; big = W.dance.forced; small = ''; }
   else if (lastShown && T - lastAt < 4) { key = 'last'; icon = kid ? 't-snowball' : 'role-kid'; big = W.alert.last; small = kid && inK[0] === kids[myKid] ? W.alert.lastMe : W.alert.lastOther; }
   if (key !== alertKey) {
     alertKey = key; alertEl.classList.toggle('show', !!key);
@@ -931,6 +967,7 @@ input.button($('tJump'), 'jump', 'jumpHeld');
   b.addEventListener('touchstart', on, { passive: false }); b.addEventListener('touchend', off); b.addEventListener('touchcancel', off);
   const w = $('tWhistle'), won = (e: TouchEvent) => { e.preventDefault(); w.classList.add('on'); kidWhistle(); }, woff = (e: TouchEvent) => { e.preventDefault(); w.classList.remove('on'); };
   w.addEventListener('touchstart', won, { passive: false }); w.addEventListener('touchend', woff); w.addEventListener('touchcancel', woff);
+  input.button($('tDance'), 'dance');
 }
 addEventListener('keydown', (e) => {
   if (setEl.classList.contains('show')) return; // the settings card owns the keys (Escape closes it)
@@ -944,7 +981,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && !e.repeat && !outcome && myRole === 'santa') openMission();
   if ((e.code === 'KeyF') && !e.repeat) kidThrow();
   if (e.code === 'KeyQ' && !e.repeat) kidWhistle();
-  if (e.code === 'KeyG' && !net) dbg = !dbg;
+  if (e.code === 'Backquote' && !net) dbg = !dbg;
   if (e.code === 'BracketLeft') TH = Math.max(0.5, TH - 0.2);
   if (e.code === 'BracketRight') TH += 0.2;
   if (e.code === 'KeyR' && (!net || outcome)) again();
@@ -1025,6 +1062,7 @@ const TIPS: Tip[] = [
     text: () => W.tip.loud },
   { id: 'kid', icon: 'role-kid', show: () => kidNear, sec: 6, done: () => false,
     text: () => W.tip.kid },
+  { id: 'dance', icon: 'role-santa', show: () => urge > 30, sec: 9, done: () => danced, text: () => W.dance.tip },
   { id: 'run', show: () => T > 40, sec: 7, done: () => false,
     text: () => W.tip.run(input.touch, KEY) },
   { id: 'jump', icon: 'm-chimney', show: () => !!roofSpot, sec: 7, done: () => false,
@@ -1103,6 +1141,15 @@ function centreInk(el: HTMLElement) {
 }
 const hudEl = $('hud'), clockEl = hudEl.querySelector('.clock') as HTMLElement, clockTxt = clockEl.firstElementChild as HTMLElement;
 const fillEl = hudEl.querySelector('.meter i') as HTMLElement, meterTxt = hudEl.querySelector('.meter span') as HTMLElement;
+const urgeEl = hudEl.querySelector('.urge') as HTMLElement, urgeFill = urgeEl.querySelector('i') as HTMLElement, urgeTxt = urgeEl.querySelector('span') as HTMLElement;
+let urgeKey = '';
+/** the dance gauge under the meter (santas only) */
+function urgeShow() {
+  if (myRole !== 'santa') return;
+  const u = Math.round(urge), key = `${LANG}|${u}|${input.touch}|${!!myDance}`; if (key === urgeKey) return; urgeKey = key;
+  urgeFill.style.width = `${u}%`; urgeEl.classList.toggle('hot', u >= 75 && !myDance);
+  urgeTxt.innerHTML = `${W.dance.bar} ${u}%${input.touch ? '' : ' <kbd>G</kbd>'}`;
+}
 let hudSec = -1, hudMeter = -1;
 // the face arrives after the first draw (and the phone layout changes the size): measure again then
 const reInk = () => { hudSec = hudMeter = -1; if (endEl.classList.contains('show')) centreInk(endEl.querySelector('.banner span') as HTMLElement); };
@@ -1149,7 +1196,7 @@ function countShow() {
   countSanta.innerHTML = W.count.santa(total - caught, caught).replace(/(\d+)/, '<b>$1</b>'); countKid.innerHTML = W.count.kid(kidsIn).replace(/(\d+)/, '<b>$1</b>');
 }
 function hudShow(left: number) {
-  countShow();
+  countShow(); urgeShow();
   const sec = Math.min(300, Math.ceil(left)); // T starts a hair below 0 while the round settles
   if (sec !== hudSec) { hudSec = sec; clockTxt.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; centreInk(clockTxt); clockEl.classList.toggle('low', sec <= 30 && sec > 0); }
   if (myRole === 'kid') { const k = kids[myKid]; if (k) {
@@ -1425,7 +1472,8 @@ function showRole() {
 function begin() {
   phase = 'play'; document.body.classList.remove('menu', 'lobby'); document.body.classList.toggle('kid', myRole === 'kid');
   startEl.classList.remove('show'); lobbyEl.classList.remove('show');
-  $('tAct').textContent = myRole === 'kid' ? W.kid.throw : W.btn.act; $('tWhistle').textContent = W.kid.whistle;
+  $('tAct').textContent = myRole === 'kid' ? W.kid.throw : W.btn.act; $('tWhistle').textContent = W.kid.whistle; $('tDance').textContent = W.dance.btn;
+  const run = myRole === 'kid' ? KID_RUN : SANTA_RUN; player.walkV = run.walk; player.sprintV = run.sprint;
   coachHtml = ''; tipOn = null; reset();
 }
 function setStartBusy(on: boolean) { startBusy = on; for (const b of startEl.querySelectorAll('button')) (b as HTMLButtonElement).disabled = on || !loaded; }
@@ -1669,7 +1717,7 @@ function relabel() {
 relabel();
 (window as any).__h = { get tasks() { return tasks; }, JAIL, myStepLog, openMission, kidThrow, kidWhistle, cam, aimPoint, santaLift, bodies, kids, spots, player, freeLeg, blocked, floorAt: (x: number, z: number, y: number) => floorAt(town, x, z, y), keys, renderer, tree, mg, freezes, startFreeze, sfxCount, input, get audio() { return { state: ac?.state, loaded: Object.keys(sampleBuf).sort(), bgm: { playing: !bgm.paused, at: bgm.currentTime, town: townBus?.gain.value, level: bgmGain?.gain.value }, hearths, bellsAt, t: ac?.currentTime }; }, finish: (o: typeof outcome) => { outcome = o; showEnd(); mg.close(); }, get meter() { return meter; }, set meter(v: number) { meter = v; }, get T() { return T; }, treeSpot, hubWave, showRank,
   hubPing: () => { const me = bodies[realSlot]; if (me) hub?.send({ s: [r2(me.x), r2(me.y), r2(me.z), r2(me.yaw), 0, 0], n: myName, w: myWaves }); }, // a background tab draws no frames: tests send by hand
-  startSolo, startOnline, hostAct,
+  startSolo, startOnline, hostAct, startDance, get urge() { return urge; }, set urge(v: number) { urge = v; }, get myDance() { return myDance; },
   /** dev only: a round alone as kid 0 (one real santa among the bots, played by nobody), to try the throwing */
   startSoloKid: import.meta.env.DEV ? () => { leaveNet(); myRole = 'kid'; nBodies = BOTS + 1; nKids = 3; mates = []; myKid = 0; begin(); const k = kids[0]; realSlot = -1; player.place(k.x, k.z, 0); showRole(); } : undefined, get net() { return { on: !!net, account: net?.account, isHost, phase, myRole, realSlot, myKid, nBodies, nKids, aimSlot, accOfSlot: [...accOfSlot], accOfKid: [...accOfKid], outcome, lobbyNames }; } };
 let last = performance.now(); let fps = 60;
@@ -1710,14 +1758,16 @@ function frame(now: number) {
     // my santa caught (or freed): into the jail (out of it)
     if (me && me.jailed !== wasJailed) { wasJailed = me.jailed; if (me.jailed) { mg.close(); player.place(me.x, me.z, player.yaw); } else player.place(JAIL.x + 2.6, JAIL.z + 1.5, player.yaw); }
     const held = T < (myRole === 'kid' ? KID_GO_SEC : SANTA_GO_SEC); // the start: the role card, then the kids' head start for the santas
-    const open = mg.isOpen, lock = held || open || !!me?.jailed || !!(myK && (myK.stun > 0 || myK.out)); // the start, the mission window, the jail or a daze holds me in place
+    if (pr.has('dance')) startDance(false);
+    const open = mg.isOpen, lock = held || open || !!me?.jailed || !!myDance || !!(myK && (myK.stun > 0 || myK.out)); // the start, the mission window, the jail or a daze holds me in place
     if (!lock && Math.abs(input.mx) + Math.abs(input.my) > 0) moved += dt;
     player.step(dt, lock ? 0 : input.mx, lock ? 0 : input.my, input.yaw, !lock && input.sprint, !lock && pr.has('jump')); fence();
     if (me) {
       if (me.jailed) player.place(me.x, me.z, player.yaw);
-      me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw; me.air = player.ground ? 0 : 1;
+      urgeStep(dt);
+      me.speed = Math.hypot(me.x - player.x, me.z - player.z) / dt; me.x = player.x; me.y = player.y; me.z = player.z; me.yaw = player.yaw; me.air = airBits(!player.ground, myDance ? myDance.clip : -1);
       const loud = landed(me) || mySteps(dt, me); if (loud) mySound('step', loud);
-      watchMe(!open && (Math.abs(input.mx) + Math.abs(input.my) > 0 || pr.has('jump')));
+      watchMe(!!myDance || (!open && (Math.abs(input.mx) + Math.abs(input.my) > 0 || pr.has('jump')))); // a dance in a freeze is moving
     } else if (myK) {
       myK.spd = Math.hypot(myK.x - player.x, myK.z - player.z) / dt; myK.x = player.x; myK.y = player.y; myK.z = player.z; myK.yaw = player.yaw;
       // my own kid's boots in the snow, heard only here (the kids' steps the santas hear are the AI's and the host's)
@@ -1757,8 +1807,10 @@ function frame(now: number) {
     if (b.mark) b.mark.position.set(b.x, b.y + b.hop + 2.3, b.z);
     const d = cam.position.distanceTo(b.mesh.position);
     if (b.mine) { b.anim.setSpeed(player.ground ? Math.hypot(player.vx, player.vz) / SCALE * 0.42 : 0); b.anim.setAir(!player.ground && !player.mantle, player.vy); b.anim.setSlide(player.sliding); b.anim.setClimb(player.mantle ? Math.min(1, player.mantle.t / 0.65) : null); }
-    const hold = !b.mine && frozen(b) && b.speed < 0.3; // a frozen santa standing still holds its pose: the animation stops too
-    if (!b.mine && !hold) { const air = b.hop > 0 || (b.remote && b.air > 0); b.anim.setSpeed(air ? 0 : b.speed / SCALE * 0.42); b.anim.setAir(air, b.remote ? 1 : b.vy); }
+    const dc = danceOf(b.air);
+    b.anim.setDance(dc >= 0 && DANCES.length ? DANCES[dc % DANCES.length] : null);
+    const hold = !b.mine && dc < 0 && frozen(b) && b.speed < 0.3; // a frozen santa standing still holds its pose: the animation stops too
+    if (!b.mine && !hold) { const air = b.hop > 0 || (b.remote && airOf(b.air)); b.anim.setSpeed(air || dc >= 0 ? 0 : b.speed / SCALE * 0.42); b.anim.setAir(air, b.remote ? 1 : b.vy); }
     // fur: full on my own santa (always close to the camera), lighter on the others and off once they are far
     if (!hold) b.anim.update(dt);
     furLod(b.body, b.mine ? d : Math.max(d, 4.5), !b.mine || input.touch || MOBILE);

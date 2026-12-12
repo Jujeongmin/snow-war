@@ -27,6 +27,8 @@ export class Player {
   events: Ev[] = [];
   /** catch ledges and pull up (off where climbing would give a player away), and the take-off speed of a jump */
   climb = true; jumpV = P.jump;
+  /** walking and sprinting speed (the hunt makes kids quicker than santas) */
+  walkV = P.walk; sprintV = P.sprint;
   private t: Town;
   constructor(t: Town) { this.t = t; }
 
@@ -66,7 +68,7 @@ export class Player {
     const [gx, gz] = this.ground ? slopeAt(this.surf, this.x, this.z) : [0, 0];
     const steep = Math.hypot(gx, gz);
     const slippery = steep > P.slip;
-    let speed = sprint ? P.sprint : P.walk;
+    let speed = sprint ? this.sprintV : this.walkV;
     if (slippery) {
       // uphill is hard work, downhill runs away with you
       const along = (dx * gx + dz * gz) / Math.max(steep, 1e-6); // +1 = downhill

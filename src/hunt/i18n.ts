@@ -83,6 +83,8 @@ interface Words {
   count: { santa: (n: number, caught: number) => string; kid: (n: number) => string };
   /** the kid's skill bar: names, what each does, and the states (out of snowballs, dazed) */
   sk: { throw: string; throwDesc: string; whistle: string; whistleDesc: string; refill: string; stun: (s: number) => string };
+  /** the santa's urge to dance: the button, the gauge's label, the hint by it, the line when it can't be held in */
+  dance: { btn: string; bar: string; hint: (touch: boolean, key: K) => string; forced: string; tip: string };
   /** the mouse lock hint (desktop): K is a key cap */
   lockOn: (k: K) => string; lockOff: (k: K) => string;
 }
@@ -93,6 +95,7 @@ const ko: Words = {
   loud: ['작음', '중간', '큼'],
   hud: (m, s, g) => `남은 시간 ${m}:${s}\n선물 게이지 ${g}/100`,
   btn: { jump: '점프', act: '임무', again: '다시' },
+  dance: { btn: '춤', bar: '춤 참기', hint: (t, k) => t ? '꼬마가 안 볼 때 <b>춤</b>' : `꼬마가 안 볼 때 ${k('G')} 춤`, forced: '못 참겠다! 춤이 터졌어요', tip: '<b>춤 게이지</b>가 차면 저절로 춤이 터져요. 꼬마가 안 볼 때 몰래 춰서 비워요.' },
   whistleSay: '얼음!', missed: '빗나갔다!', found: '찾았다!', wasBot: '앗, 봇이었네…',
   alert: { last: '마지막 꼬마!', lastMe: '눈덩이 +1개. 혼자 남았어요', lastOther: '꼬마가 한 명 남았어요' },
   doing: (n, l) => `<b>${n}</b> 하는 중… 소리 ${l}`,
@@ -118,8 +121,8 @@ const ko: Words = {
   set: { title: '설정', lang: '언어', music: '음악', sfx: '효과음', done: '확인', open: '설정 열기', sens: '마우스 감도', keys: '조작법', quit: '로비로 나가기' },
   keys: { title: '조작법',
     pc: [['W A S D', '걷기'], ['Shift', '달리기'], ['Space', '점프'], ['마우스', '둘러보기 (드래그, 또는 Tab으로 잠그고)'], ['Tab', '마우스 잠그기 / 풀기'], ['Enter', '채팅'], ['F', '로비에서 손 흔들기'],
-      ['E', '산타: 가까운 선물 일 하기'], ['클릭 / F', '꼬마: 조준점으로 눈덩이 던지기'], ['Q', '꼬마: 호루라기 (모두 얼음)'], ['R', '끝난 뒤 다시 하기'], ['Esc', '창 닫기']],
-    touch: [['왼쪽 끌기', '걷기 (끝까지 밀면 달리기)'], ['오른쪽 끌기', '둘러보기'], ['점프', '점프'], ['손 흔들기', '로비에서 인사'], ['큰 버튼', '산타: 선물 일 / 꼬마: 눈덩이'], ['호루라기', '꼬마: 모두 얼음'], ['채팅', '채팅 열기']] },
+      ['E', '산타: 가까운 선물 일 하기'], ['G', '산타: 몰래 춤추기 (춤 게이지 비우기)'], ['클릭 / F', '꼬마: 조준점으로 눈덩이 던지기'], ['Q', '꼬마: 호루라기 (모두 얼음)'], ['R', '끝난 뒤 다시 하기'], ['Esc', '창 닫기']],
+    touch: [['왼쪽 끌기', '걷기 (끝까지 밀면 달리기)'], ['오른쪽 끌기', '둘러보기'], ['점프', '점프'], ['손 흔들기', '로비에서 인사'], ['큰 버튼', '산타: 선물 일 / 꼬마: 눈덩이'], ['춤', '산타: 몰래 춤추기'], ['호루라기', '꼬마: 모두 얼음'], ['채팅', '채팅 열기']] },
   menu: { play: '시작하기', playSub: '마을을 돌아다니며 같이 할 사람을 기다려요', friend: '친구랑 하기', friendSub: '방 코드로 친구와 같이 해요', make: '방 만들기', join: '들어가기', codeHint: '코드 4자리', back: '뒤로', noRoom: '그 코드의 방을 찾을 수 없어요.', offline: '지금은 연결할 수 없어요. 잠시 뒤에 다시 해 주세요.' },
   lobby: { title: '같이 할 사람 찾는 중', count: (n) => `${n}명`, sec: (s) => `${s}초`, leave: '나가기', now: '지금 시작', alone: '아무도 안 오면 혼자 시작해요', friendTitle: '친구 방', code: (c) => `코드 ${c}`, tell: '친구에게 코드를 알려 주세요', waitHost: '방장이 시작하면 시작해요', start: '시작' },
   chat: { ph: '할 말을 쓰세요', btn: '채팅', send: '보내기', out: '탈락' },
@@ -144,6 +147,7 @@ const en: Words = {
   loud: ['quiet', 'medium', 'loud'],
   hud: (m, s, g) => `Time left ${m}:${s}\nGift meter ${g}/100`,
   btn: { jump: 'Jump', act: 'Do it', again: 'Again' },
+  dance: { btn: 'Dance', bar: 'Dance urge', hint: (t, k) => t ? '<b>Dance</b> when no kid is looking' : `${k('G')} dance when no kid is looking`, forced: "Can't hold it! You burst into a dance", tip: 'When the <b>dance gauge</b> fills you dance on the spot. Sneak a dance when no kid is looking to empty it.' },
   whistleSay: 'Freeze!', missed: 'Missed!', found: 'Got you!', wasBot: 'Oops, just a bot…',
   alert: { last: 'Last kid!', lastMe: '+1 snowball. You are the last one', lastOther: 'One kid left' },
   doing: (n, l) => `<b>${n}</b>… sound: ${l}`,
@@ -169,8 +173,8 @@ const en: Words = {
   set: { title: 'Settings', lang: 'Language', music: 'Music', sfx: 'Sound effects', done: 'Done', open: 'Open settings', sens: 'Mouse sensitivity', keys: 'Controls', quit: 'Leave to the lobby' },
   keys: { title: 'Controls',
     pc: [['W A S D', 'Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ['Mouse', 'Look around (drag, or lock it with Tab)'], ['Tab', 'Lock / free the mouse'], ['Enter', 'Chat'], ['F', 'Wave in the lobby'],
-      ['E', 'Santa: do the nearby present job'], ['Click / F', 'Kid: throw a snowball at the crosshair'], ['Q', 'Kid: whistle (everyone freezes)'], ['R', 'Play again after a round'], ['Esc', 'Close a window']],
-    touch: [['Drag left', 'Walk (push all the way to run)'], ['Drag right', 'Look around'], ['Jump', 'Jump'], ['Wave', 'Say hi in the lobby'], ['Big button', 'Santa: present job / Kid: snowball'], ['Whistle', 'Kid: everyone freezes'], ['Chat', 'Open the chat']] },
+      ['E', 'Santa: do the nearby present job'], ['G', 'Santa: sneak a dance (empties the dance gauge)'], ['Click / F', 'Kid: throw a snowball at the crosshair'], ['Q', 'Kid: whistle (everyone freezes)'], ['R', 'Play again after a round'], ['Esc', 'Close a window']],
+    touch: [['Drag left', 'Walk (push all the way to run)'], ['Drag right', 'Look around'], ['Jump', 'Jump'], ['Wave', 'Say hi in the lobby'], ['Big button', 'Santa: present job / Kid: snowball'], ['Dance', 'Santa: sneak a dance'], ['Whistle', 'Kid: everyone freezes'], ['Chat', 'Open the chat']] },
   menu: { play: 'Start', playSub: 'Walk around town while others join', friend: 'Play with Friends', friendSub: 'Share a room code with friends', make: 'Make a Room', join: 'Join', codeHint: '4-letter code', back: 'Back', noRoom: 'No room with that code.', offline: "Can't connect right now. Try again soon." },
   lobby: { title: 'Finding players', count: (n) => `${n} here`, sec: (s) => `${s}s`, leave: 'Leave', now: 'Start now', alone: "If nobody comes, you'll play alone", friendTitle: 'Friends room', code: (c) => `Code ${c}`, tell: 'Tell your friends the code', waitHost: 'Starts when the host is ready', start: 'Start' },
   chat: { ph: 'Say something', btn: 'Chat', send: 'Send', out: 'out' },
@@ -195,6 +199,7 @@ const ja: Words = {
   loud: ['小', '中', '大'],
   hud: (m, s, g) => `残り時間 ${m}:${s}\nプレゼントゲージ ${g}/100`,
   btn: { jump: 'ジャンプ', act: 'お仕事', again: 'もう一度' },
+  dance: { btn: 'ダンス', bar: 'ダンスがまん', hint: (t, k) => t ? '子どもが見ていない時に<b>ダンス</b>' : `子どもが見ていない時に ${k('G')} ダンス`, forced: 'がまんできない！踊りだした', tip: '<b>ダンスゲージ</b>が満タンになると勝手に踊りだす。子どもが見ていない時にこっそり踊って減らそう。' },
   whistleSay: 'こおり！', missed: 'はずれた！', found: 'みつけた！', wasBot: 'あっ、ボットだった…',
   alert: { last: '最後の子ども！', lastMe: '雪玉+1。きみが最後の一人', lastOther: '子どもは残り一人' },
   doing: (n, l) => `<b>${n}</b>中… 音：${l}`,
@@ -220,8 +225,8 @@ const ja: Words = {
   set: { title: '設定', lang: '言語', music: '音楽', sfx: '効果音', done: 'OK', open: '設定を開く', sens: 'マウス感度', keys: '操作方法', quit: 'ロビーにもどる' },
   keys: { title: '操作方法',
     pc: [['W A S D', '歩く'], ['Shift', '走る'], ['Space', 'ジャンプ'], ['マウス', '見回す（ドラッグ、またはTabで固定）'], ['Tab', 'マウス固定 / 解除'], ['Enter', 'チャット'], ['F', 'ロビーで手をふる'],
-      ['E', 'サンタ：近くのプレゼントの仕事'], ['クリック / F', '子ども：照準に雪玉を投げる'], ['Q', '子ども：笛（みんなストップ）'], ['R', '終わったらもう一回'], ['Esc', 'ウィンドウを閉じる']],
-    touch: [['左をドラッグ', '歩く（いっぱいで走る）'], ['右をドラッグ', '見回す'], ['ジャンプ', 'ジャンプ'], ['手をふる', 'ロビーであいさつ'], ['大きいボタン', 'サンタ：仕事 / 子ども：雪玉'], ['笛', '子ども：みんなストップ'], ['チャット', 'チャットを開く']] },
+      ['E', 'サンタ：近くのプレゼントの仕事'], ['G', 'サンタ：こっそりダンス（ダンスゲージを空に）'], ['クリック / F', '子ども：照準に雪玉を投げる'], ['Q', '子ども：笛（みんなストップ）'], ['R', '終わったらもう一回'], ['Esc', 'ウィンドウを閉じる']],
+    touch: [['左をドラッグ', '歩く（いっぱいで走る）'], ['右をドラッグ', '見回す'], ['ジャンプ', 'ジャンプ'], ['手をふる', 'ロビーであいさつ'], ['大きいボタン', 'サンタ：仕事 / 子ども：雪玉'], ['ダンス', 'サンタ：こっそりダンス'], ['笛', '子ども：みんなストップ'], ['チャット', 'チャットを開く']] },
   menu: { play: 'はじめる', playSub: '町を歩きながら仲間を待とう', friend: '友だちと遊ぶ', friendSub: 'ルームコードで友だちと遊ぼう', make: 'ルームを作る', join: '入る', codeHint: '4文字のコード', back: 'もどる', noRoom: 'そのコードのルームが見つかりません。', offline: '今はつながりません。少しあとでもう一度どうぞ。' },
   lobby: { title: '仲間をさがしています', count: (n) => `${n}人`, sec: (s) => `${s}秒`, leave: 'ぬける', now: '今すぐ開始', alone: 'だれも来なければひとりで始まるよ', friendTitle: '友だちルーム', code: (c) => `コード ${c}`, tell: '友だちにコードを教えよう', waitHost: 'ホストが始めたらスタート', start: 'スタート' },
   chat: { ph: 'メッセージを書いてね', btn: 'チャット', send: '送信', out: '脱落' },
@@ -254,7 +259,7 @@ export function applyLang() {
   document.documentElement.lang = LANG; document.title = T.title; document.documentElement.style.setProperty('--font', FONT); document.documentElement.style.setProperty('--font-read', FONT_READ);
   // fetch the face's pieces now (it is split by unicode range): a canvas that draws before they arrive, or a line shown
   // the moment a round ends, would otherwise come out blank or in the system face
-  const words = [T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.tasks, T.starTask, ...Object.values(T.mission), T.menu.play, T.menu.playSub, T.menu.friend, T.menu.friendSub, T.menu.make, T.menu.join, T.menu.codeHint, T.menu.back, T.lobby.title, T.lobby.leave, T.lockOn((x) => x), T.lockOff((x) => x), T.lobby.now, T.lobby.alone, T.lobby.friendTitle, T.lobby.code('ABCDEFGHJKMNPQRSTUVWXYZ'), T.lobby.tell, T.lobby.waitHost, T.lobby.start, T.count.santa(8, 8), T.count.kid(8), ...Object.values(T.sk).filter((v) => typeof v === 'string') as string[], T.sk.stun(5), T.lobby.count(8), T.lobby.sec(20), T.kid.throw, T.kid.whistle, T.reveal, T.mate, '0123456789'].join('');
+  const words = [T.dance.forced, T.dance.bar, T.dance.btn, T.title, ...T.end.win, ...T.end.timeout, ...T.end.caught(1234567890), T.btn.again, T.whistleSay, T.found, T.missed, T.wasBot, T.tasks, T.starTask, ...Object.values(T.mission), T.menu.play, T.menu.playSub, T.menu.friend, T.menu.friendSub, T.menu.make, T.menu.join, T.menu.codeHint, T.menu.back, T.lobby.title, T.lobby.leave, T.lockOn((x) => x), T.lockOff((x) => x), T.lobby.now, T.lobby.alone, T.lobby.friendTitle, T.lobby.code('ABCDEFGHJKMNPQRSTUVWXYZ'), T.lobby.tell, T.lobby.waitHost, T.lobby.start, T.count.santa(8, 8), T.count.kid(8), ...Object.values(T.sk).filter((v) => typeof v === 'string') as string[], T.sk.stun(5), T.lobby.count(8), T.lobby.sec(20), T.kid.throw, T.kid.whistle, T.reveal, T.mate, '0123456789'].join('');
   document.fonts?.load(`700 20px ${FACE[LANG]}`, words).catch(() => {});
   document.fonts?.load(`16px ${READ[LANG]}`, words).catch(() => {});
 }

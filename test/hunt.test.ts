@@ -167,9 +167,9 @@ test('freeze: a santa who moves after the grace is heard once a second', () => {
   assert.equal(f.end - f.t, 2.5); assert.equal(startFreeze(r, k, () => 0.5), null);
   r.sounds = [];
   assert.equal(freezeMove(r, f, s.slot, f.t + 0.2), false); // still in the grace
-  assert.equal(freezeMove(r, f, s.slot, f.t + 0.5), true);
-  assert.equal(freezeMove(r, f, s.slot, f.t + 0.9), false); // told less than a second ago
-  assert.equal(freezeMove(r, f, s.slot, f.t + 1.6), true);
+  assert.equal(freezeMove(r, f, s.slot, f.t + 0.7), true);
+  assert.equal(freezeMove(r, f, s.slot, f.t + 1.1), false); // told less than a second ago
+  assert.equal(freezeMove(r, f, s.slot, f.t + 1.8), true);
   assert.equal(freezeMove(r, f, s.slot, f.end + 0.1), false); // released
   assert.deepEqual(r.sounds.map((e) => [e.kind, e.loud]), [['freezeMove', 0.8], ['freezeMove', 0.8]]);
 });

@@ -70,6 +70,9 @@ export const GROUND_Y = -0.245; // sole height in the character's frame
 const VCAP = 3.0; // locomotion speed (units / s) above which only the cadence grows
 const K_JUMP = { v0: 4.4, g: 15 }; // take-off speed, gravity (units / s) -> ~0.65 high, ~0.6 s in the air
 
+/** a dance baked onto this rig by tools/dance-bake.mjs: local bone rotations per frame and the hips' offset */
+export interface DanceClip { id: string; fps: number; dur: number; bones: string[]; frames: number[][]; hip: number[][] }
+
 export function createAnimator(root: THREE.Object3D) {
   const rig = root.userData.rig as SantaRig, B = rig.bones, R = rig.restPos;
   const names = Object.keys(B);
@@ -109,7 +112,31 @@ export function createAnimator(root: THREE.Object3D) {
     charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0,
     // ledge climb: on / off blend and how far through the climb he is (0 grab .. 1 standing on top)
     climb: 0, climbS: 0, climbK: 0,
+    // a dance over everything else: on / off blend, time into the clip
+    dance: 0, danceS: 0, danceT: 0,
   };
+  let danceClip: DanceClip | null = null;
+  const dq = Q(), dq2 = Q();
+  /** the dance on top of the pose apply() just set (springs and fur follow it) */
+  function danceOver() {
+    const c = danceClip; if (!c || st.danceS < 0.001) return;
+    const w = st.danceS, n = c.frames.length, f = (st.danceT * c.fps) % n, i = Math.floor(f), j = (i + 1) % n, k = f - i;
+    const A = c.frames[i], Bf = c.frames[j];
+    c.bones.forEach((name, bi) => {
+      const b = B[name]; if (!b) return;
+      const o = bi * 4;
+      dq.set(A[o], A[o + 1], A[o + 2], A[o + 3]); dq2.set(Bf[o], Bf[o + 1], Bf[o + 2], Bf[o + 3]); dq.slerp(dq2, k);
+      b.quaternion.slerp(dq, w);
+    });
+    for (const sd of ['L', 'R']) {
+      B['foot' + sd].quaternion.slerp(ident, w);
+      B['shin' + sd].position.lerp(restLocal['shin' + sd], w); B['foot' + sd].position.lerp(restLocal['foot' + sd], w);
+    }
+    const ha = c.hip[i], hb = c.hip[j];
+    B.hips.position.x += (ha[0] + (hb[0] - ha[0]) * k) * w;
+    B.hips.position.y += (ha[1] + (hb[1] - ha[1]) * k) * w;
+    B.hips.position.z += (ha[2] + (hb[2] - ha[2]) * k) * w;
+  }
   const eyes = rig.eyes || [];
 
   const hipsQ = Q(), hipsP = V(), tmp = V(), tmp2 = V(), tmp3 = V(), origin = V(), vel = V(), restDir = V(), pq = Q(), mw = new THREE.Matrix4();
@@ -491,8 +518,11 @@ export function createAnimator(root: THREE.Object3D) {
     const airArm = st.jumpY > 0 || st.extAir ? 1 : 0;
     st.airA += (airArm - st.airA) * (1 - Math.exp(-dt * (airArm ? 16 : 7)));
     st.vyS += (st.vy / K_JUMP.v0 - st.vyS) * (1 - Math.exp(-dt * 10));
+    st.danceS += (st.dance - st.danceS) * (1 - Math.exp(-dt * (st.dance ? 10 : 7)));
+    if (st.danceS > 0.001) st.danceT += dt; else if (!st.dance) danceClip = null;
     evaluate(dt);
     apply();
+    danceOver();
     // blink
     st.blinkT -= dt;
     if (st.blinkT < 0) { st.blink = 0.15; st.blinkT = 2.4 + 2.6 * Math.abs(Math.sin(st.time * 12.9898)); }
@@ -544,12 +574,16 @@ export function createAnimator(root: THREE.Object3D) {
     setScoop(on: boolean) { st.scoop = on ? 1 : 0; },
     /** dizzy wobble */
     setStun(on: boolean) { st.stun = on ? 1 : 0; },
+    /** dance a baked clip (looping) over everything else; null eases back out */
+    setDance(c: DanceClip | null) { if (c) { if (c !== danceClip || !st.dance) st.danceT = 0; danceClip = c; st.dance = 1; } else st.dance = 0; },
+    get dancing() { return st.dance > 0; },
     /** re-read the TUNE throw targets after editing them */
     retune() { buildThrowPoses(); },
     reset() {
       Object.assign(st, { time: 0, phase: 0, speed: 0, turn: 0, tpose: 0, tposeTarget: 0, wave: 0, waveT: -1, waveHold: false, blinkT: 2.2, blink: 0, hasPrev: false, jumpY: 0,
         jumpT: -1, landT: -1, crouch: 0, air: 0, airS: 0, airA: 0, vy: 0, vyS: 0, split: 1, extAir: 0, extVy: 0, landK: 1, slide: 0, slideS: 0, hang: 0, hangS: 0,
-        charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0, climb: 0, climbS: 0, climbK: 0 });
+        charge: 0, chargeS: 0, throwT: -1, throwFrom: 0, scoop: 0, scoopS: 0, stun: 0, stunS: 0, stunT: 0, climb: 0, climbS: 0, climbK: 0, dance: 0, danceS: 0, danceT: 0 });
+      danceClip = null;
       rig.body.position.y = 0;
       st.sway.set(0, 0, 0);
       for (const sp of springs) { sp.init = false; sp.bone.quaternion.identity(); }

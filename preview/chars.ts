@@ -5,6 +5,7 @@ import { buildPlushSanta } from '../src/santa/santa2.ts';
 import { sdfBone, CUP, HEAD_DROP } from '../src/santa/sdfSanta.ts';
 import { createAnimator, GROUND_Y } from '../src/santa/anim.ts';
 import type { Animator } from '../src/santa/anim.ts';
+import { DANCES } from '../src/hunt/dance.ts';
 import { attachCosmetics, makeNameplate, makeHeldSnowball, attachToHand, makeSackOnBack, setTeam, optimizeSanta, furLod, makeStunStars, COSMETICS, CHAR_SCALE } from '../src/render/characters.ts';
 
 const q = new URLSearchParams(location.search);
@@ -73,6 +74,16 @@ function run(a: Animator, secs: number, dt = 1 / 60) { for (let t = 0; t < secs;
       frame(cam, v === 2 ? Math.PI / 2 : v ? Math.PI + 0.6 : yaw, +(q.get('dist') || (SCENE === 'hats' ? 2.5 : 2.6)), +(q.get('cy') || 0.9), +(q.get('ty') || (SCENE === 'hats' ? 0.86 : 0.62)));
     });
     label(Array.from({ length: n }, (_, i) => `${Math.floor(i / views)} ${list[Math.floor(i / views)].name}${views > 1 ? ['', ' (back)', ' (side)'][i % views] : ''}`), cols);
+  }
+  if (SCENE === 'dance') {
+    // a baked dance through its clip: ?clip= index, ?view=front|side, 12 frames
+    const clip = DANCES[+(q.get('clip') || 0)], s = mk(data, 0), a = createAnimator(s), n = 12;
+    const yaw = q.get('view') === 'side' ? Math.PI / 2 : q.get('view') === 'back' ? Math.PI : 0.3;
+    tiles(n, 6, (i, cam) => {
+      a.reset(); run(a, 0.3); a.setDance(clip); run(a, 0.4 + (i / n) * clip.dur);
+      frame(cam, yaw, 3.2, 0.9, 0.62);
+    });
+    label(Array.from({ length: n }, (_, i) => `${clip.id} ${(0.4 + (i / n) * clip.dur).toFixed(2)}s`), 6);
   }
   if (SCENE === 'hatsmotion') {
     // hats in motion: run / throw / jump (front 3/4 and side), to check they follow the head without clipping

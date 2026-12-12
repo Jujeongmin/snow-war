@@ -1,6 +1,6 @@
 // Controls. Keyboard and mouse: WASD, mouse look (pointer lock), Space jump, Shift sprint, E use, F sleigh, click
 // drop a gift. Touch: a stick that appears under the left thumb, drag anywhere else to look, buttons on the right.
-export type Press = 'jump' | 'use' | 'sleigh' | 'drop' | 'back' | 'map' | 'e1' | 'e2' | 'e3';
+export type Press = 'jump' | 'use' | 'sleigh' | 'drop' | 'back' | 'map' | 'e1' | 'e2' | 'e3' | 'dance';
 
 export class Input {
   mx = 0; my = 0; sprint = false; jumpHeld = false; fire = false; downHeld = false;
@@ -31,6 +31,7 @@ export class Input {
       if (e.code === 'Digit1') this.pressed.add('e1');
       if (e.code === 'Digit2') this.pressed.add('e2');
       if (e.code === 'Digit3') this.pressed.add('e3');
+      if (e.code === 'KeyG') this.pressed.add('dance');
       if (e.code === 'Escape') this.pressed.add('back');
       if (e.code === 'KeyM' || e.code === 'Tab') { this.pressed.add('map'); e.preventDefault(); }
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();

@@ -19,10 +19,12 @@ CUTS = {
     'hay-reindeer': (0.10, 1.15), 'tick-sleigh': (0.02, 0.22), 'seat-star': (0.06, 0.40), 'plug-star': (2.15, 2.45),
     # 2026-12-11: the last kid's sting (bells into the swell, faded out)
     'last': (0.00, 2.60),
+    # 2026-12-12: the dance stings (quiet sneak dance, the big forced one)
+    'dance': (0.00, 2.80), 'dance-big': (0.00, 5.50),
 }
 # a longer fade out than the usual 60 ms (seconds); overtones (soft clip) for a sound all under 100 Hz, which a phone's
 # speaker cannot play (none now: the heartbeat that needed it was dropped)
-TAIL = {'last': 0.7}
+TAIL = {'last': 0.7, 'dance': 0.4, 'dance-big': 0.8}
 GRIT: dict = {}
 SR = 44100
 

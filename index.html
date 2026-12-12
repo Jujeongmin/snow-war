@@ -291,6 +291,17 @@
     body.menu #hud, body.menu #tasks, body.menu #arrows, body.menu #coach, body.menu #tb, body.menu #stick { display: none; }
     #tWhistle { width: 76px; height: 76px; right: 6px; bottom: 98px; background-image: url(ui/town/felt-green.webp); color: #fff; display: none; }
     body.kid #tWhistle { display: flex; }
+    /* the santa's urge to dance: a felt strip under the meter, and on a phone a red button where the kid's whistle sits */
+    #hud .urge { position: absolute; left: 92px; top: 92px; width: 184px; height: 22px; border-radius: 999px; background: rgba(255,248,236,.94); box-shadow: inset 0 0 0 2px #6b3a1c; overflow: hidden; }
+    #hud .urge i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #f5b04a, #e0402f); border-radius: 999px; }
+    #hud .urge span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 5px; color: #4a240f; font-size: 13px; line-height: 1; white-space: nowrap; font-family: var(--font, system-ui); }
+    #hud .urge span kbd { font: inherit; font-size: 11px; padding: 1px 5px; border-radius: 4px; background: #4a240f; color: #fff6e6; }
+    #hud .urge.hot { animation: urgeHot .5s ease-in-out infinite alternate; } @keyframes urgeHot { to { box-shadow: inset 0 0 0 2px #b8221a, 0 0 10px 2px rgba(255,80,40,.8); } }
+    #hud .urge.hot span { color: #fff; text-shadow: 0 1px 2px rgba(80,10,0,.8); }
+    body.kid #hud .urge, body.hub #hud .urge { display: none; }
+    #tDance { width: 70px; height: 70px; right: 6px; bottom: 100px; background-image: url(ui/town/felt-red.webp); color: #fff; display: flex; }
+    body.kid #tDance, body.hub #tDance, body.lobby #tDance, body.mg #tDance { display: none; }
+    @media (max-width: 640px) { #hud .urge { left: 70px; top: 74px; width: 146px; height: 19px; } #hud .urge span { font-size: 11px; } }
     /* the kid's panel: snowballs and the whistle */
     #tasks li.wait { opacity: .6; } #tasks li.ready span { color: #2f6b3a; font-weight: 700; }
     #tasks .balls { display: flex; gap: 4px; } #tasks .balls img { width: 24px; height: 24px; } #tasks .balls img.off { opacity: .25; filter: grayscale(1); }
@@ -345,14 +356,14 @@
 </head>
 <body class="menu">
   <canvas id="c"></canvas>
-  <div id="hud"><div class="clock"><span></span></div><div class="meter"><i></i><span></span></div></div>
+  <div id="hud"><div class="clock"><span></span></div><div class="meter"><i></i><span></span></div><div class="urge"><i></i><span></span></div></div>
   <div id="tasks"></div><div id="arrows"></div>
   <div id="dbg"></div>
   <div id="end"><div class="card"><div class="banner"><span></span></div><img class="pic" alt="" /><p class="sub"></p><div class="again"><button type="button"></button><button type="button" class="lobby"></button></div></div></div>
   <div id="freeze"></div>
   <div id="coach"></div>
   <div id="stick" class="home"><i></i></div>
-  <div id="tb"><div class="tbtn" id="tJump"></div><div class="tbtn" id="tAct"></div><div class="tbtn" id="tWhistle"></div></div>
+  <div id="tb"><div class="tbtn" id="tJump"></div><div class="tbtn" id="tAct"></div><div class="tbtn" id="tWhistle"></div><div class="tbtn" id="tDance"></div></div>
   <button id="leave" type="button"></button>
   <div id="hub"><button type="button" class="go" id="hStart"><i><img src="ui/hunt/role-santa.webp" alt="" /></i><span></span></button><button type="button" class="fr" id="hFriend"><i><img src="ui/hunt/human-badge.webp" alt="" /></i><span></span></button><button type="button" id="hSolo"><i><img src="ui/hunt/ai-badge.webp" alt="" /></i><span></span></button><button type="button" class="rk" id="hRank"><i><img src="ui/town/icon-medal-1.webp" alt="" /></i><span></span></button></div>
   <div id="hubMe"><label><input id="hName" maxlength="12" autocomplete="off" spellcheck="false" /><button type="button" class="pen"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p" d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5zM14 6.5l3.5 3.5"/><path class="ok" d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></label><small></small></div>

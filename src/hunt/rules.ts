@@ -7,7 +7,7 @@ export const SANTA_GO_SEC = 4, KID_GO_SEC = 9;
 export const SNOWBALLS = 3, TRAPS_PER_KID = 2, WRONG_HIT_COOLDOWN = 5, FREEZE_COOLDOWN = 30, FREEZE_RADIUS = 10;
 /** the freeze whistle: how long a freeze lasts (random between), the grace to stop after the whistle, and at most one
  *  heard move per santa per FREEZE_TELL_GAP seconds */
-export const FREEZE_MIN = 2, FREEZE_MAX = 3, FREEZE_GRACE = 0.35, FREEZE_TELL_GAP = 1;
+export const FREEZE_MIN = 2, FREEZE_MAX = 3, FREEZE_GRACE = 0.6, FREEZE_TELL_GAP = 1;
 export const RESCUE_SEC = 3, METER_GOAL = 100, THROW_RANGE = 12;
 
 export type MissionKind = 'list' | 'wrap' | 'stocking' | 'chimney' | 'sleigh' | 'reindeer' | 'tree';
